@@ -606,6 +606,8 @@ def collect(sections, base):
         sec["cards"] = sec["rows"] = 0
         for item in sec["results"]:
             link = (item.get("link") or "").strip()
+            if not link.startswith("https://"):
+                link = ""  # only an https link goes in an href: never javascript: or data:
             if link and link in seen:
                 repeats += 1
                 continue

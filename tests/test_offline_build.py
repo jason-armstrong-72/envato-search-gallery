@@ -224,6 +224,16 @@ class Board(unittest.TestCase):
         self.assertIn("dropped 20", proc.stdout)
 
 
+class Links(unittest.TestCase):
+    def test_only_https_links_reach_the_page(self):
+        spec = {"query": "q", "asset_type": "music", "results": [
+            {"title": "bad", "link": "javascript:alert(1)"}, {"title": "data", "link": "data:text/html,x"},
+            {"title": "good", "link": "https://elements.envato.com/a"}]}
+        _, page, items = build_spec(spec)
+        self.assertEqual([i["link"] for i in items], ["#", "#", "https://elements.envato.com/a"])
+        self.assertNotIn("javascript:alert", page)
+
+
 class LightboxSkipsFailedPreviews(unittest.TestCase):
     def test_page_marks_and_skips_failures(self):
         _, page, _ = build_spec({"query": "q", "mcp": mcp([card(1)])})
