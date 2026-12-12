@@ -27,6 +27,9 @@ see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANG
   are remembered in the browser if you reload, for that address: if the server comes back on a
   different port, an unsent shortlist starts empty, but a sent one is safe with the agent. Opened as a file with no server, Send picks
   copies the list for you to paste into the chat.
+- **Judge and export.** A Frame control lays a 16:9, 4:5, 1:1 or 9:16 frame over every preview
+  to judge a crop, Compare shows two to four picks side by side, and Copy links or Download CSV
+  take your picks away as links (never previews).
 - Click a thumbnail to enlarge it; arrow keys move between images, Escape closes.
 - The filters available for that asset type, and any that were applied, shown as chips.
 - A "View on Envato" link on every card.
@@ -251,6 +254,7 @@ What they restrict, and what the tool does about it:
 | Using Envato's sites or assets to train, develop or enhance AI models (Acceptable Use Policy) | The agent never opens a preview, and the skill forbids giving one to any AI model, as a reference image or otherwise |
 | Downloading items you do not intend to use, or stockpiling them (Fair Use Policy) | The tool downloads nothing. The skill reminds you that a licence covers one project |
 | Making something that looks like an Envato Site (Acceptable Use Policy) | The page uses its own look and no Envato logo, and says it is unofficial |
+| Image gathering and extraction (User Terms) | The page never reads a preview's pixels: there is no colour sorting or duplicate detection. Frames are drawn over a preview, which is shown unchanged |
 | Using "Envato" or "Envato Elements" as a trademark or trade name without written consent | The plugin, skill, command, cache folder and settings were renamed in 0.10.0. Envato is named only to describe what is searched |
 
 Two things remain a judgement call. The terms also bar building Envato's service into a product

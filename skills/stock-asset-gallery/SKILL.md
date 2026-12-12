@@ -170,6 +170,19 @@ size, so it is good for judging composition, not detail. Applied and available f
 are shown as chips. The page is static: to refine a search, ask the agent, which re-runs
 the search and rebuilds the page. The page needs to be online to show its images.
 
+The picks bar has tools for choosing, all in the user's browser:
+
+- **Frame** lays a 16:9, 4:5, 1:1 or 9:16 frame over every preview, showing the whole preview
+  with the area outside the frame lightly veiled, to judge a crop. The preview is not changed
+  and its watermark stays visible.
+- **Compare** shows two to four picked images side by side.
+- **Copy links** copies the picks as a Markdown list of Envato links; **Download CSV** saves
+  them as section, title, author, link and type. Both are links only, never a preview.
+
+There is no sorting by colour and no hiding of near-duplicates: both would mean reading the
+previews' pixels, which is the image extraction Envato's terms forbid. For colour, use the
+photos `colors` search filter.
+
 The page has a Light, Dark and System switch (three icon buttons, top right). System is the
 default and follows the display setting; the choice is remembered in the browser. The fonts are
 linked from Google Fonts, so a page opened offline uses the system fonts.

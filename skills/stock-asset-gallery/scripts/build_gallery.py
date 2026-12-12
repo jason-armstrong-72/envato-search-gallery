@@ -402,14 +402,8 @@ __FONT_LINKS__
       </div>
     </div>
   </section>
-  <section class="ds-section ds-stack is-tight" id="picks" aria-label="Picks">
-    <div class="ds-row is-between">
-      <p class="t-label"><strong id="pickCount">0</strong> picked</p>
-      <div class="ds-row" id="pickActions">
-        <button type="button" class="ds-btn" id="sendPicks" disabled>Send picks</button>
-        <button type="button" class="ds-btn-ghost" id="clearPicks" disabled>Clear</button>
-      </div>
-    </div>
+  <section class="ds-section ds-stack is-tight" id="tools" aria-label="Choosing tools">
+    <p class="ds-help">Pick what you like, then press Send picks and tell the agent you are done.</p>
     <div class="ds-row is-between">
       <div class="ds-row">
         <span class="t-label ds-muted" id="frameLabel">Frame</span>
@@ -427,7 +421,16 @@ __FONT_LINKS__
         <button type="button" class="ds-btn-ghost" id="downloadCsv" disabled>Download CSV</button>
       </div>
     </div>
-    <p class="ds-help" id="pickNote" role="status" aria-live="polite">Pick what you like, then press Send picks and tell the agent you are done.</p>
+  </section>
+  <section class="ds-section ds-stack is-tight" id="picks" aria-label="Picks">
+    <div class="ds-row is-between">
+      <p class="t-label"><strong id="pickCount">0</strong> picked</p>
+      <div class="ds-row" id="pickActions">
+        <button type="button" class="ds-btn" id="sendPicks" disabled>Send picks</button>
+        <button type="button" class="ds-btn-ghost" id="clearPicks" disabled>Clear</button>
+      </div>
+    </div>
+    <p class="ds-help" id="pickNote" role="status" aria-live="polite" hidden></p>
     <textarea class="ds-textarea" id="pickText" readonly hidden aria-label="Your picks, to copy into the chat"></textarea>
   </section>
   __SECTIONS__
@@ -549,6 +552,7 @@ __FONT_LINKS__
   var clear = document.getElementById('clearPicks'), pickNote = document.getElementById('pickNote');
   var pickText = document.getElementById('pickText');
   try { JSON.parse(localStorage.getItem(KEY) || '[]').forEach(function (l) { picked[l] = true; }); } catch (e) {}
+  function say(text) { pickNote.textContent = text; pickNote.hidden = !text; }
   function savePicks() { try { localStorage.setItem(KEY, JSON.stringify(Object.keys(picked))); } catch (e) {} }
   // the same rule the server applies: only an Envato item link can be picked and sent
   var ITEM_LINK = /^https:\/\/elements\.envato\.com\/[A-Za-z0-9._~%\/-]+(\?[A-Za-z0-9._~%&=-]*)?$/;
@@ -574,7 +578,7 @@ __FONT_LINKS__
     });
     var n = chosen().length;
     count.textContent = n; send.disabled = !n; clear.disabled = !n;
-    if (!n) pickText.hidden = true;
+    if (!n) { pickText.hidden = true; }
     if (window.onPicksChanged) window.onPicksChanged(chosen());
   }
   function pickList() {
@@ -596,9 +600,9 @@ __FONT_LINKS__
     var md = pickMarkdown(list);
     pickText.value = md; pickText.hidden = false;
     var done = function (copied) {
-      pickNote.textContent = (reason ? reason + ' ' : '') + (copied
+      say((reason ? reason + ' ' : '') + (copied
         ? 'Your picks were copied: paste them into the chat.'
-        : 'Copy your picks from the box below and paste them into the chat.');
+        : 'Copy your picks from the box below and paste them into the chat.'));
     };
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(md).then(function () { done(true); }, function () { done(false); });
@@ -615,8 +619,8 @@ __FONT_LINKS__
       .then(function (res) {
         if (res.ok) {
           pickText.hidden = true;
-          pickNote.textContent = 'Sent ' + list.length + (list.length === 1 ? ' pick' : ' picks') +
-            '. Tell the agent you are done.';
+          say('Sent ' + list.length + (list.length === 1 ? ' pick' : ' picks') +
+            '. Tell the agent you are done.');
         } else {
           sendFallback(list, 'The local server refused the picks (' + (res.body.error || 'error') + ').');
         }
@@ -625,7 +629,7 @@ __FONT_LINKS__
   });
   clear.addEventListener('click', function () {
     picked = {}; savePicks(); refreshPicks();
-    pickNote.textContent = 'Picks cleared.';
+    say('Picks cleared.');
   });
 
   // ---- frames: a shape laid over every preview, to judge a crop ----
@@ -714,7 +718,7 @@ __FONT_LINKS__
     a.download = (PAGE.replace(/\.html$/, '') || 'picks') + '-picks.csv';
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
-    pickNote.textContent = 'Downloaded ' + list.length + (list.length === 1 ? ' pick' : ' picks') + ' as CSV: links only, no previews.';
+    say('Downloaded ' + list.length + (list.length === 1 ? ' pick' : ' picks') + ' as CSV: links only, no previews.');
   });
 
   items.forEach(function (it, i) { if (it.kind === 'card') card(it, i); else listRow(it, i); });

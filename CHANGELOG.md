@@ -65,6 +65,16 @@ reading them. There are two breaking changes (#54).
   made, and only Envato item links. Picks files older than 7 days are pruned, like the pages.
 - A page opened as a file, with no server, copies the picks for pasting into the chat instead.
 
+### New: judge and export
+
+- Frame lays a 16:9, 4:5, 1:1 or 9:16 frame over every preview, showing the whole preview with a
+  light veil outside the frame. The preview is unchanged and its watermark stays visible (#62).
+- Compare shows two to four picked images side by side.
+- Copy links and Download CSV take the picks away as Envato links. A CSV cell that starts like a
+  formula is quoted so a spreadsheet does not run it.
+- No colour sorting or duplicate hiding: both would read the previews' pixels, which Envato's
+  terms forbid.
+
 ### Terms
 
 - The skill has a "Keeping to Envato's terms" section: search only through the MCP tools, never save
