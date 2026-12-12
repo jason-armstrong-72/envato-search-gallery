@@ -49,8 +49,10 @@ see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANG
   from elements.envato.com, which needs an active Elements subscription. Searching does not.
 - Previews are 600px and watermarked, so use them to judge composition, not detail.
 - The page is static. To refine a search, ask the agent again.
-- The page needs to be online to show its previews, and a preview stops loading if Envato
-  expires its link. Search again to get fresh ones.
+- The page needs to be online to show its previews. Envato's preview links carry a signature but
+  no expiry time: on 2026-12-13 all 11 previews on three pages still loaded 7 to 8 hours after
+  their searches. How long they last beyond that is unknown; if one stops loading, the page says
+  "Preview did not load", and searching again gives fresh links.
 - Small searches only: up to 60 results for one request. For more, use elements.envato.com.
 - No playback. Video shows its cover still and audio shows only its title; preview them on
   Envato.
