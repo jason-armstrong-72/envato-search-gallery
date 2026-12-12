@@ -5,7 +5,7 @@ Usage:
     build_gallery.py results.json [--out PATH] [--open] [--no-serve]
     build_gallery.py - < results.json
 
-By default the page is written to ~/.cache/envato-gallery and served by a small local server
+By default the page is written to ~/.cache/stock-asset-gallery and served by a small local server
 (gallery_server.py), and the `open:` line holds an http://localhost link. If the server cannot
 start, or --no-serve or --out is used, the `open:` line holds a file:// link instead. Nothing
 opens in a browser unless --open is given.
@@ -23,9 +23,12 @@ Input JSON:
     }
 
 Each `img` must be the FULL signed URL from the search result, including the trailing
-`&s=` signature. A truncated URL makes the CDN answer "Wrong signature". Previews are
-downloaded here and embedded as base64, so the page needs no server once it is built. An `img` that is a
-local path (relative to the input file) or a file:// URL is read from disk instead, which is how
+`&s=` signature. A truncated URL makes the image host answer "Wrong signature".
+
+This script never requests a preview. The page points each <img> at the signed URL and the browser
+loads it, the same way an MCP client shows the search result, so no copy of a preview is made or kept.
+The page therefore needs a network connection to show its images. An `img` that is a local path
+(relative to the input file) or a file:// URL is read from disk and embedded instead, which is how
 references/offline-input.json builds with no network.
 
 The look is the JA design system and nothing else: the page inlines the skill's tokens.css and
@@ -44,11 +47,9 @@ import html
 import json
 import re
 import sys
-import urllib.error
-import urllib.request
 import webbrowser
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import check_theme_sync
 import gallery_server
@@ -57,7 +58,6 @@ KEEP_DAYS = 7
 SKILL_DIR = Path(__file__).resolve().parent.parent
 FILTERS_PATH = SKILL_DIR / "references" / "filters.json"
 BUNDLED_DIR = check_theme_sync.BUNDLED
-USER_AGENT = "Mozilla/5.0 (envato-search-gallery)"
 MIME = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
         ".webp": "image/webp"}
 
@@ -75,33 +75,29 @@ def read_local_image(url, base):
         raise ValueError(f"image file not readable: {exc}")
 
 
-def fetch_preview(item, base="."):
-    """Download one preview and return it as a data URI, or raise with a clear reason.
+def preview_src(item, base="."):
+    """The value for one preview's <img src>, or raise with a clear reason.
 
-    An `img` that is not an http(s) URL is read from disk (a relative path from `base`), which lets
-    references/offline-input.json build without a network.
+    A remote preview is never requested here: its signed https URL is returned as it is, for the
+    browser to load. An `img` that is not a URL is read from disk (a relative path from `base`) and
+    returned as a data URI, which lets references/offline-input.json build without a network.
     """
-    url = item.get("img", "")
+    url = (item.get("img") or "").strip()
     if not url:
         raise ValueError("no img url")
-    if not url.startswith(("http://", "https://")):
+    if url.startswith("http://"):
+        raise ValueError("img must be an https URL")
+    if not url.startswith("https://"):
         return read_local_image(url, base)
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            body = resp.read()
-            ctype = resp.headers.get_content_type()
-    except urllib.error.HTTPError as err:
-        # the CDN answers a bad or truncated signature with a 4xx and a short text body
-        ctype, body = "error", err.read()
-    if not ctype.startswith("image/"):
-        hint = body[:60].decode("utf-8", "replace")
+    parts = urlsplit(url)
+    if not parts.hostname or re.search(r"[\s<>\"']", url):
+        raise ValueError("img is not a legal URL")
+    if not parse_qs(parts.query).get("s"):
         raise ValueError(
-            f"not an image (got {ctype}: {hint!r}). "
-            "If this says 'Wrong signature', the img URL was truncated: copy it whole, "
-            "including the trailing &s=... token."
+            "the img URL has no signature, so the image host would answer 'Wrong signature'. "
+            "It was truncated: copy it whole, including the trailing &s=... token."
         )
-    return f"data:{ctype};base64,{base64.b64encode(body).decode('ascii')}"
+    return url
 
 
 def load_filters(asset_type):
@@ -238,7 +234,7 @@ TEMPLATE = r"""<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Envato results: __TITLE__</title>
+<title>Asset search: __TITLE__</title>
 __FONT_LINKS__
 <style>__CSS__</style>
 </head>
@@ -267,8 +263,9 @@ __FONT_LINKS__
     <div class="ds-media-grid" id="grid"></div>
   </section>
   <footer class="ds-section">
-    <p class="t-caption ds-muted">Watermarked previews for review only. Click an image to enlarge it, then use &ldquo;View on Envato&rdquo;
-    to license and download the original on elements.envato.com. Unofficial tool; not affiliated with Envato.</p>
+    <p class="t-caption ds-muted">Previews are loaded from Envato and are for choosing only: they may not be used in any finished work.
+    Click an image to enlarge it, then use &ldquo;View on Envato&rdquo; to license and download the original on
+    elements.envato.com. Unofficial tool, not affiliated with or endorsed by Envato.</p>
   </footer>
 </main>
 
@@ -276,7 +273,7 @@ __FONT_LINKS__
   <button type="button" class="ds-icon-btn ds-lightbox-close" id="lbClose" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
   <button type="button" class="ds-icon-btn ds-lightbox-prev" id="lbPrev" aria-label="Previous image"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg></button>
   <figure class="ds-lightbox-figure">
-    <img id="lbImg" alt="">
+    <img id="lbImg" alt="" referrerpolicy="no-referrer">
     <figcaption>
       <p class="ds-media-title" id="lbTitle"></p>
       <p class="ds-media-meta" id="lbAuthor"></p>
@@ -323,7 +320,12 @@ __FONT_LINKS__
     var card = document.createElement('figure'); card.className = 'ds-media-card';
     var thumb = document.createElement('button'); thumb.className = 'ds-media-thumb'; thumb.type = 'button';
     thumb.setAttribute('aria-label', 'Enlarge: ' + it.title);
-    var img = document.createElement('img'); img.src = it.src; img.alt = it.title; img.loading = 'lazy';
+    var img = document.createElement('img'); img.src = it.src; img.alt = it.title; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+    img.addEventListener('error', function () {
+      var note = document.createElement('p'); note.className = 'ds-help';
+      note.textContent = 'Preview did not load. Its link may have expired: ask for the search again.';
+      thumb.replaceWith(note);
+    });
     thumb.appendChild(img);
     thumb.addEventListener('click', function () { openAt(i, thumb); });
     var cap = document.createElement('figcaption');
@@ -422,19 +424,12 @@ def main():
     if not results:
         sys.exit("error: no results in input")
 
-    def safe_fetch(item):
-        try:
-            return fetch_preview(item, input_base), None
-        except Exception as exc:  # report every failure, not just the first
-            return None, str(exc)
-
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        fetched = list(pool.map(safe_fetch, results))
-
     items, failures = [], []
-    for item, (src, err) in zip(results, fetched):
-        if err:
-            failures.append(f"  - {item.get('title', '?')[:60]}: {err}")
+    for item in results:
+        try:
+            src = preview_src(item, input_base)
+        except Exception as exc:  # report every failure, not just the first
+            failures.append(f"  - {item.get('title', '?')[:60]}: {exc}")
             continue
         items.append({
             "title": item.get("title", ""),
@@ -443,7 +438,7 @@ def main():
             "src": src,
         })
     if not items:
-        sys.exit("error: no previews could be downloaded\n" + "\n".join(failures))
+        sys.exit("error: no usable previews\n" + "\n".join(failures))
 
     asset_type = spec.get("asset_type", "photos")
     applied = spec.get("filters") or {}
@@ -479,6 +474,9 @@ def main():
     out.write_text(page, encoding="utf-8")
     if not args.out:
         prune(cache)
+        gone = gallery_server.remove_legacy()
+        if gone:
+            print(f"removed {gone} page(s) with embedded previews that an older version left in {gallery_server.LEGACY_DIR}")
 
     print(f"wrote {out} ({out.stat().st_size // 1024} KB, {len(items)} images)")
     link = out.resolve().as_uri()

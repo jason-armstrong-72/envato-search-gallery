@@ -1,7 +1,7 @@
 """Tests for the JA copy sync check and the server's start-up pruning.
 
 Run from the repo root: python3 -m unittest discover -s tests
-Uses temporary folders only. It never touches ~/.cache/envato-gallery or the real JA skill.
+Uses temporary folders only. It never touches ~/.cache/stock-asset-gallery or the real JA skill.
 """
 import contextlib
 import io
@@ -14,7 +14,7 @@ import time
 import unittest
 from pathlib import Path
 
-SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "envato-search-gallery" / "scripts"
+SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "stock-asset-gallery" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import check_theme_sync  # noqa: E402
@@ -132,7 +132,7 @@ class SyncFiles(unittest.TestCase):
 
 
 def page(title="cats"):
-    return f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Envato results: {title}</title>\n'
+    return f'<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<title>Asset search: {title}</title>\n'
 
 
 class Prune(unittest.TestCase):
@@ -176,6 +176,24 @@ class Prune(unittest.TestCase):
 
     def test_missing_folder(self):
         self.assertEqual(gallery_server.prune(self.dir / "nope"), 0)
+
+    def test_remove_legacy_deletes_old_builder_pages_of_any_age(self):
+        legacy = "<!doctype html>\n<title>Envato results: cats</title>\n"
+        old = self.make("cats.html", legacy, 0)
+        other = self.make("ja-tuner.html", "<!doctype html><title>Tuner</title>", 30)
+        current = self.make("dogs.html", page("dogs"), 30)
+        self.assertEqual(gallery_server.remove_legacy(self.dir), 1)
+        self.assertFalse(old.exists())
+        self.assertTrue(other.exists() and current.exists())
+        self.assertTrue(self.dir.exists(), "a folder with other files in it stays")
+
+    def test_remove_legacy_removes_an_emptied_folder(self):
+        folder = self.dir / "legacy"
+        folder.mkdir()
+        (folder / "cats.html").write_text("<title>Envato results: cats</title>")
+        self.assertEqual(gallery_server.remove_legacy(folder), 1)
+        self.assertFalse(folder.exists())
+        self.assertEqual(gallery_server.remove_legacy(folder), 0)
 
     def test_server_start_prunes(self):
         old = self.make("old-cats.html", page(), 8)

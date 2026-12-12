@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "skills" / "envato-search-gallery" / "scripts"))
+sys.path.insert(0, str(ROOT / "skills" / "stock-asset-gallery" / "scripts"))
 import build_gallery  # noqa: E402
 
 

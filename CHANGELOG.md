@@ -7,6 +7,50 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## 0.10.0 (2026-12-13)
+
+This release brings the tool into line with the Envato Elements User Terms (revised 2026-11-10), as
+far as we can tell from reading them. It has two breaking changes (#54).
+
+### Breaking: the plugin is renamed to `stock-asset-gallery`
+
+- The terms do not allow "Envato" or "Envato Elements" as a trade name without written consent, so
+  the plugin, marketplace and skill are now `stock-asset-gallery`, and the command is
+  `/stock-asset-gallery:asset-search` (was `/envato-search-gallery:envato-search`).
+- An installed copy does not update across the rename. Remove the old one and install the new one:
+
+  ```bash
+  claude plugin uninstall envato-search-gallery@envato-search-gallery
+  claude plugin marketplace remove envato-search-gallery
+  claude plugin marketplace add jason-armstrong-72/stock-asset-gallery
+  claude plugin install stock-asset-gallery@stock-asset-gallery
+  ```
+
+- Galleries are written to `~/.cache/stock-asset-gallery` (was `~/.cache/envato-gallery`), and the
+  port setting is `STOCK_ASSET_GALLERY_PORT` (was `ENVATO_GALLERY_PORT`). The old setting is no
+  longer read. Update any allowlist entry that names the old plugin path.
+- Page titles start "Asset search:" (was "Envato results:").
+
+### Breaking: previews are linked, not downloaded
+
+- The builder no longer downloads previews and embeds copies of them. The page links to each signed
+  preview and your browser loads it, so the scripts make no request to Envato and no preview is
+  stored on your machine.
+- A page now needs a network connection to show its images, and a preview stops loading if Envato
+  expires its link. The page then shows "Preview did not load"; search again.
+- Images are requested with no referrer.
+- An `img` with no signature, or one that is not `https`, is skipped with a reason.
+- The first build deletes the pages that earlier versions left in `~/.cache/envato-gallery`, since
+  they hold copies of previews. Other files there are left alone.
+
+### Terms
+
+- The skill has a "Keeping to Envato's terms" section: search only through the MCP tools, never save
+  or reuse a preview, 60 results at most for one request, no sweeps, no stored datasets.
+- The README has an "Envato's terms" section setting out what the terms restrict and what the tool
+  does about each point.
+- The page footer says previews are for choosing only.
+
 ## 0.9.7 (2026-11-11)
 
 ### Bundled theme

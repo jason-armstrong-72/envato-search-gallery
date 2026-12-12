@@ -1,12 +1,12 @@
 {
-  "name": "envato-search-gallery",
+  "name": "stock-asset-gallery",
   "owner": { "name": "Jason Armstrong" },
-  "metadata": { "description": "A skill for reviewing Envato Elements search results as a visual gallery." },
+  "metadata": { "description": "A skill for reviewing stock asset search results as a gallery. Unofficial, not affiliated with Envato." },
   "plugins": [
     {
-      "name": "envato-search-gallery",
+      "name": "stock-asset-gallery",
       "source": "./",
-      "description": "Search Envato Elements through the Envato MCP server and review the results as a visual gallery."
+      "description": "Search Envato through its MCP server and review the results as a gallery of previews. Unofficial, not affiliated with Envato."
     }
   ]
 }

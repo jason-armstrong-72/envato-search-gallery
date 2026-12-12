@@ -1,6 +1,6 @@
-# envato-search-gallery
+# stock-asset-gallery
 
-A Claude skill that turns an Envato Elements search into a quick visual gallery.
+A Claude skill that turns a stock asset search on Envato into a quick visual gallery.
 
 The [Envato MCP server](https://elements.envato.com/learn/envato-mcp-server) lets an AI
 assistant search the Elements catalogue, but it returns a list of links. This skill sits
@@ -8,12 +8,15 @@ between that and a full search on elements.envato.com: the agent runs the search
 HTML page of previews, you scan it, click an image to enlarge it, and follow the link to
 Envato to license and download the original.
 
-Unofficial. Not affiliated with or endorsed by Envato.
+Unofficial. Not affiliated with or endorsed by Envato. Envato is named here only to say which
+service the skill searches. Until version 0.10.0 this plugin was called `envato-search-gallery`;
+see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANGELOG.md) for how to move.
 
 ## What you get
 
-- A single HTML file (previews embedded, fonts from Google Fonts, no account), served on a local
-  `http://localhost` link so the chat can hand you a clickable link.
+- A single HTML file (fonts from Google Fonts, no account), served on a local
+  `http://localhost` link so the chat can hand you a clickable link. Your browser loads each
+  preview straight from Envato; the page holds no copy of it.
 - Click a thumbnail to enlarge it; arrow keys move between images, Escape closes.
 - The filters available for that asset type, and any that were applied, shown as chips.
 - A "View on Envato" link on every card.
@@ -28,6 +31,9 @@ Unofficial. Not affiliated with or endorsed by Envato.
   from elements.envato.com, which needs an active Elements subscription. Searching does not.
 - Previews are 600px and watermarked, so use them to judge composition, not detail.
 - The page is static. To refine a search, ask the agent again.
+- The page needs to be online to show its previews, and a preview stops loading if Envato
+  expires its link. Search again to get fresh ones.
+- Small searches only: up to 60 results for one request. For more, use elements.envato.com.
 - Visual asset types only (photos, graphics, templates, video and so on). Music and sound
   effects have no image previews.
 
@@ -37,8 +43,8 @@ Quick start, in a terminal with [Claude Code](https://claude.com/claude-code) in
 
 ```bash
 claude mcp add --scope user --transport http envato https://mcp.envato.com/mcp
-claude plugin marketplace add jason-armstrong-72/envato-search-gallery
-claude plugin install envato-search-gallery@envato-search-gallery
+claude plugin marketplace add jason-armstrong-72/stock-asset-gallery
+claude plugin install stock-asset-gallery@stock-asset-gallery
 ```
 
 Then start a new Claude Code session; a session that was already open will not have the skill.
@@ -52,8 +58,8 @@ Then start a new Claude Code session; a session that was already open will not h
 Update or remove later:
 
 ```bash
-claude plugin update envato-search-gallery@envato-search-gallery
-claude plugin uninstall envato-search-gallery@envato-search-gallery
+claude plugin update stock-asset-gallery@stock-asset-gallery
+claude plugin uninstall stock-asset-gallery@stock-asset-gallery
 ```
 
 - `claude plugin update` prints "Restart to apply changes". Start a new session, or run
@@ -73,14 +79,14 @@ claude plugin uninstall envato-search-gallery@envato-search-gallery
 | VS Code extension | Nothing extra. The extension shares Claude Code's config, so run the quick start once in any terminal (VS Code's integrated terminal works) and start a new conversation |
 | A team repo or CI | Use project scope so the setup travels with the repo, then commit the `.claude/settings.json` it writes (see below) |
 | Claude Desktop | Connect the MCP server under Settings, Connectors, as a custom connector with the URL `https://mcp.envato.com/mcp` (OAuth fields empty; custom connectors need a paid plan). This skill has not been tested in Desktop, and Desktop may show the search results inline without it |
-| Cursor and other agents | Not tested. The skill is a plain folder: `SKILL.md` instructions, a standard-library Python script and JSON references. Copy `skills/envato-search-gallery` to wherever your agent loads skills or rules from. The agent needs the Envato MCP server and the ability to run Python |
+| Cursor and other agents | Not tested. The skill is a plain folder: `SKILL.md` instructions, a standard-library Python script and JSON references. Copy `skills/stock-asset-gallery` to wherever your agent loads skills or rules from. The agent needs the Envato MCP server and the ability to run Python |
 | No agent at all | Run the script on its own (see below) |
 
 Project scope, for a team repo:
 
 ```bash
-claude plugin marketplace add jason-armstrong-72/envato-search-gallery --scope project
-claude plugin install envato-search-gallery@envato-search-gallery --scope project
+claude plugin marketplace add jason-armstrong-72/stock-asset-gallery --scope project
+claude plugin install stock-asset-gallery@stock-asset-gallery --scope project
 ```
 
 This adds `extraKnownMarketplaces` and `enabledPlugins` entries to the project's
@@ -90,20 +96,20 @@ This adds `extraKnownMarketplaces` and `enabledPlugins` entries to the project's
 Manual install, without the plugin system:
 
 ```bash
-cp -R skills/envato-search-gallery ~/.claude/skills/
+cp -R skills/stock-asset-gallery ~/.claude/skills/
 ```
 
 ### Using the script on its own
 
 The gallery builder has no dependency on Claude Code. Give it a results file in the format of
-[references/example-input.json](skills/envato-search-gallery/references/example-input.json),
+[references/example-input.json](skills/stock-asset-gallery/references/example-input.json),
 an object whose list of items is under the key `results`:
 
 ```bash
-python3 skills/envato-search-gallery/scripts/build_gallery.py results.json
+python3 skills/stock-asset-gallery/scripts/build_gallery.py results.json
 ```
 
-It writes to `~/.cache/envato-gallery`, starts a local server if one is not already running and
+It writes to `~/.cache/stock-asset-gallery`, starts a local server if one is not already running and
 prints `open: http://localhost:PORT/...`. Nothing opens in a browser unless you add `--open`.
 `--no-serve` prints a `file://` link instead, and `--out PATH` writes to a path of your choice
 (also a `file://` link).
@@ -116,7 +122,7 @@ Ask for what you want:
 
 The agent mentions the relevant filters, searches, builds the gallery and gives you a link to
 it. Click it: in VS Code it opens in a side panel, elsewhere in your browser. Pick an image, and
-it hands you the Envato link. Galleries live in `~/.cache/envato-gallery` and are deleted after
+it hands you the Envato link. Galleries live in `~/.cache/stock-asset-gallery` and are deleted after
 7 days; use `--out` to keep one.
 
 ### The local server
@@ -129,7 +135,7 @@ exactly what it does.
 
 - **One server, shared.** Every session and every project reuses it. A new search checks for a
   live server first and only starts one if there is none.
-- **Local only.** It listens on `127.0.0.1` and serves one folder, `~/.cache/envato-gallery`,
+- **Local only.** It listens on `127.0.0.1` and serves one folder, `~/.cache/stock-asset-gallery`,
   so nothing else on your machine or your network can reach it.
 - **Nothing to install or approve** beyond Python. Claude Code may ask once to run the
   command; allowlist `python3 *gallery_server.py*` and `python3 *build_gallery.py*` to stop
@@ -145,14 +151,14 @@ exactly what it does.
 - **A dead server is not a problem.** The next search checks that the recorded process really
   is the gallery server (not a leftover file, and not another program that reused the port)
   and starts a fresh one if not.
-- **An open page keeps working.** Each page has its images embedded, so a tab you already have
-  open does not need the server. Only opening a page afresh does. The server prefers port 47615
-  (set `ENVATO_GALLERY_PORT` to change it), so an old link keeps working after a restart. If that
+- **An open page keeps working.** A tab you already have open does not need the server, only a
+  network connection for the previews. Only opening a page afresh needs the server. The server prefers port 47615
+  (set `STOCK_ASSET_GALLERY_PORT` to change it), so an old link keeps working after a restart. If that
   port is taken by another program it uses a free one instead, and an old link may stop working;
   ask the agent to search again.
 - **Old pages are deleted.** Galleries older than 7 days are removed the next time one is
   built, and also whenever the local server starts (only pages the gallery builder made; other
-  files in the folder are left alone). A gallery page is about 60 KB plus its images, so a
+  files in the folder are left alone). A gallery page is about 60 KB, so a
   machine that stops using the plugin keeps only a few small files.
 
 The shutdown was tested on 2026-09-30 by starting the server with `--idle 60` and confirming
@@ -161,12 +167,12 @@ it had exited after about a minute and a half with no requests.
 #### If you want it gone sooner
 
 ```bash
-python3 skills/envato-search-gallery/scripts/gallery_server.py status   # prints the port, or "not running"
-python3 skills/envato-search-gallery/scripts/gallery_server.py stop
+python3 skills/stock-asset-gallery/scripts/gallery_server.py status   # prints the port, or "not running"
+python3 skills/stock-asset-gallery/scripts/gallery_server.py stop
 ```
 
 The path is relative to the plugin folder. For a plugin install, that folder is under
-`~/.claude/plugins/cache/envato-search-gallery/`.
+`~/.claude/plugins/cache/stock-asset-gallery/`.
 
 #### Where it works
 
@@ -179,9 +185,10 @@ The path is relative to the plugin folder. For a plugin install, that folder is 
 
 #### What leaves your machine
 
-Only two things: the search itself, which goes to Envato's MCP server, and the download of each
-preview image from Envato's image CDN so it can be embedded in the page. The gallery server
-sends nothing anywhere.
+Only two things: the search itself, which the agent sends to Envato's MCP server, and your
+browser's request for each preview image when you open the page (sent with no referrer, so
+Envato's image host does not see the page address). The scripts in this plugin make no request to
+Envato at all, and the gallery server sends nothing anywhere.
 
 ### If the skill does not start on its own
 
@@ -193,13 +200,38 @@ Two ways to make it certain:
 - Run the command, which always uses the skill:
 
   ```text
-  /envato-search-gallery:envato-search 10 landscape photos of a compounding pharmacy
+  /stock-asset-gallery:asset-search 10 landscape photos of a compounding pharmacy
   ```
 
-- Or name the skill in your request: "Use the envato-search-gallery skill to find ...".
+- Or name the skill in your request: "Use the stock-asset-gallery skill to find ...".
 
 The plugin's commands are namespaced by plugin name, so the command above is the form that has
-been tested. Some setups also accept the short `/envato-search`; try it and see.
+been tested. Some setups also accept the short `/asset-search`; try it and see.
+
+## Envato's terms
+
+Read the [Envato Elements User Terms](https://help.elements.envato.com/hc/en-us/articles/360000629006-Envato-Elements-User-Terms)
+yourself; this section is a reading of them on 2026-12-13 (terms revised 2026-11-10), not legal
+advice, and Envato has not reviewed or approved this tool. What the terms say, and what the tool
+does about it:
+
+| The terms do not allow | What this tool does |
+| --- | --- |
+| Reaching Envato's content through scripts, bots or APIs Envato has not made available | Searches only through Envato's own MCP server, called by the agent in the conversation. No script here contacts Envato |
+| Data or image gathering, and copying or downloading any part of the service | The builder downloads nothing. The page links to each preview and your browser loads it, as an MCP client does. No preview is stored |
+| Using a preview for anything but judging whether an item suits your project | The page is for choosing only, says so, and the skill tells the agent never to save, edit or reuse a preview |
+| Removing a watermark or other protective marking | Previews are shown exactly as Envato serves them |
+| Unusual use patterns and bulk use | The skill limits a request to 60 results and forbids sweeps over pages, categories or keyword lists |
+| Using "Envato" or "Envato Elements" as a trademark or trade name without written consent | The plugin, skill, command, cache folder and settings were renamed in 0.10.0. Envato is named only to describe what is searched |
+
+Two things remain a judgement call. The terms also bar building Envato's service into a product
+provided to someone else, and bar any use they do not expressly permit. This plugin is free, has
+no service of its own, and each person uses their own connection to Envato's MCP server, but only
+Envato can say whether that is enough. If you use it at work, check with whoever handles your
+licences.
+
+Versions before 0.10.0 saved pages with embedded copies of previews in `~/.cache/envato-gallery`.
+The first build with 0.10.0 or later deletes those pages. To do it by hand: `rm -rf ~/.cache/envato-gallery`.
 
 ## Themes
 
@@ -209,23 +241,23 @@ to the skill reaches the gallery on the next build.
 
 - The skill is read from `$JA_SKILL` if that is set, else `~/.claude/skills/jason-armstrong-design-system`.
   If that folder or either CSS file is missing, the build uses the bundled copy in
-  [themes/ja/](skills/envato-search-gallery/themes/ja/), so the plugin works when installed alone. Each
+  [themes/ja/](skills/stock-asset-gallery/themes/ja/), so the plugin works when installed alone. Each
   build prints one line saying which it used.
 - The fonts (Hanken Grotesk and IBM Plex Mono) are linked from Google Fonts, as the skill's recipe does. A
   page opened offline falls back to the system fonts.
 - The brand logo, its alt text, height and placement come from the skill's `theme.json`. The bundled
   copy carries the JA mark (light and dark), which shows above the title.
 - Check that the bundled copy is in step with the skill with
-  `python3 skills/envato-search-gallery/scripts/check_theme_sync.py`; refresh it with `--update`.
+  `python3 skills/stock-asset-gallery/scripts/check_theme_sync.py`; refresh it with `--update`.
   [themes/README.md](themes/README.md) has the details.
 - The look before the JA theme is kept at the git tag `classic-look`
-  (`git show classic-look:skills/envato-search-gallery/scripts/build_gallery.py`).
+  (`git show classic-look:skills/stock-asset-gallery/scripts/build_gallery.py`).
 
 ## Layout
 
 ```text
-commands/envato-search.md      the /envato-search-gallery:envato-search command
-skills/envato-search-gallery/
+commands/asset-search.md      the /stock-asset-gallery:asset-search command
+skills/stock-asset-gallery/
   SKILL.md                     what the agent does, step by step
   scripts/build_gallery.py     results JSON in, one HTML file out (stdlib only)
   scripts/gallery_server.py    shared local server for the pages, exits when idle
@@ -250,12 +282,12 @@ themes/                        theme README: where the look comes from and how t
   `$JA_SKILL` points at a missing folder. Run them with `JA_SKILL` set to a real skill and again with it
   pointing nowhere. An `img` that is a local path or `file://` URL is read from
   disk; a relative path is taken from the input file's folder.
-- Preview URLs are signed. Truncating one (dropping the trailing `&s=` token) makes the CDN
-  answer "Wrong signature"; the script reports that case in plain words.
+- Preview URLs are signed. Truncating one (dropping the trailing `&s=` token) makes the image host
+  answer "Wrong signature". The script never requests a preview, so it cannot see that answer: it
+  skips an `img` with no `s=` value and says why, and the page shows "Preview did not load" for one
+  the browser cannot load.
+- The builder must stay free of any code that downloads (`tests/test_offline_build.py` checks). See
+  [Envato's terms](#envatos-terms) before adding a feature that touches previews.
 - `references/filters.json` was written from the tool schemas on 2026-09-30. Envato may add
   or change filters; the file needs refreshing when they do.
-- Previews are for review. Do not commit or redistribute them; Envato's licence terms apply
-  to the originals. The gallery leaves the watermark untouched, which matters: Envato's terms
-  prohibit removing watermarks or protective markings, previews included. Read Envato's
-  current terms yourself before relying on this; the help centre blocks automated fetching,
-  so they were not checked in full when this was written.
+- Previews are for review. Do not commit, save or redistribute them. See [Envato's terms](#envatos-terms).

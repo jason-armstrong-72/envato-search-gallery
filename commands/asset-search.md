@@ -1,12 +1,12 @@
 ---
-description: Search Envato Elements and show the results as a gallery
+description: Search for stock assets and show the results as a gallery
 argument-hint: "[how many] [filters] what you are looking for"
 ---
 
-# Envato search
+# Asset search
 
-Use the `envato-search-gallery` skill to search Envato Elements for: $ARGUMENTS
+Use the `stock-asset-gallery` skill to search Envato for: $ARGUMENTS
 
 Follow the skill's steps in order: pick the search tool, tell me the filters available for
 that asset type, search, build the gallery, and give me the clickable link. If I did not say
-how many images, use 10.
+how many images, use 10. Keep to the skill's "Keeping to Envato's terms" rules.

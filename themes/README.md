@@ -12,7 +12,7 @@ its values in this repo.
 1. The installed skill: `$JA_SKILL` if that is set, else `~/.claude/skills/jason-armstrong-design-system`.
    It is used when both `tokens.css` and `components.css` are there.
 2. Otherwise the bundled copy in
-   [skills/envato-search-gallery/themes/ja/](../skills/envato-search-gallery/themes/ja/), so the plugin
+   [skills/stock-asset-gallery/themes/ja/](../skills/stock-asset-gallery/themes/ja/), so the plugin
    works when installed alone.
 
 Every build prints one line saying which it used, for example `theme: JA skill at ... (jason-armstrong 2.0.1)`
@@ -34,8 +34,8 @@ does. A page opened offline falls back to the system fonts.
 ## Check and refresh the bundled copy
 
 ```bash
-python3 skills/envato-search-gallery/scripts/check_theme_sync.py            # is the copy in step?
-python3 skills/envato-search-gallery/scripts/check_theme_sync.py --update   # copy the skill's files in
+python3 skills/stock-asset-gallery/scripts/check_theme_sync.py            # is the copy in step?
+python3 skills/stock-asset-gallery/scripts/check_theme_sync.py --update   # copy the skill's files in
 ```
 
 - It compares `tokens.css`, `components.css`, `GENERATED`, `theme.json` and the logo files that the

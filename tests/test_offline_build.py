@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SKILL = ROOT / "skills" / "envato-search-gallery"
+SKILL = ROOT / "skills" / "stock-asset-gallery"
 SCRIPTS = SKILL / "scripts"
 INPUT = SKILL / "references" / "offline-input.json"
 
@@ -53,7 +53,7 @@ class OfflineBuild(unittest.TestCase):
 
     def test_title_and_query(self):
         query = self.spec["query"]
-        self.assertIn(f"<title>Envato results: {query}</title>", self.page)
+        self.assertIn(f"<title>Asset search: {query}</title>", self.page)
         self.assertIn(f"&ldquo;{query}&rdquo;", self.page)
 
     def test_one_card_per_item(self):
@@ -69,10 +69,52 @@ class OfflineBuild(unittest.TestCase):
         self.assertRegex(self.proc.stdout, r"(?m)^theme: (JA skill at|bundled copy in themes/ja)")
 
 
+class RemotePreviews(unittest.TestCase):
+    """A remote preview is linked, never requested: the builder must not copy it."""
+
+    SIGNED = "https://previews.invalid/a/b.jpg?w=600&q=85&s=0123abcd"
+
+    def build_with(self, imgs):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec = {"query": "remote", "results": [
+                {"title": f"item {n}", "author": "a", "link": "https://example.invalid/x", "img": img}
+                for n, img in enumerate(imgs)]}
+            path = Path(tmp) / "in.json"
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            proc, out = build(tmp, path)
+            return proc, (out.read_text(encoding="utf-8") if out.exists() else "")
+
+    def test_signed_url_is_linked_as_it_is(self):
+        # previews.invalid cannot resolve, so a build that tried to download it would skip the item
+        proc, page = self.build_with([self.SIGNED])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        items = json.loads(re.search(r'id="data">(.*?)</script>', page, re.S).group(1))
+        self.assertEqual([i["src"] for i in items], [self.SIGNED])
+        self.assertNotIn("skipped", proc.stdout)
+
+    def test_unsigned_or_plain_http_url_is_skipped_with_a_reason(self):
+        proc, page = self.build_with([self.SIGNED, "https://previews.invalid/a/b.jpg?w=600",
+                                      "http://previews.invalid/a/b.jpg?s=1"])
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn("2 preview(s) skipped", proc.stdout)
+        self.assertIn("no signature", proc.stdout)
+        self.assertIn("must be an https URL", proc.stdout)
+        self.assertIn("<strong>1</strong> results", page)
+
+    def test_builder_has_no_code_that_downloads(self):
+        source = (SCRIPTS / "build_gallery.py").read_text(encoding="utf-8")
+        for name in ("urllib.request", "urlopen", "http.client", "socket"):
+            self.assertNotIn(name, source)
+
+    def test_images_send_no_referrer(self):
+        _, page = self.build_with([self.SIGNED])
+        self.assertIn("img.referrerPolicy = 'no-referrer'", page)
+        self.assertIn('<img id="lbImg" alt="" referrerpolicy="no-referrer">', page)
+
+
 class ExampleInput(unittest.TestCase):
     def test_example_placeholder_url_is_legal(self):
-        # the example cannot build (placeholder signature) but its URL must be legal, so the builder says
-        # "Wrong signature" instead of crashing
+        # the example's signature is a placeholder, so its preview will not load, but its URL must be legal
         example = SKILL / "references" / "example-input.json"
         data = json.loads(example.read_text(encoding="utf-8"))
         for item in data["results"]:

@@ -8,10 +8,10 @@ Usage:
     gallery_server.py run    [--dir DIR] [--idle SECONDS]   run in the foreground (used by ensure)
 
 One server is shared by every session on the machine. It serves DIR (default
-~/.cache/envato-gallery) on 127.0.0.1 only, and shuts itself down after --idle seconds
+~/.cache/stock-asset-gallery) on 127.0.0.1 only, and shuts itself down after --idle seconds
 (default 3600) with no request. The pid and port live in DIR/.server.json.
 
-The port is 47615 unless ENVATO_GALLERY_PORT says otherwise, so a link and the browser's saved
+The port is 47615 unless STOCK_ASSET_GALLERY_PORT says otherwise, so a link and the browser's saved
 settings for a page (such as the light or dark choice) survive the server restarting. If that port
 is taken by something else, the OS picks a free one instead.
 
@@ -33,7 +33,7 @@ import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-DEFAULT_DIR = Path.home() / ".cache" / "envato-gallery"
+DEFAULT_DIR = Path.home() / ".cache" / "stock-asset-gallery"
 DEFAULT_IDLE = 3600
 STATE_NAME = ".server.json"
 DEFAULT_PORT = 47615
@@ -41,16 +41,50 @@ KEEP_DAYS = 7  # the age rule for gallery pages; build_gallery.prune() uses it t
 # What build_gallery.py writes: <slug>.html, whose <title> starts with this text. The file name alone
 # is not enough (an option page such as ja-tuner.html has the same shape), so both must match.
 PAGE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.html")
-PAGE_SIGNATURE = b"<title>Envato results: "
+PAGE_SIGNATURE = b"<title>Asset search: "
+# Before 0.10.0 the builder wrote pages with embedded copies of the previews to this folder, under
+# this title. remove_legacy() deletes them, so no copy of a preview outlives the change.
+LEGACY_DIR = Path.home() / ".cache" / "envato-gallery"
+LEGACY_SIGNATURE = b"<title>Envato results: "
 
 
 def preferred_port():
-    """The port to try first: ENVATO_GALLERY_PORT if it is a valid number, else DEFAULT_PORT."""
+    """The port to try first: STOCK_ASSET_GALLERY_PORT if it is a valid number, else DEFAULT_PORT."""
     try:
-        port = int(os.environ.get("ENVATO_GALLERY_PORT", DEFAULT_PORT))
+        port = int(os.environ.get("STOCK_ASSET_GALLERY_PORT", DEFAULT_PORT))
     except ValueError:
         return DEFAULT_PORT
     return port if 1 <= port <= 65535 else DEFAULT_PORT
+
+
+def remove_legacy(folder=None):
+    """Delete the pages an older version left in its own cache folder. Returns how many.
+
+    Those pages hold embedded copies of previews. Only a page that version's builder made is removed
+    (same name and title test as prune()), whatever its age. The folder goes too if that empties it.
+    """
+    folder = LEGACY_DIR if folder is None else folder
+    removed = 0
+    try:
+        pages = list(folder.glob("*.html"))
+    except OSError:
+        return 0
+    for page in pages:
+        try:
+            if not PAGE_NAME.fullmatch(page.name) or not page.is_file() or page.is_symlink():
+                continue
+            with page.open("rb") as fh:
+                if LEGACY_SIGNATURE not in fh.read(1024):
+                    continue
+            page.unlink()
+            removed += 1
+        except OSError:
+            pass
+    try:
+        folder.rmdir()  # only succeeds when nothing else is left in it
+    except OSError:
+        pass
+    return removed
 
 
 def prune(folder):
