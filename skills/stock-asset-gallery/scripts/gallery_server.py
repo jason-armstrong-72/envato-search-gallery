@@ -16,7 +16,7 @@ settings for a page (such as the light or dark choice) survive the server restar
 is taken by something else, the OS picks a free one instead.
 
 When it starts it also deletes gallery pages in DIR that are older than 7 days (only pages the
-builder made; any other file is left alone), and picks files of the same age.
+builder made; any other file is left alone), and picks files older than 7 days.
 
 Picks: a page's "Send picks" button POSTs its shortlist to /api/picks. The server keeps it as
 DIR/picks/<page>.json, for picks.py to read. It accepts a POST only when the Host and Origin headers
@@ -52,7 +52,10 @@ PICKS_DIR = "picks"
 PICKS_PATH = "/api/picks"
 MAX_PICKS = 60
 MAX_PICKS_BYTES = 64 * 1024
-ITEM_LINK = re.compile(r"https://elements\.envato\.com/[^\s<>\"']+")
+# An Envato item link: the host, a plain path and an optional plain query. No brackets, quotes,
+# spaces or other characters that could break out of a Markdown link or an HTML attribute.
+ITEM_LINK = re.compile(r"https://elements\.envato\.com/[A-Za-z0-9._~%/-]+(?:\?[A-Za-z0-9._~%&=-]*)?")
+CONTROL = re.compile(r"[\x00-\x1f\x7f\s]+")
 # Before 0.10.0 the builder wrote pages with embedded copies of the previews to this folder, under
 # this title. remove_legacy() deletes them, so no copy of a preview outlives the change.
 LEGACY_DIR = Path.home() / ".cache" / "envato-gallery"
@@ -139,7 +142,12 @@ def prune(folder):
     return removed
 
 
-def clean_picks(page, picks):
+def plain(value):
+    """One line of plain text: control characters and runs of whitespace become one space."""
+    return CONTROL.sub(" ", str(value)).strip()[:300]
+
+
+def clean_picks(picks):
     """The picks to keep, or raise ValueError. Only Envato item links, and only plain text fields."""
     if not isinstance(picks, list) or not picks:
         raise ValueError("no picks")
@@ -152,7 +160,7 @@ def clean_picks(page, picks):
         link = str(p.get("link", ""))
         if not ITEM_LINK.fullmatch(link):
             raise ValueError("a pick's link is not an Envato item link")
-        kept = {k: str(p.get(k, ""))[:300] for k in ("title", "author", "section", "type")}
+        kept = {k: plain(p.get(k, "")) for k in ("title", "author", "section", "type")}
         kept["link"] = link
         out.append(kept)
     return out
@@ -169,11 +177,12 @@ def save_picks(directory, page, picks):
                 raise ValueError("not a gallery page")
     except OSError:
         raise ValueError("no such gallery page")
-    kept = clean_picks(page, picks)
+    kept = clean_picks(picks)
     folder = directory / PICKS_DIR
     folder.mkdir(exist_ok=True)
     path = folder / (page[:-len(".html")] + ".json")
-    tmp = path.with_suffix(".tmp")
+    # a temp name of its own, so two sends at once (two tabs, a double click) never share one
+    tmp = folder / f".{path.stem}.{os.getpid()}.{threading.get_ident()}.tmp"
     tmp.write_text(json.dumps({"page": page, "sent_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                                "picks": kept}, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, path)
@@ -236,6 +245,8 @@ def run(directory, idle):
     last_request = [time.time()]
 
     class Handler(SimpleHTTPRequestHandler):
+        timeout = 10  # a request that stalls mid-body cannot hold a thread for ever
+
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=str(directory), **kwargs)
 
@@ -272,8 +283,10 @@ def run(directory, idle):
             try:
                 body = json.loads(self.rfile.read(length).decode("utf-8"))
                 path = save_picks(directory, body.get("page"), body.get("picks"))
-            except (ValueError, AttributeError, UnicodeDecodeError) as exc:
-                return self.answer(400, {"ok": False, "error": str(exc)})
+            except (ValueError, AttributeError, UnicodeDecodeError, RecursionError) as exc:
+                return self.answer(400, {"ok": False, "error": str(exc) or "bad request"})
+            except OSError as exc:
+                return self.answer(500, {"ok": False, "error": f"could not save the picks: {exc.strerror or exc}"})
             return self.answer(200, {"ok": True, "count": len(body["picks"]), "file": path.name})
 
     try:

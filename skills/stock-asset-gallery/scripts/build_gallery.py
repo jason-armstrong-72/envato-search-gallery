@@ -514,8 +514,10 @@ __FONT_LINKS__
   var pickText = document.getElementById('pickText');
   try { JSON.parse(localStorage.getItem(KEY) || '[]').forEach(function (l) { picked[l] = true; }); } catch (e) {}
   function savePicks() { try { localStorage.setItem(KEY, JSON.stringify(Object.keys(picked))); } catch (e) {} }
+  // the same rule the server applies: only an Envato item link can be picked and sent
+  var ITEM_LINK = /^https:\/\/elements\.envato\.com\/[A-Za-z0-9._~%\/-]+(\?[A-Za-z0-9._~%&=-]*)?$/;
   function pickButton(it, i, holder) {
-    if (it.link === '#') return;
+    if (!ITEM_LINK.test(it.link)) return;
     var b = document.createElement('button'); b.type = 'button'; b.className = 'ds-toggle';
     b.setAttribute('data-pick', i); b.textContent = 'Pick'; b.setAttribute('aria-label', 'Pick ' + it.title);
     b.setAttribute('aria-pressed', 'false');
@@ -525,12 +527,14 @@ __FONT_LINKS__
     });
     holder.appendChild(b);
   }
-  function chosen() { return items.filter(function (it) { return it.link !== '#' && picked[it.link]; }); }
+  function chosen() { return items.filter(function (it) { return ITEM_LINK.test(it.link) && picked[it.link]; }); }
   function refreshPicks() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-pick]'), function (b) {
       var on = !!picked[items[+b.getAttribute('data-pick')].link];
       b.setAttribute('aria-pressed', String(on));
-      var host = b.closest('[data-item]'); if (host) host.classList.toggle('is-picked', on);
+      b.classList.toggle('is-pressed', on);  // the design system's pressed look
+      var host = b.closest('[data-item]');
+      if (host) host.classList.toggle(host.tagName === 'TR' ? 'is-selected' : 'is-picked', on);
     });
     var n = chosen().length;
     count.textContent = n; send.disabled = !n; clear.disabled = !n;
@@ -542,10 +546,14 @@ __FONT_LINKS__
       return {title: it.title, author: it.author, link: it.link, section: it.section, type: it.type};
     });
   }
+  // titles, authors and headings are not trusted: one line each, Markdown characters escaped
+  function mdText(v) {
+    return String(v || '').replace(/[\u0000-\u001f\u007f\s]+/g, ' ').trim().replace(/[\\`*_\[\]()<>#!|~]/g, '\\$&');
+  }
   function pickMarkdown(list) {
     return list.map(function (p) {
-      return '- [' + (p.title || p.link) + '](' + p.link + ')' + (p.author ? ' by ' + p.author : '') +
-        (p.section ? ' (' + p.section + ')' : '');
+      return '- [' + (mdText(p.title) || 'Envato item') + '](' + p.link + ')' + (p.author ? ' by ' + mdText(p.author) : '') +
+        (p.section ? ' (' + mdText(p.section) + ')' : '');
     }).join('\n');
   }
   function sendFallback(list, reason) {

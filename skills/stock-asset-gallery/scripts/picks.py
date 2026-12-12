@@ -15,6 +15,7 @@ Standard library only.
 """
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -32,6 +33,13 @@ def picks_file(directory, page):
     return folder / f"{stem}.json"
 
 
+def md_text(value):
+    """Text safe inside Markdown: one line, with every character that could start a link, an
+    image, emphasis, code or a heading escaped. Titles and authors come from Envato's search
+    results and section headings from the brief, so neither is trusted."""
+    return re.sub(r"([\\`*_\[\]()<>#!|~])", r"\\\1", gallery_server.plain(value or ""))
+
+
 def markdown(data):
     picks = data.get("picks") or []
     lines = [f"{len(picks)} pick(s) from {data.get('page', '?')}, sent {data.get('sent_at', '?')}:"]
@@ -42,12 +50,15 @@ def markdown(data):
     for section in sections:
         if len(sections) > 1 or section:
             lines.append("")
-            lines.append(f"**{section or 'Results'}**")
+            lines.append(f"**{md_text(section) or 'Results'}**")
             lines.append("")
         for p in picks:
             if p.get("section") == section:
-                by = f" by {p['author']}" if p.get("author") else ""
-                lines.append(f"- [{p.get('title') or p['link']}]({p['link']}){by}")
+                link = p.get("link", "")
+                if not gallery_server.ITEM_LINK.fullmatch(link):
+                    continue  # the server only stores item links; anything else was edited in by hand
+                by = f" by {md_text(p['author'])}" if p.get("author") else ""
+                lines.append(f"- [{md_text(p.get('title')) or 'Envato item'}]({link}){by}")
     return "\n".join(lines)
 
 
@@ -61,7 +72,10 @@ def main():
     if not path or not path.is_file():
         sys.exit(f"no picks sent yet{' for ' + args.page if args.page else ''}: "
                  "ask the user to press Send picks on the page")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        sys.exit(f"could not read {path}: {exc}")
     print(json.dumps(data, ensure_ascii=False, indent=1) if args.json else markdown(data))
 
 

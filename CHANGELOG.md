@@ -62,7 +62,7 @@ reading them. There are two breaking changes (#54).
   picks hands the shortlist to the local server, and the agent reads it with `scripts/picks.py`
   and replies with the Envato links. Picks are remembered in the browser after a reload (#60).
 - The server accepts picks only from its own pages on this machine, only for pages the builder
-  made, and only Envato item links. Picks files are pruned with the pages after 7 days.
+  made, and only Envato item links. Picks files older than 7 days are pruned, like the pages.
 - A page opened as a file, with no server, copies the picks for pasting into the chat instead.
 
 ### Terms

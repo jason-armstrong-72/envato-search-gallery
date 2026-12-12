@@ -24,7 +24,8 @@ see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANG
   and the agent runs one small search per slot and builds one page with a section for each.
 - **Pick and send.** Press Pick on what you like; a bar that stays in view counts them, and
   Send picks hands the shortlist back to the agent, which replies with the Envato links. Picks
-  are remembered in the browser if you reload. Opened as a file with no server, Send picks
+  are remembered in the browser if you reload, for that address: if the server comes back on a
+  different port, an unsent shortlist starts empty, but a sent one is safe with the agent. Opened as a file with no server, Send picks
   copies the list for you to paste into the chat.
 - Click a thumbnail to enlarge it; arrow keys move between images, Escape closes.
 - The filters available for that asset type, and any that were applied, shown as chips.
@@ -155,8 +156,8 @@ exactly what it does.
   `/api/picks`, and the server saves it as `picks/<page>.json` in the same folder. It accepts that
   only from its own pages (the Host and Origin headers must name it on `localhost` or
   `127.0.0.1`, so another website cannot write there), only for a page the builder made, at most
-  60 picks and 64 KB, and only `https://elements.envato.com/` item links. Picks files are deleted
-  with the pages after 7 days.
+  60 picks and 64 KB, and only `https://elements.envato.com/` item links. Picks files older than 7
+  days are deleted, like the pages.
 - **Nothing to install or approve** beyond Python. Claude Code may ask once to run the
   command; allowlist `python3 *gallery_server.py*`, `python3 *build_gallery.py*` and `python3 *picks.py*` to stop
   that.
