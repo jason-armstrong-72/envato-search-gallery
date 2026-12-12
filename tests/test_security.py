@@ -172,6 +172,20 @@ class CacheFolder(unittest.TestCase):
             self.assertNotIn("\x07", out)
 
 
+class Rebuilds(unittest.TestCase):
+    def test_rebuilding_a_suffixed_page_keeps_its_name(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home) / "in.json"
+            path.write_text(json.dumps({"query": "same words", "mcp": mcp([card(1)])}))
+            build_in_home(home, path)
+            build_in_home(home, path)  # same-words-2
+            inputs = Path(home) / ".cache" / "stock-asset-gallery" / "inputs"
+            for _ in range(2):
+                out = build_in_home(home, inputs / "same-words-2.json").stdout
+                self.assertIn("same-words-2.html", out)
+                self.assertNotIn("same-words-3", out)
+
+
 class Links(unittest.TestCase):
     def test_links_are_printed_as_127_0_0_1(self):
         source = (SCRIPTS / "build_gallery.py").read_text() + (SCRIPTS / "gallery_server.py").read_text()

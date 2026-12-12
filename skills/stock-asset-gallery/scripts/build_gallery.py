@@ -1073,11 +1073,15 @@ def main():
         out.parent.mkdir(parents=True, exist_ok=True)
     else:
         gallery_server.private_dir(cache)
+        # A rebuild from a page's saved input (inputs/<page>.json) keeps that page's name, suffix
+        # and all, and so its picks. Any other build that would land on an existing page gets a new
+        # name, so two searches never overwrite each other.
+        inputs_dir = (cache / gallery_server.INPUTS_DIR).resolve()
+        source_path = None if args.input == "-" else Path(args.input).resolve()
+        if source_path and source_path.parent == inputs_dir and gallery_server.PAGE_NAME.fullmatch(source_path.stem + ".html"):
+            name = source_path.stem
         out = cache / f"{name}.html"
-        # A rebuild from a page's own saved input keeps its name (and its picks). Any other build
-        # that would land on an existing page gets a new name, so two searches never overwrite.
-        own_input = (cache / gallery_server.INPUTS_DIR / f"{name}.json").resolve()
-        if out.exists() and (args.input == "-" or Path(args.input).resolve() != own_input):
+        if out.exists() and not (source_path and source_path.parent == inputs_dir and source_path.stem == name):
             n = 2
             while (cache / f"{name}-{n}.html").exists():
                 n += 1

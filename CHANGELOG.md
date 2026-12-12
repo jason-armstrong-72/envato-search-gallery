@@ -92,7 +92,7 @@ reading them. There are two breaking changes (#54).
 - It serves only pages the builder made and its own state file. The `inputs/` and `picks/`
   folders and folder listings are no longer served.
 - Every response carries a Content-Security-Policy (images only from Envato's image host, the page may connect only to this server, and
-  no site may frame it), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  only VS Code's own panels may frame it, so its side panel still works), `X-Content-Type-Options: nosniff`,
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
 - A copied refine request never carries an item's title or author, and every value in it is
   flattened to one short line, so a crafted Envato title cannot pose as an instruction in your own
@@ -102,6 +102,8 @@ reading them. There are two breaking changes (#54).
 - Inline data escapes `<`, `>` and `&`, so a title such as `<!--<script>` cannot blank the page.
 - A local `img` is read only from the skill's `references/offline-images/`, never any other file.
 - Links are printed as `http://127.0.0.1:<port>`, which no other local program can answer first.
+  The browser keeps picks and the light or dark choice per address, so ones saved under the old
+  `localhost` links start fresh once.
 - The gallery folder is private (0700, files 0600), a symlinked `picks/` or `inputs/` folder is
   never followed, `stop` only stops a verified gallery server, theme logo paths must stay in their
   folder, printed titles lose control characters, and a new search never overwrites another page.

@@ -4,7 +4,8 @@
 Usage:
     gallery_server.py ensure [--dir DIR] [--idle SECONDS]   start it if needed, print the port
     gallery_server.py status [--dir DIR]                    print the port, or "not running"
-    gallery_server.py stop   [--dir DIR]                    stop it now
+    gallery_server.py stop   [--dir DIR]                    stop it now (only a server that answers;
+                                                            a hung one needs its pid killed by hand)
     gallery_server.py list   [--dir DIR]                    the gallery pages here: age, kept, title
     gallery_server.py run    [--dir DIR] [--idle SECONDS]   run in the foreground (used by ensure)
 
@@ -57,20 +58,21 @@ PAGE_SIGNATURE = b"<title>Asset search: "
 # A page built with keep carries this near the top; the clean-up skips it and its picks.
 KEEP_META = b'<meta name="stock-asset-gallery" content="keep">'
 PICKS_DIR = "picks"
-INPUTS_DIR = "inputs"
+INPUTS_DIR = "inputs"  # each page's input, kept so a refine request can add to it and rebuild
 # Sent with every response. The page's scripts and styles are inline; its previews are https images
 # (or data: for local and logo images), its fonts come from Google Fonts, and its one request is
-# Send picks to this server. Nothing may frame a page, and no response is sniffed as another type.
+# Send picks to this server. Only VS Code's own panels may frame a page (its Simple Browser shows a
+# link in a frame); no website can. No response is sniffed as another type.
 SECURITY_HEADERS = (
     ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
      "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
-     "img-src https://*.envatousercontent.com data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
+     "img-src https://*.envatousercontent.com data:; connect-src 'self'; base-uri 'none'; form-action 'none'; "
+     "frame-ancestors vscode-webview: vscode-file:"),
     ("X-Content-Type-Options", "nosniff"),
-    ("X-Frame-Options", "DENY"),
     ("Referrer-Policy", "no-referrer"),
     ("Cross-Origin-Resource-Policy", "same-origin"),
     ("Cache-Control", "no-store"),
-)  # each page's input, kept so a refine request can add to it and rebuild
+)
 PICKS_PATH = "/api/picks"
 MAX_PICKS = 60
 MAX_PICKS_BYTES = 64 * 1024

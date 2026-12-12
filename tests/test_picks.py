@@ -181,10 +181,12 @@ class Endpoint(unittest.TestCase):
         status, headers, body = self.get(f"/{PAGE}")
         self.assertEqual(status, 200)
         self.assertIn(b"Asset search:", body)
-        self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+        # only VS Code's own panels may frame a page; no website can
+        self.assertIn("frame-ancestors vscode-webview: vscode-file:", headers["Content-Security-Policy"])
+        self.assertNotIn("https:", headers["Content-Security-Policy"].split("frame-ancestors", 1)[1])
         self.assertIn("connect-src 'self'", headers["Content-Security-Policy"])
         self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
-        self.assertEqual(headers["X-Frame-Options"], "DENY")
+        self.assertNotIn("X-Frame-Options", headers)  # it would override the VS Code allowance
         self.assertEqual(headers["Referrer-Policy"], "no-referrer")
         self.assertEqual(self.get(f"/{PAGE}", method="HEAD")[0], 200)
 

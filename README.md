@@ -165,7 +165,7 @@ exactly what it does.
 - **Only gallery pages.** It answers only requests addressed to `localhost` or `127.0.0.1`, so a
   website cannot use DNS rebinding to read it. It serves only pages the builder made and its own
   state file: never the saved inputs or picks, and no folder listing. Every response carries a
-  strict Content-Security-Policy (the page may talk only to this server, and nothing may frame it),
+  strict Content-Security-Policy (the page may talk only to this server, and only VS Code's own panels may frame it),
   `nosniff` and `no-referrer`.
 - **It takes one kind of write: picks.** A page's Send picks button posts its shortlist to
   `/api/picks`, and the server saves it as `picks/<page>.json` in the same folder. It accepts that
