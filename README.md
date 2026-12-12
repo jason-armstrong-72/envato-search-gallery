@@ -22,6 +22,10 @@ see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANG
   sound effects are a list of titles with a link (Envato's MCP gives no audio preview).
 - **Boards.** Give a brief ("a hero photo, some b-roll and a calm track for a pharmacy launch")
   and the agent runs one small search per slot and builds one page with a section for each.
+- **Pick and send.** Press Pick on what you like; a bar that stays in view counts them, and
+  Send picks hands the shortlist back to the agent, which replies with the Envato links. Picks
+  are remembered in the browser if you reload. Opened as a file with no server, Send picks
+  copies the list for you to paste into the chat.
 - Click a thumbnail to enlarge it; arrow keys move between images, Escape closes.
 - The filters available for that asset type, and any that were applied, shown as chips.
 - A "View on Envato" link on every card.
@@ -147,8 +151,14 @@ exactly what it does.
   live server first and only starts one if there is none.
 - **Local only.** It listens on `127.0.0.1` and serves one folder, `~/.cache/stock-asset-gallery`,
   so nothing else on your machine or your network can reach it.
+- **It takes one kind of write: picks.** A page's Send picks button posts its shortlist to
+  `/api/picks`, and the server saves it as `picks/<page>.json` in the same folder. It accepts that
+  only from its own pages (the Host and Origin headers must name it on `localhost` or
+  `127.0.0.1`, so another website cannot write there), only for a page the builder made, at most
+  60 picks and 64 KB, and only `https://elements.envato.com/` item links. Picks files are deleted
+  with the pages after 7 days.
 - **Nothing to install or approve** beyond Python. Claude Code may ask once to run the
-  command; allowlist `python3 *gallery_server.py*` and `python3 *build_gallery.py*` to stop
+  command; allowlist `python3 *gallery_server.py*`, `python3 *build_gallery.py*` and `python3 *picks.py*` to stop
   that.
 
 #### It cleans up after itself, so there is nothing to manage
@@ -278,7 +288,8 @@ commands/asset-search.md      the /stock-asset-gallery:asset-search command
 skills/stock-asset-gallery/
   SKILL.md                     what the agent does, step by step
   scripts/build_gallery.py     results JSON in, one HTML file out (stdlib only)
-  scripts/gallery_server.py    shared local server for the pages, exits when idle
+  scripts/gallery_server.py    shared local server for the pages and their picks, exits when idle
+  scripts/picks.py             prints the picks a page sent back, as Markdown links
   scripts/check_theme_sync.py  checks the bundled JA copy against the installed skill, and refreshes it
   themes/ja/                   the bundled fallback copy of the JA skill: tokens.css, components.css,
                                GENERATED, theme.json and the logo files (no values of its own)

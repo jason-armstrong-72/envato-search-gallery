@@ -56,6 +56,15 @@ reading them. There are two breaking changes (#54).
 - A page holds at most 60 results, and an item found twice shows once.
 - The enlarged view skips a preview that failed to load (#57).
 
+### New: pick and send
+
+- Every card and list row has a Pick toggle, and a bar that stays in view counts the picks. Send
+  picks hands the shortlist to the local server, and the agent reads it with `scripts/picks.py`
+  and replies with the Envato links. Picks are remembered in the browser after a reload (#60).
+- The server accepts picks only from its own pages on this machine, only for pages the builder
+  made, and only Envato item links. Picks files are pruned with the pages after 7 days.
+- A page opened as a file, with no server, copies the picks for pasting into the chat instead.
+
 ### Terms
 
 - The skill has a "Keeping to Envato's terms" section: search only through the MCP tools, never save

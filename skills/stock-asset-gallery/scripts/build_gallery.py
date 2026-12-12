@@ -355,6 +355,11 @@ h1, h2, h3, h4, p { margin: 0; }
    templates, fonts, 3D and so on are 3:2. Photos keep the design system's 4:3. */
 .ds-media-thumb img[data-ratio="wide"] { aspect-ratio: 16 / 9; }
 .ds-media-thumb img[data-ratio="cover"] { aspect-ratio: 3 / 2; }
+/* The picks bar stays in view while the page scrolls, so the count and Send picks are always at
+   hand; it needs the page background so cards do not show through it. */
+#picks { position: sticky; top: 0; z-index: 2; background: var(--bg); }
+/* A picked card is marked by its border as well as its pressed Pick toggle. */
+.ds-media-card.is-picked { border-color: var(--accent); }
 """
 
 # A section's content starts at the page padding: nothing here sets a width, gap or size.
@@ -385,6 +390,17 @@ __FONT_LINKS__
         __META__
       </div>
     </div>
+  </section>
+  <section class="ds-section ds-stack is-tight" id="picks" aria-label="Picks">
+    <div class="ds-row is-between">
+      <p class="t-label"><strong id="pickCount">0</strong> picked</p>
+      <div class="ds-row" id="pickActions">
+        <button type="button" class="ds-btn" id="sendPicks" disabled>Send picks</button>
+        <button type="button" class="ds-btn-ghost" id="clearPicks" disabled>Clear</button>
+      </div>
+    </div>
+    <p class="ds-help" id="pickNote" role="status" aria-live="polite">Pick what you like, then press Send picks and tell the agent you are done.</p>
+    <textarea class="ds-textarea" id="pickText" readonly hidden aria-label="Your picks, to copy into the chat"></textarea>
   </section>
   __SECTIONS__
   __FILTERS__
@@ -472,6 +488,7 @@ __FONT_LINKS__
     }
     var row = document.createElement('div'); row.className = 'ds-row'; row.setAttribute('data-actions', '');
     row.appendChild(viewLink(it, 'ds-btn', 'View on Envato'));
+    pickButton(it, i, row);
     cap.appendChild(row);
     fig.append(thumb, cap); grid.appendChild(fig);
   }
@@ -484,11 +501,91 @@ __FONT_LINKS__
     var act = document.createElement('td');
     var row = document.createElement('div'); row.className = 'ds-row'; row.setAttribute('data-actions', '');
     row.appendChild(viewLink(it, 'ds-btn-ghost', 'Listen on Envato'));
+    pickButton(it, i, row);
     act.appendChild(row);
     tr.append(title, by, act); body.appendChild(tr);
   }
 
+  // ---- picks: kept in this browser per page, sent to the local server on request ----
+  var PAGE = decodeURIComponent(location.pathname.split('/').pop() || '');
+  var KEY = 'picks:' + PAGE, picked = {};
+  var count = document.getElementById('pickCount'), send = document.getElementById('sendPicks');
+  var clear = document.getElementById('clearPicks'), pickNote = document.getElementById('pickNote');
+  var pickText = document.getElementById('pickText');
+  try { JSON.parse(localStorage.getItem(KEY) || '[]').forEach(function (l) { picked[l] = true; }); } catch (e) {}
+  function savePicks() { try { localStorage.setItem(KEY, JSON.stringify(Object.keys(picked))); } catch (e) {} }
+  function pickButton(it, i, holder) {
+    if (it.link === '#') return;
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'ds-toggle';
+    b.setAttribute('data-pick', i); b.textContent = 'Pick'; b.setAttribute('aria-label', 'Pick ' + it.title);
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', function () {
+      if (picked[it.link]) delete picked[it.link]; else picked[it.link] = true;
+      savePicks(); refreshPicks();
+    });
+    holder.appendChild(b);
+  }
+  function chosen() { return items.filter(function (it) { return it.link !== '#' && picked[it.link]; }); }
+  function refreshPicks() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-pick]'), function (b) {
+      var on = !!picked[items[+b.getAttribute('data-pick')].link];
+      b.setAttribute('aria-pressed', String(on));
+      var host = b.closest('[data-item]'); if (host) host.classList.toggle('is-picked', on);
+    });
+    var n = chosen().length;
+    count.textContent = n; send.disabled = !n; clear.disabled = !n;
+    if (!n) pickText.hidden = true;
+    if (window.onPicksChanged) window.onPicksChanged(chosen());
+  }
+  function pickList() {
+    return chosen().map(function (it) {
+      return {title: it.title, author: it.author, link: it.link, section: it.section, type: it.type};
+    });
+  }
+  function pickMarkdown(list) {
+    return list.map(function (p) {
+      return '- [' + (p.title || p.link) + '](' + p.link + ')' + (p.author ? ' by ' + p.author : '') +
+        (p.section ? ' (' + p.section + ')' : '');
+    }).join('\n');
+  }
+  function sendFallback(list, reason) {
+    var md = pickMarkdown(list);
+    pickText.value = md; pickText.hidden = false;
+    var done = function (copied) {
+      pickNote.textContent = (reason ? reason + ' ' : '') + (copied
+        ? 'Your picks were copied: paste them into the chat.'
+        : 'Copy your picks from the box below and paste them into the chat.');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(md).then(function () { done(true); }, function () { done(false); });
+    } else { done(false); }
+  }
+  send.addEventListener('click', function () {
+    var list = pickList();
+    if (!list.length) return;
+    if (location.protocol !== 'http:') { sendFallback(list, 'This page is not on the local server.'); return; }
+    send.disabled = true;
+    fetch('/api/picks', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                         body: JSON.stringify({page: PAGE, picks: list})})
+      .then(function (r) { return r.json().then(function (j) { return {ok: r.ok, body: j}; }); })
+      .then(function (res) {
+        if (res.ok) {
+          pickText.hidden = true;
+          pickNote.textContent = 'Sent ' + list.length + (list.length === 1 ? ' pick' : ' picks') +
+            '. Tell the agent you are done.';
+        } else {
+          sendFallback(list, 'The local server refused the picks (' + (res.body.error || 'error') + ').');
+        }
+      }, function () { sendFallback(list, 'The local server is not running.'); })
+      .then(function () { send.disabled = !chosen().length; });
+  });
+  clear.addEventListener('click', function () {
+    picked = {}; savePicks(); refreshPicks();
+    pickNote.textContent = 'Picks cleared.';
+  });
+
   items.forEach(function (it, i) { if (it.kind === 'card') card(it, i); else listRow(it, i); });
+  refreshPicks();
 
   function step(from, dir) {
     for (var n = 0; n < views.length; n++) {
@@ -628,6 +725,7 @@ def collect(sections, base):
                 "s": si, "kind": kind, "ratio": ratio_of(sec["asset_type"]),
                 "title": item.get("title", ""), "author": item.get("author", ""),
                 "link": link or "#", "src": src,
+                "section": sec["heading"] or sec["query"], "type": sec["asset_type"],
             })
             sec["cards" if kind == "card" else "rows"] += 1
     notes = []

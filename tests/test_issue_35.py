@@ -45,6 +45,7 @@ class BuiltPage(unittest.TestCase):
     OWN_RULES = [
         "body", "h1, h2, h3, h4, p", ".t-display, .ds-prose h1",
         '.ds-media-thumb img[data-ratio="wide"]', '.ds-media-thumb img[data-ratio="cover"]',
+        "#picks", ".ds-media-card.is-picked",
     ]
 
     def test_no_css_of_its_own_beyond_the_recipe_and_the_justified_rules(self):

@@ -1,0 +1,167 @@
+"""Picks: the page's Send picks button, the server's /api/picks endpoint and picks.py.
+Run from the repo root:  python3 -m unittest discover -s tests
+
+Starts a real gallery server on a temporary folder (never ~/.cache/stock-asset-gallery) and stops it
+afterwards. No network beyond 127.0.0.1.
+"""
+import http.client
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parent.parent / "skills" / "stock-asset-gallery" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gallery_server  # noqa: E402
+from test_offline_build import build_spec, card, mcp  # noqa: E402
+
+PAGE = "launch-kit.html"
+GOOD = [{"title": "A photo", "author": "someone", "link": "https://elements.envato.com/a-photo-ABC123",
+         "section": "Hero", "type": "photos"},
+        {"title": "A track", "author": "composer", "link": "https://elements.envato.com/a-track-XYZ",
+         "section": "Track", "type": "music"}]
+
+
+class Endpoint(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.dir = Path(cls.tmp.name)
+        (cls.dir / PAGE).write_text("<!doctype html>\n<title>Asset search: launch kit</title>\n")
+        (cls.dir / "other.html").write_text("<!doctype html><title>Something else</title>")
+        os.environ["STOCK_ASSET_GALLERY_PORT"] = "47698"
+        cls.port = gallery_server.ensure(cls.dir, 120)
+        assert cls.port, "server did not start"
+
+    @classmethod
+    def tearDownClass(cls):
+        gallery_server.stop(cls.dir)
+        os.environ.pop("STOCK_ASSET_GALLERY_PORT", None)
+        cls.tmp.cleanup()
+
+    def post(self, body, origin="default", host="default", ctype="application/json"):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        headers = {"Content-Type": ctype, "Content-Length": str(len(data))}
+        headers["Host"] = f"localhost:{self.port}" if host == "default" else host
+        if origin == "default":
+            headers["Origin"] = f"http://localhost:{self.port}"
+        elif origin:
+            headers["Origin"] = origin
+        conn.putrequest("POST", "/api/picks", skip_host=True)
+        for k, v in headers.items():
+            conn.putheader(k, v)
+        conn.endheaders(data)
+        resp = conn.getresponse()
+        out = resp.status, json.loads(resp.read() or b"{}")
+        conn.close()
+        return out
+
+    def saved(self):
+        path = self.dir / "picks" / "launch-kit.json"
+        return json.loads(path.read_text()) if path.exists() else None
+
+    def setUp(self):
+        path = self.dir / "picks" / "launch-kit.json"
+        if path.exists():
+            path.unlink()
+
+    def test_own_page_can_send_picks(self):
+        status, body = self.post({"page": PAGE, "picks": GOOD})
+        self.assertEqual((status, body.get("count")), (200, 2), body)
+        self.assertEqual([p["link"] for p in self.saved()["picks"]], [g["link"] for g in GOOD])
+        out = subprocess.run([sys.executable, str(SCRIPTS / "picks.py"), PAGE, "--dir", str(self.dir)],
+                             capture_output=True, text=True, timeout=30)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertIn("- [A photo](https://elements.envato.com/a-photo-ABC123) by someone", out.stdout)
+        self.assertIn("**Track**", out.stdout)
+        latest = subprocess.run([sys.executable, str(SCRIPTS / "picks.py"), "--dir", str(self.dir)],
+                                capture_output=True, text=True, timeout=30)
+        self.assertIn("A track", latest.stdout)
+
+    def test_127_0_0_1_is_also_this_server(self):
+        status, _ = self.post({"page": PAGE, "picks": GOOD}, origin=f"http://127.0.0.1:{self.port}",
+                              host=f"127.0.0.1:{self.port}")
+        self.assertEqual(status, 200)
+
+    def test_other_websites_cannot_send(self):
+        for origin in ("https://evil.example", None, f"http://localhost:{self.port + 1}", "null"):
+            status, _ = self.post({"page": PAGE, "picks": GOOD}, origin=origin)
+            self.assertEqual(status, 403, origin)
+        self.assertIsNone(self.saved())
+
+    def test_a_rebound_host_cannot_send(self):
+        status, _ = self.post({"page": PAGE, "picks": GOOD}, host=f"evil.example:{self.port}",
+                              origin=f"http://evil.example:{self.port}")
+        self.assertEqual(status, 403)
+
+    def test_only_envato_item_links(self):
+        for link in ("https://evil.example/x", "javascript:alert(1)", "http://elements.envato.com/x",
+                     "https://elements.envato.com.evil.example/x"):
+            status, _ = self.post({"page": PAGE, "picks": [{"title": "x", "link": link}]})
+            self.assertEqual(status, 400, link)
+        self.assertIsNone(self.saved())
+
+    def test_only_real_gallery_pages(self):
+        for page in ("missing.html", "other.html", "../launch-kit.html", "launch-kit.json", 5):
+            status, _ = self.post({"page": page, "picks": GOOD})
+            self.assertEqual(status, 400, page)
+
+    def test_limits(self):
+        status, _ = self.post({"page": PAGE, "picks": GOOD * 31})
+        self.assertEqual(status, 400)
+        status, _ = self.post(b"x" * (gallery_server.MAX_PICKS_BYTES + 1))
+        self.assertEqual(status, 413)
+        status, _ = self.post({"page": PAGE, "picks": GOOD}, ctype="text/plain")
+        self.assertEqual(status, 415)
+        status, _ = self.post({"page": PAGE, "picks": []})
+        self.assertEqual(status, 400)
+
+    def test_other_paths_are_refused(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("POST", "/launch-kit.html", body=b"{}", headers={"Content-Type": "application/json",
+                     "Origin": f"http://localhost:{self.port}", "Host": f"localhost:{self.port}"})
+        self.assertEqual(conn.getresponse().status, 404)
+        conn.close()
+
+
+class Pruning(unittest.TestCase):
+    def test_old_picks_are_pruned_with_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / "picks"
+            folder.mkdir()
+            old, new, odd = folder / "old.json", folder / "new.json", folder / "Not_A_Page.json"
+            for f in (old, new, odd):
+                f.write_text("{}")
+            t = time.time() - 8 * 86400
+            for f in (old, odd):
+                os.utime(f, (t, t))
+            gallery_server.prune(Path(tmp))
+            self.assertFalse(old.exists())
+            self.assertTrue(new.exists() and odd.exists())
+
+
+class Page(unittest.TestCase):
+    def test_page_has_the_picks_bar_and_toggles(self):
+        _, page, items = build_spec({"query": "q", "mcp": mcp([card(1)])})
+        self.assertIn('id="sendPicks"', page)
+        self.assertIn("b.className = 'ds-toggle'", page)
+        self.assertIn("fetch('/api/picks'", page)
+        self.assertEqual(items[0]["section"], "q")
+        self.assertEqual(items[0]["type"], "photos")
+
+    def test_no_picks_yet_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = subprocess.run([sys.executable, str(SCRIPTS / "picks.py"), "--dir", tmp],
+                                 capture_output=True, text=True, timeout=30)
+            self.assertEqual(out.returncode, 1)
+            self.assertIn("no picks sent yet", out.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

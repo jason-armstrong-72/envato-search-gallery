@@ -16,7 +16,13 @@ settings for a page (such as the light or dark choice) survive the server restar
 is taken by something else, the OS picks a free one instead.
 
 When it starts it also deletes gallery pages in DIR that are older than 7 days (only pages the
-builder made; any other file is left alone).
+builder made; any other file is left alone), and picks files of the same age.
+
+Picks: a page's "Send picks" button POSTs its shortlist to /api/picks. The server keeps it as
+DIR/picks/<page>.json, for picks.py to read. It accepts a POST only when the Host and Origin headers
+name this server on localhost or 127.0.0.1 (so no other website, and no DNS rebinding, can write
+there), the body is JSON of at most MAX_PICKS_BYTES, the page is one the builder made and still
+exists, and every link is an https://elements.envato.com/ item link. Nothing else is written.
 
 Standard library only.
 """
@@ -42,6 +48,11 @@ KEEP_DAYS = 7  # the age rule for gallery pages; build_gallery.prune() uses it t
 # is not enough (an option page such as ja-tuner.html has the same shape), so both must match.
 PAGE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.html")
 PAGE_SIGNATURE = b"<title>Asset search: "
+PICKS_DIR = "picks"
+PICKS_PATH = "/api/picks"
+MAX_PICKS = 60
+MAX_PICKS_BYTES = 64 * 1024
+ITEM_LINK = re.compile(r"https://elements\.envato\.com/[^\s<>\"']+")
 # Before 0.10.0 the builder wrote pages with embedded copies of the previews to this folder, under
 # this title. remove_legacy() deletes them, so no copy of a preview outlives the change.
 LEGACY_DIR = Path.home() / ".cache" / "envato-gallery"
@@ -113,7 +124,70 @@ def prune(folder):
             removed += 1
         except OSError:
             pass
+    try:
+        picks = list((folder / PICKS_DIR).glob("*.json"))
+    except OSError:
+        picks = []
+    for pick in picks:
+        try:
+            if PAGE_NAME.fullmatch(pick.stem + ".html") and pick.is_file() and not pick.is_symlink() \
+                    and pick.stat().st_mtime < cutoff:
+                pick.unlink()
+                removed += 1
+        except OSError:
+            pass
     return removed
+
+
+def clean_picks(page, picks):
+    """The picks to keep, or raise ValueError. Only Envato item links, and only plain text fields."""
+    if not isinstance(picks, list) or not picks:
+        raise ValueError("no picks")
+    if len(picks) > MAX_PICKS:
+        raise ValueError(f"more than {MAX_PICKS} picks")
+    out = []
+    for p in picks:
+        if not isinstance(p, dict):
+            raise ValueError("a pick is not an object")
+        link = str(p.get("link", ""))
+        if not ITEM_LINK.fullmatch(link):
+            raise ValueError("a pick's link is not an Envato item link")
+        kept = {k: str(p.get(k, ""))[:300] for k in ("title", "author", "section", "type")}
+        kept["link"] = link
+        out.append(kept)
+    return out
+
+
+def save_picks(directory, page, picks):
+    """Write DIR/picks/<page>.json for a page the builder made. Returns the path."""
+    if not isinstance(page, str) or not PAGE_NAME.fullmatch(page):
+        raise ValueError("not a gallery page name")
+    target = directory / page
+    try:
+        with target.open("rb") as fh:
+            if PAGE_SIGNATURE not in fh.read(1024):
+                raise ValueError("not a gallery page")
+    except OSError:
+        raise ValueError("no such gallery page")
+    kept = clean_picks(page, picks)
+    folder = directory / PICKS_DIR
+    folder.mkdir(exist_ok=True)
+    path = folder / (page[:-len(".html")] + ".json")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"page": page, "sent_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                               "picks": kept}, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+def same_server(value, port):
+    """True when a Host or Origin header value names this server on this machine."""
+    value = (value or "").strip().lower()
+    for scheme in ("http://", ""):
+        for host in ("localhost", "127.0.0.1"):
+            if value == f"{scheme}{host}:{port}":
+                return True
+    return False
 
 
 def running_port(directory):
@@ -171,6 +245,36 @@ def run(directory, idle):
 
         def log_message(self, *args):
             pass
+
+        def answer(self, code, body):
+            data = json.dumps(body).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_POST(self):
+            port = self.server.server_address[1]
+            if self.path.split("?")[0] != PICKS_PATH:
+                return self.answer(404, {"ok": False, "error": "not found"})
+            if not same_server(self.headers.get("Host"), port) or not same_server(self.headers.get("Origin"), port):
+                return self.answer(403, {"ok": False, "error": "only this server's own pages may send picks"})
+            if self.headers.get_content_type() != "application/json":
+                return self.answer(415, {"ok": False, "error": "send JSON"})
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if length <= 0 or length > MAX_PICKS_BYTES:
+                return self.answer(413, {"ok": False, "error": "body missing or too large"})
+            try:
+                body = json.loads(self.rfile.read(length).decode("utf-8"))
+                path = save_picks(directory, body.get("page"), body.get("picks"))
+            except (ValueError, AttributeError, UnicodeDecodeError) as exc:
+                return self.answer(400, {"ok": False, "error": str(exc)})
+            return self.answer(200, {"ok": True, "count": len(body["picks"]), "file": path.name})
 
     try:
         server = ThreadingHTTPServer(("127.0.0.1", preferred_port()), Handler)
