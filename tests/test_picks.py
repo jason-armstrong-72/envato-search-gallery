@@ -167,6 +167,44 @@ class Endpoint(unittest.TestCase):
         status, _ = self.post({"page": PAGE, "picks": []})
         self.assertEqual(status, 400)
 
+    def get(self, path, host="default", method="GET"):
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.putrequest(method, path, skip_host=True, skip_accept_encoding=True)
+        conn.putheader("Host", f"localhost:{self.port}" if host == "default" else host)
+        conn.endheaders()
+        resp = conn.getresponse()
+        out = resp.status, dict(resp.getheaders()), resp.read()
+        conn.close()
+        return out
+
+    def test_pages_are_served_with_security_headers(self):
+        status, headers, body = self.get(f"/{PAGE}")
+        self.assertEqual(status, 200)
+        self.assertIn(b"Asset search:", body)
+        self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+        self.assertIn("connect-src 'self'", headers["Content-Security-Policy"])
+        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(headers["X-Frame-Options"], "DENY")
+        self.assertEqual(headers["Referrer-Policy"], "no-referrer")
+        self.assertEqual(self.get(f"/{PAGE}", method="HEAD")[0], 200)
+
+    def test_a_rebound_host_cannot_read(self):
+        for path in (f"/{PAGE}", "/.server.json", "/"):
+            self.assertEqual(self.get(path, host=f"evil.example:{self.port}")[0], 403, path)
+
+    def test_only_pages_and_the_state_file_are_readable(self):
+        self.post({"page": PAGE, "picks": GOOD})
+        (self.dir / "inputs").mkdir(exist_ok=True)
+        (self.dir / "inputs" / "launch-kit.json").write_text('{"brief": "secret client brief"}')
+        (self.dir / "notes.txt").write_text("private")
+        for path in ("/", "/picks/", "/picks/launch-kit.json", "/inputs/launch-kit.json", "/inputs/",
+                     "/notes.txt", "/%2e%2e/%2e%2e/etc/passwd", "/picks%2flaunch-kit.json", "/other.html/"):
+            status, _, body = self.get(path)
+            self.assertEqual(status, 404, path)
+            self.assertNotIn(b"secret", body)
+        self.assertEqual(self.get("/.server.json")[0], 200)
+        self.assertEqual(self.get("/other.html")[0], 404)  # page-shaped, but not a page the builder made
+
     def test_other_paths_are_refused(self):
         conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
         conn.request("POST", "/launch-kit.html", body=b"{}", headers={"Content-Type": "application/json",

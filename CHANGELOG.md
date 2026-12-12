@@ -85,6 +85,16 @@ reading them. There are two breaking changes (#54).
   `keep`, so the 7-day clean-up skips it, its picks and its input. `gallery_server.py list` lists
   the pages with their age and whether each is kept or has picks.
 
+### Security
+
+- The local server answers only requests addressed to `localhost` or `127.0.0.1`. Before, a
+  website using DNS rebinding could read the pages, saved inputs and picks (#69).
+- It serves only pages the builder made and its own state file. The `inputs/` and `picks/`
+  folders and folder listings are no longer served.
+- Every response carries a Content-Security-Policy (the page may connect only to this server, and
+  no site may frame it), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy: no-referrer` and `Cache-Control: no-store`.
+
 ### Fixes
 
 - The gallery follows JA Brand: it reads `~/.claude/skills/ja-brand-design-system` by default. The old

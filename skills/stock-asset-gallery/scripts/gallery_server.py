@@ -8,7 +8,10 @@ Usage:
     gallery_server.py list   [--dir DIR]                    the gallery pages here: age, kept, title
     gallery_server.py run    [--dir DIR] [--idle SECONDS]   run in the foreground (used by ensure)
 
-One server is shared by every session on the machine. It serves DIR (default
+One server is shared by every session on the machine. It answers only requests whose Host names it
+on localhost or 127.0.0.1 (so a website using DNS rebinding cannot read it), serves only gallery pages
+and its own state file (never the inputs/ or picks/ folders, and no directory listing), and sends a
+strict Content-Security-Policy and no-framing headers with every response. It serves DIR (default
 ~/.cache/stock-asset-gallery) on 127.0.0.1 only, and shuts itself down after --idle seconds
 (default 3600) with no request. The pid and port live in DIR/.server.json.
 
@@ -37,6 +40,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -53,7 +57,20 @@ PAGE_SIGNATURE = b"<title>Asset search: "
 # A page built with keep carries this near the top; the clean-up skips it and its picks.
 KEEP_META = b'<meta name="stock-asset-gallery" content="keep">'
 PICKS_DIR = "picks"
-INPUTS_DIR = "inputs"  # each page's input, kept so a refine request can add to it and rebuild
+INPUTS_DIR = "inputs"
+# Sent with every response. The page's scripts and styles are inline; its previews are https images
+# (or data: for local and logo images), its fonts come from Google Fonts, and its one request is
+# Send picks to this server. Nothing may frame a page, and no response is sniffed as another type.
+SECURITY_HEADERS = (
+    ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
+     "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
+     "img-src https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
+    ("X-Content-Type-Options", "nosniff"),
+    ("X-Frame-Options", "DENY"),
+    ("Referrer-Policy", "no-referrer"),
+    ("Cross-Origin-Resource-Policy", "same-origin"),
+    ("Cache-Control", "no-store"),
+)  # each page's input, kept so a refine request can add to it and rebuild
 PICKS_PATH = "/api/picks"
 MAX_PICKS = 60
 MAX_PICKS_BYTES = 64 * 1024
@@ -303,14 +320,46 @@ def run(directory, idle):
         def log_message(self, *args):
             pass
 
-        def answer(self, code, body):
+        def end_headers(self):
+            for name, value in SECURITY_HEADERS:
+                self.send_header(name, value)
+            super().end_headers()
+
+        def answer(self, code, body, head_only=False):
             data = json.dumps(body).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "no-store")
             self.end_headers()
-            self.wfile.write(data)
+            if not head_only:
+                self.wfile.write(data)
+
+        def readable(self):
+            """None when the request may read the file it names, else (code, error)."""
+            if not same_server(self.headers.get("Host"), self.server.server_address[1]):
+                return 403, "this server answers only on localhost"
+            name = urllib.parse.unquote(self.path.split("?", 1)[0].split("#", 1)[0]).lstrip("/")
+            if name == STATE_NAME:
+                return None
+            if PAGE_NAME.fullmatch(name) and PAGE_SIGNATURE in page_head(directory / name):
+                return None  # only a page the builder made, judged as the clean-up judges it
+            return 404, "not found"
+
+        def do_GET(self):
+            refused = self.readable()
+            if refused:
+                return self.answer(refused[0], {"ok": False, "error": refused[1]})
+            return super().do_GET()
+
+        def do_HEAD(self):
+            refused = self.readable()
+            if refused:
+                return self.answer(refused[0], {"ok": False, "error": refused[1]}, head_only=True)
+            return super().do_HEAD()
+
+        def list_directory(self, path):  # never list a folder, even if a check above changes
+            self.answer(404, {"ok": False, "error": "not found"})
+            return None
 
         def do_POST(self):
             port = self.server.server_address[1]

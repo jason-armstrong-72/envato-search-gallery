@@ -159,7 +159,12 @@ exactly what it does.
 - **One server, shared.** Every session and every project reuses it. A new search checks for a
   live server first and only starts one if there is none.
 - **Local only.** It listens on `127.0.0.1` and serves one folder, `~/.cache/stock-asset-gallery`,
-  so nothing else on your machine or your network can reach it.
+  so nothing else on your network can reach it.
+- **Only gallery pages.** It answers only requests addressed to `localhost` or `127.0.0.1`, so a
+  website cannot use DNS rebinding to read it. It serves only pages the builder made and its own
+  state file: never the saved inputs or picks, and no folder listing. Every response carries a
+  strict Content-Security-Policy (the page may talk only to this server, and nothing may frame it),
+  `nosniff` and `no-referrer`.
 - **It takes one kind of write: picks.** A page's Send picks button posts its shortlist to
   `/api/picks`, and the server saves it as `picks/<page>.json` in the same folder. It accepts that
   only from its own pages (the Host and Origin headers must name it on `localhost` or
