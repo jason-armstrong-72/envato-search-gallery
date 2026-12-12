@@ -44,6 +44,18 @@ reading them. There are two breaking changes (#54).
 - The first build deletes the pages that earlier versions left in `~/.cache/envato-gallery`, since
   they hold copies of previews. Other files there are left alone.
 
+### New: every asset type, and boards
+
+- The gallery shows every asset type Envato's MCP server searches. Video covers keep their 16:9
+  shape and template, font and 3D covers their 3:2 shape. Music and sound effects, which have no
+  preview, are a list of titles with a "Listen on Envato" link (#58).
+- A board puts several searches on one page, a section each, from a brief. The skill has a
+  "Brief to board" section: at most 6 slots, one search per slot, 60 results in all (#58).
+- The builder reads the search tool's output as it came back (the `mcp` key), so the agent no
+  longer copies titles and signed links by hand. A hand-written `results` list still works.
+- A page holds at most 60 results, and an item found twice shows once.
+- The enlarged view skips a preview that failed to load (#57).
+
 ### Terms
 
 - The skill has a "Keeping to Envato's terms" section: search only through the MCP tools, never save

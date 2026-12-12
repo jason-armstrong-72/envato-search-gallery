@@ -17,6 +17,11 @@ see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANG
 - A single HTML file (fonts from Google Fonts, no account), served on a local
   `http://localhost` link so the chat can hand you a clickable link. Your browser loads each
   preview straight from Envato; the page holds no copy of it.
+- Every asset type Envato's MCP server searches. Photos, graphics, templates, fonts, 3D and
+  add-ons are image cards, stock video and video templates show their 16:9 cover, and music and
+  sound effects are a list of titles with a link (Envato's MCP gives no audio preview).
+- **Boards.** Give a brief ("a hero photo, some b-roll and a calm track for a pharmacy launch")
+  and the agent runs one small search per slot and builds one page with a section for each.
 - Click a thumbnail to enlarge it; arrow keys move between images, Escape closes.
 - The filters available for that asset type, and any that were applied, shown as chips.
 - A "View on Envato" link on every card.
@@ -34,8 +39,8 @@ see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANG
 - The page needs to be online to show its previews, and a preview stops loading if Envato
   expires its link. Search again to get fresh ones.
 - Small searches only: up to 60 results for one request. For more, use elements.envato.com.
-- Visual asset types only (photos, graphics, templates, video and so on). Music and sound
-  effects have no image previews.
+- No playback. Video shows its cover still and audio shows only its title; preview them on
+  Envato.
 
 ## Install
 
@@ -119,6 +124,11 @@ prints `open: http://localhost:PORT/...`. Nothing opens in a browser unless you 
 Ask for what you want:
 
 > Search Envato for 10 landscape photos of a compounding pharmacy.
+
+Or give it a brief and get a board:
+
+> Find stock for a pharmacy launch: a hero photo, b-roll of a pharmacist at work, a clean sans
+> font and a calm background track.
 
 The agent mentions the relevant filters, searches, builds the gallery and gives you a link to
 it. Click it: in VS Code it opens in a side panel, elsewhere in your browser. Pick an image, and

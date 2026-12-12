@@ -1,6 +1,6 @@
 ---
 name: stock-asset-gallery
-description: Search Envato and show stock photos, images and graphics as a gallery to pick from. Use for "search Envato", "find me a photo", "stock image", "I need an image for ...", or when a task needs stock imagery. Needs the Envato MCP server.
+description: Search Envato for stock assets (photos, video, music, sound effects, graphics, templates, fonts, 3D) and show them as a gallery or a board to pick from. Use for "search Envato", "find me a photo", "stock image", "stock footage", "background music", "I need an image for ...", a creative brief that needs several kinds of asset, or when a task needs stock media. Needs the Envato MCP server.
 ---
 
 # Stock asset gallery
@@ -13,24 +13,38 @@ previews in one page, let the user pick, hand back the Envato link.
 This is an unofficial tool, not affiliated with or endorsed by Envato. Read "Keeping to Envato's
 terms" below before the first search: those rules are not optional.
 
+## What it shows
+
+Every asset type the MCP server searches. Photos, graphics, graphic, presentation, web and CMS
+templates, WordPress, fonts, 3D and add-ons show as image cards; stock video and video templates
+show their 16:9 cover still. **Music and sound effects have no preview**: the MCP server returns
+only a title, an author and a link, so they show as a list with "Listen on Envato". Never claim
+the page can play audio or video.
+
 ## Steps
 
 1. **Choose the search tool** for the asset type: `search_photos`, `search_graphics`,
-   `search_stock_video`, `search_fonts` and so on (`search_` plus the type, hyphens to
-   underscores). Avoid `search_items`, which is deprecated.
+   `search_stock_video`, `search_music`, `search_fonts` and so on (`search_` plus the type,
+   hyphens to underscores). Avoid `search_items`, which is deprecated.
 2. **Tell the user the filters available for that type before searching**, one line, only
-   the ones likely to matter (photos: orientation, number_of_people, colors). The full
-   list is in `references/filters.json`. If the request already implies a filter ("portrait
-   photos"), apply it and say so.
-3. **Search.** Set `perPage` to the number of images asked for. Default 10, maximum 20
-   per call; for more, request further `page`s and merge, up to 60 results for one request.
-   Default `sortBy` is `popular`; use `relevance` when the user described something specific.
-4. **Write the results to a JSON file** in a temp directory (see `references/example-input.json`).
-   The file is an object whose list is under the key `results` (not `items`), with optional
-   `query`, `asset_type`, `sort` and `filters` beside it. From each card in the tool result take the image `src` as `img`, the image `alt` as
-   `title`, the "by ..." text as `author`, and the link button's `url` as `link`.
-   **Copy every `img` URL whole, including the trailing `&s=<signature>`.** The CDN
-   rejects a truncated URL with "Wrong signature", and the script will say so.
+   the ones likely to matter (photos: orientation, number_of_people, colors; music: genre, mood,
+   tempo; video: orientation, resolution). The full list is in `references/filters.json`. If the
+   request already implies a filter ("portrait photos"), apply it and say so.
+3. **Search.** Set `perPage` to the number asked for. Default 10, maximum 20 per call; for more,
+   request further `page`s, up to 60 results for one request. Default `sortBy` is `popular`; use
+   `relevance` when the user described something specific.
+4. **Write the input file** in a temp directory. Put each search tool result in it **as it came
+   back**, under the key `mcp`: the whole object that starts `{"$prefab": ...}`, or a list of them
+   when you fetched several pages. Do not retype titles or links. The builder reads them, and the
+   signed preview URLs, from that output, so nothing gets cut short:
+
+   ```json
+   {"query": "compounding pharmacy", "asset_type": "photos", "sort": "popular",
+    "filters": {"orientation": "landscape"}, "mcp": {"$prefab": "...the tool output, whole..."}}
+   ```
+
+   For a board, see "Brief to board" below. `references/example-input.json` shows the older form,
+   a hand-written `results` list, which still works.
 5. **Build the gallery** (only if Python is available; see "No Python" below):
 
    ```bash
@@ -40,13 +54,14 @@ terms" below before the first search: those rules are not optional.
    The path is relative to this skill's folder. The script writes one HTML file (fonts load
    from Google Fonts) to `~/.cache/stock-asset-gallery`, and starts (or reuses) a small local
    server so the page has an `http://localhost` link. It does not download the previews: the
-   page points at each signed URL and the user's browser loads it, so no copy is made or kept. It does **not** open a
-   browser: a browser stealing focus while the user is in another app is annoying. Add
-   `--open` only if the user asks for it. Standard library only, no install step. It prints
-   an `open:` line holding the link. The look is Jason Armstrong's design system: the page inlines the installed skill's
-   `tokens.css` and `components.css` (`$JA_SKILL`, else `~/.claude/skills/jason-armstrong-design-system`),
-   and falls back to the bundled copy in `themes/ja/` when the skill is missing. The build prints one
-   line saying which it used.
+   page points at each signed URL and the user's browser loads it, so no copy is made or kept.
+   It does **not** open a browser: a browser stealing focus while the user is in another app is
+   annoying. Add `--open` only if the user asks for it. Standard library only, no install step.
+   It prints an `open:` line holding the link, and notes when it dropped results over the limit
+   of 60 or showed a repeat once. The look is Jason Armstrong's design system: the page inlines
+   the installed skill's `tokens.css` and `components.css` (`$JA_SKILL`, else
+   `~/.claude/skills/jason-armstrong-design-system`), and falls back to the bundled copy in
+   `themes/ja/` when the skill is missing. The build prints one line saying which it used.
 6. **Report** the count and give the gallery as a clickable markdown link built from the
    `open:` line, for example `[Open the gallery](http://localhost:53012/x.html)`. In VS Code
    the click opens the page in a side panel. If the `open:` line is a `file://` link, the
@@ -56,7 +71,35 @@ terms" below before the first search: those rules are not optional.
    preview whose link has expired shows "Preview did not load" in the page: search again.
 7. **When the user picks**, give the Envato item link(s) as clickable URLs. Licensing and
    download happen on elements.envato.com, and that needs an active Elements subscription.
-   Do not try to fetch the full-size image.
+   Do not try to fetch the full-size file.
+
+## Brief to board
+
+When the user gives a brief, a page outline, a campaign or a list of needs ("a hero image, some
+b-roll and a calm track for a pharmacy launch"), build one board instead of separate galleries.
+
+1. **Split the brief into slots**, one per thing it needs: at most 6 slots. Show the slots to the
+   user in a short list (slot, asset type, search words, filters) before searching. If the brief
+   is vague, ask one question rather than guessing more slots.
+2. **One search per slot,** occasionally two when the first words return little. Keep the whole
+   board within 60 results: for example 6 slots of 8, or 4 of 12. Never sweep synonyms, pages or
+   categories to fill a slot.
+3. **Write one input file** with `title`, an optional one-sentence `brief`, and `sections`, one
+   per slot, each with its own `heading`, `query`, `asset_type`, `sort`, `filters` and the tool
+   output under `mcp`:
+
+   ```json
+   {"title": "Pharmacy launch kit", "brief": "Calm, trustworthy, warm light.",
+    "sections": [
+      {"heading": "Hero photo", "query": "pharmacist smiling counter", "asset_type": "photos",
+       "sort": "relevance", "filters": {"orientation": "landscape"}, "mcp": {"$prefab": "..."}},
+      {"heading": "Background track", "query": "calm corporate", "asset_type": "music",
+       "sort": "relevance", "filters": {"mood": "relaxing"}, "mcp": {"$prefab": "..."}}
+    ]}
+   ```
+
+4. **Build and report** as in steps 5 and 6. An item that two slots both found shows once, in the
+   first slot.
 
 ## The local server
 
@@ -122,8 +165,8 @@ linked from Google Fonts, so a page opened offline uses the system fonts.
   downloading do.
 - If the client already renders the MCP result as an image grid inline (Claude Desktop may
   do this), the gallery page is unnecessary. Say so and skip it.
-- Only visual types have image previews. For music and sound effects, report titles and
-  links as text instead.
+- Music and sound effects have no preview from the MCP server. With no Python, report them
+  as text, like everything else.
 - Previews are for review only. See "Keeping to Envato's terms".
 - `references/filters.json` was written from the tool schemas on 2026-09-30. If a call is
   rejected for an unknown filter or value, the schema has changed: read the live tool

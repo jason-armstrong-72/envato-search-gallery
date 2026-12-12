@@ -40,15 +40,20 @@ class BuiltPage(unittest.TestCase):
         self.assertIn(self.components, self.page)
         self.assertLess(self.page.index(self.tokens), self.page.index(self.components))
 
-    def test_no_css_of_its_own_beyond_the_recipe_and_two_justified_rules(self):
+    # The page's own rules beyond the recipe's body rules. Each one is something JA cannot express,
+    # and each is written in its variables only: add one here only with a comment in PAGE_CSS saying why.
+    OWN_RULES = [
+        "body", "h1, h2, h3, h4, p", ".t-display, .ds-prose h1",
+        '.ds-media-thumb img[data-ratio="wide"]', '.ds-media-thumb img[data-ratio="cover"]',
+    ]
+
+    def test_no_css_of_its_own_beyond_the_recipe_and_the_justified_rules(self):
         blocks = re.findall(r"<style>(.*?)</style>", self.page, re.S)
         self.assertEqual(len(blocks), 1)
         own = blocks[0].replace(self.tokens, "").replace(self.components, "")
         own = re.sub(r"/\*.*?\*/", "", own, flags=re.S)
         selectors = sorted(s.strip() for s in re.findall(r"([^{}]+)\{", own))
-        self.assertEqual(selectors, sorted([
-            "body", "h1, h2, h3, h4, p", ".t-display, .ds-prose h1",
-        ]))
+        self.assertEqual(selectors, sorted(self.OWN_RULES))
         self.assertNotRegex(own, r"#[0-9a-fA-F]{3,8}\b", "no literal colour")
         self.assertNotRegex(own, r"\d\s*(px|em|rem)\b", "no literal size")
         self.assertNotRegex(own, r"font-family:[ \t]*(?!var\(|[ \t])\S", "no literal font")
@@ -57,7 +62,7 @@ class BuiltPage(unittest.TestCase):
             self.assertNotIn(gone, self.page.replace(self.tokens, "").replace(self.components, ""))
 
     def test_uses_the_media_and_lightbox_components(self):
-        self.assertIn('<div class="ds-media-grid" id="grid">', self.page)
+        self.assertIn('<div class="ds-media-grid" data-grid="0">', self.page)
         self.assertIn("'ds-media-card'", self.page)
         self.assertIn("'ds-media-thumb'", self.page)
         self.assertIn('class="ds-lightbox" id="lb"', self.page)

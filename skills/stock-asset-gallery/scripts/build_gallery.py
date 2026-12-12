@@ -10,7 +10,7 @@ By default the page is written to ~/.cache/stock-asset-gallery and served by a s
 start, or --no-serve or --out is used, the `open:` line holds a file:// link instead. Nothing
 opens in a browser unless --open is given.
 
-Input JSON:
+Input JSON, one search:
     {
       "query": "compounding pharmacy",
       "asset_type": "photos",              # key in references/filters.json
@@ -22,6 +22,25 @@ Input JSON:
       ]
     }
 
+Instead of "results", a search may give "mcp": the search tool's raw output (the object that starts
+{"$prefab": ...}, or a list of them for several pages), copied whole. The builder reads the titles,
+authors, links and signed preview URLs from it, so nothing has to be copied by hand.
+
+A board, several searches on one page:
+    {
+      "title": "Pharmacy launch kit",
+      "brief": "optional: the brief the board answers, one or two sentences",
+      "sections": [
+        {"heading": "Hero photo", "query": "...", "asset_type": "photos", "sort": "relevance",
+         "filters": {}, "mcp": {...}},
+        {"heading": "Background track", "query": "...", "asset_type": "music", "results": [...]}
+      ]
+    }
+
+A page holds at most MAX_RESULTS items, the limit the skill sets for one request; the rest are
+dropped with a note. An item whose link is already on the page is shown once. Music and sound
+effects have no preview, so they are listed as rows with a link; every other type is a card.
+
 Each `img` must be the FULL signed URL from the search result, including the trailing
 `&s=` signature. A truncated URL makes the image host answer "Wrong signature".
 
@@ -31,13 +50,13 @@ The page therefore needs a network connection to show its images. An `img` that 
 (relative to the input file) or a file:// URL is read from disk and embedded instead, which is how
 references/offline-input.json builds with no network.
 
-The look is the JA design system and nothing else: the page inlines the skill's tokens.css and
-components.css and is written in its components (ds-page, ds-media-grid, ds-lightbox and so on). The
-skill is read from $JA_SKILL if that is set, else ~/.claude/skills/jason-armstrong-design-system. If that
-folder or either CSS file is missing, the bundled copy in themes/ja/ is used instead (see
-check_theme_sync.py), and the build prints one line saying which. The two Google Fonts links, the brand
-logo, its alt text, height and placement come from the same folder's theme.json. The page follows the
-display's light or dark setting and has a Light, Dark and System switch.
+The look is the JA design system: the page inlines the skill's tokens.css and components.css and is
+written in its components (ds-page, ds-media-grid, ds-table, ds-lightbox and so on). The skill is read
+from $JA_SKILL if that is set, else ~/.claude/skills/jason-armstrong-design-system. If that folder or
+either CSS file is missing, the bundled copy in themes/ja/ is used instead (see check_theme_sync.py),
+and the build prints one line saying which. The Google Fonts links, the brand logo, its alt text,
+height and placement come from the same folder's theme.json. The page follows the display's light or
+dark setting and has a Light, Dark and System switch.
 
 Standard library only.
 """
@@ -55,11 +74,24 @@ import check_theme_sync
 import gallery_server
 
 KEEP_DAYS = 7
+MAX_RESULTS = 60
 SKILL_DIR = Path(__file__).resolve().parent.parent
 FILTERS_PATH = SKILL_DIR / "references" / "filters.json"
 BUNDLED_DIR = check_theme_sync.BUNDLED
 MIME = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
         ".webp": "image/webp"}
+# Asset types with no preview image: shown as rows with a link.
+AUDIO_TYPES = {"music", "sound-effects"}
+# The shape of a type's preview: video covers are 16:9, photos keep the design system's 4:3, and the
+# cover images of templates, fonts, 3D and so on are 3:2.
+WIDE_TYPES = {"stock-video", "video-templates"}
+NAMES = {
+    "photos": "Photos", "stock-video": "Stock video", "music": "Music", "sound-effects": "Sound effects",
+    "graphics": "Graphics", "graphic-templates": "Graphic templates", "fonts": "Fonts",
+    "presentation-templates": "Presentation templates", "video-templates": "Video templates",
+    "web-templates": "Web templates", "3d": "3D", "add-ons": "Add-ons", "wordpress": "WordPress",
+    "cms-templates": "CMS templates",
+}
 
 
 def read_local_image(url, base):
@@ -98,6 +130,100 @@ def preview_src(item, base="."):
             "It was truncated: copy it whole, including the trailing &s=... token."
         )
     return url
+
+
+# ---- reading the search tool's own output ----------------------------------------------------
+
+def _children(node):
+    kids = node.get("children") if isinstance(node, dict) else None
+    return kids if isinstance(kids, list) else []
+
+
+def _walk(node):
+    """Every dict in the tree, depth first, in document order."""
+    if isinstance(node, dict):
+        yield node
+        for kid in _children(node):
+            yield from _walk(kid)
+    elif isinstance(node, list):
+        for kid in node:
+            yield from _walk(kid)
+
+
+def _author(text):
+    """'by POCSTOCK' or a dash and 'by POCSTOCK' gives 'POCSTOCK'; anything else gives ''."""
+    m = re.match(r"^\W*by\s+(.+)$", (text or "").strip())
+    return m.group(1).strip() if m else ""
+
+
+def _link_button(node):
+    for n in _walk(node):
+        if n.get("type") == "Button":
+            url = ((n.get("onClick") or {}).get("url") or "").strip()
+            if url:
+                return n.get("label", ""), url
+    return "", ""
+
+
+def extract_mcp(raw):
+    """The results in one search tool output, or a list of them, as builder items.
+
+    An image result is a Card holding an Image, a link Button and a 'by ...' Text. A result with no
+    preview (music, sound effects) is a Row holding a link Button and a '... by ...' Text.
+    """
+    if isinstance(raw, str):
+        raw = json.loads(raw)
+    roots = raw if isinstance(raw, list) else [raw]
+    items = []
+    for root in roots:
+        view = root.get("view", root) if isinstance(root, dict) else root
+        for node in _walk(view):
+            kind = node.get("type")
+            if kind not in ("Card", "Row"):
+                continue
+            title, link = _link_button(node)
+            if not link:
+                continue
+            img, alt, author = "", "", ""
+            for n in _walk(node):
+                if n.get("type") == "Image" and not img:
+                    img, alt = n.get("src", ""), n.get("alt", "")
+                elif n.get("type") == "Text" and not author:
+                    author = _author(n.get("content", ""))
+            items.append({"title": title or alt, "author": author, "link": link, "img": img})
+    return items
+
+
+def sections_of(spec):
+    """The input as a list of sections. A single search is one section with no heading."""
+    raw = spec.get("sections")
+    if not isinstance(raw, list) or not raw:
+        raw = [{k: spec.get(k) for k in ("query", "asset_type", "sort", "filters", "results", "mcp")}]
+    out = []
+    for sec in raw:
+        asset_type = sec.get("asset_type") or "photos"
+        results = list(sec.get("results") or [])
+        if sec.get("mcp"):
+            results += extract_mcp(sec["mcp"])
+        out.append({
+            "heading": sec.get("heading") or "",
+            "note": sec.get("note") or "",
+            "query": sec.get("query") or "",
+            "asset_type": asset_type,
+            "sort": sec.get("sort") or "popular",
+            "filters": sec.get("filters") or {},
+            "results": results,
+        })
+    return out
+
+
+def kind_of(asset_type, item):
+    """'row' for audio and anything without a preview, else 'card'."""
+    return "row" if asset_type in AUDIO_TYPES or not (item.get("img") or "").strip() else "card"
+
+
+def ratio_of(asset_type):
+    return "wide" if asset_type in WIDE_TYPES else ("photo" if asset_type == "photos" else "cover")
 
 
 def load_filters(asset_type):
@@ -213,8 +339,7 @@ def brand_parts(theme, source):
     return f'<span class="ds-brand">{imgs}</span>', place if place in ("above", "topleft") else "above"
 
 
-# The recipe's body rules, then two rules JA cannot express: it has no muted-text class, so the
-# header line and the footer take --muted this way, and the <strong> counts go back to ink.
+# The recipe's body rules, then the page's own rules, each one something JA cannot express.
 PAGE_CSS = """body {
   margin: 0;
   background: var(--bg);
@@ -226,6 +351,10 @@ PAGE_CSS = """body {
 }
 h1, h2, h3, h4, p { margin: 0; }
 .t-display, .ds-prose h1 { overflow-wrap: anywhere; }
+/* A preview keeps the shape Envato serves it in: video covers are 16:9, and the cover images of
+   templates, fonts, 3D and so on are 3:2. Photos keep the design system's 4:3. */
+.ds-media-thumb img[data-ratio="wide"] { aspect-ratio: 16 / 9; }
+.ds-media-thumb img[data-ratio="cover"] { aspect-ratio: 3 / 2; }
 """
 
 # A section's content starts at the page padding: nothing here sets a width, gap or size.
@@ -249,23 +378,21 @@ __FONT_LINKS__
   </header>
   <section class="ds-section ds-stack is-loose">
     __BRAND_ABOVE__<div class="ds-stack is-tight">
-      <p class="t-eyebrow">Envato Elements &middot; __ASSET_TYPE__</p>
-      <h1 class="t-display">&ldquo;__QUERY__&rdquo;</h1>
+      <p class="t-eyebrow">Envato &middot; __EYEBROW__</p>
+      <h1 class="t-display">__HEADING__</h1>
+      __BRIEF__
       <div class="ds-row t-label ds-muted">
-        <span><strong>__COUNT__</strong> results</span>
-        <span>sorted by <strong>__SORT__</strong></span>
-        <span>__APPLIED__</span>
+        __META__
       </div>
     </div>
   </section>
+  __SECTIONS__
   __FILTERS__
-  <section class="ds-section">
-    <div class="ds-media-grid" id="grid"></div>
-  </section>
   <footer class="ds-section">
     <p class="t-caption ds-muted">Previews are loaded from Envato and are for choosing only: they may not be used in any finished work.
     Click an image to enlarge it, then use &ldquo;View on Envato&rdquo; to license and download the original on
-    elements.envato.com. Unofficial tool, not affiliated with or endorsed by Envato.</p>
+    elements.envato.com. Music and sound effects have no preview here: listen on Envato.
+    Unofficial tool, not affiliated with or endorsed by Envato.</p>
   </footer>
 </main>
 
@@ -312,22 +439,30 @@ __FONT_LINKS__
 </script>
 <script>
   var items = JSON.parse(document.getElementById('data').textContent);
-  var grid = document.getElementById('grid');
   var lb = document.getElementById('lb'), lbImg = document.getElementById('lbImg');
-  var current = -1, opener = null;
+  var views = [], failed = {}, current = -1, opener = null;
 
-  items.forEach(function (it, i) {
-    var card = document.createElement('figure'); card.className = 'ds-media-card';
+  function viewLink(it, cls, text) {
+    var l = document.createElement('a'); l.className = cls; l.href = it.link; l.target = '_blank';
+    l.rel = 'noopener'; l.textContent = text; return l;
+  }
+
+  function card(it, i) {
+    var grid = document.querySelector('[data-grid="' + it.s + '"]');
+    var fig = document.createElement('figure'); fig.className = 'ds-media-card'; fig.setAttribute('data-item', i);
     var thumb = document.createElement('button'); thumb.className = 'ds-media-thumb'; thumb.type = 'button';
     thumb.setAttribute('aria-label', 'Enlarge: ' + it.title);
     var img = document.createElement('img'); img.src = it.src; img.alt = it.title; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer';
+    img.setAttribute('data-ratio', it.ratio);
     img.addEventListener('error', function () {
+      failed[i] = true;
       var note = document.createElement('p'); note.className = 'ds-help';
       note.textContent = 'Preview did not load. Its link may have expired: ask for the search again.';
       thumb.replaceWith(note);
     });
     thumb.appendChild(img);
-    thumb.addEventListener('click', function () { openAt(i, thumb); });
+    var pos = views.length; views.push(i);
+    thumb.addEventListener('click', function () { openAt(pos, thumb); });
     var cap = document.createElement('figcaption');
     var t = document.createElement('p'); t.className = 'ds-media-title'; t.textContent = it.title;
     cap.appendChild(t);
@@ -335,16 +470,38 @@ __FONT_LINKS__
       var a = document.createElement('p'); a.className = 'ds-media-meta'; a.textContent = 'By ' + it.author;
       cap.appendChild(a);
     }
-    var row = document.createElement('div'); row.className = 'ds-row';
-    var l = document.createElement('a'); l.className = 'ds-btn'; l.href = it.link; l.target = '_blank';
-    l.rel = 'noopener'; l.textContent = 'View on Envato';
-    row.appendChild(l); cap.appendChild(row);
-    card.append(thumb, cap); grid.appendChild(card);
-  });
+    var row = document.createElement('div'); row.className = 'ds-row'; row.setAttribute('data-actions', '');
+    row.appendChild(viewLink(it, 'ds-btn', 'View on Envato'));
+    cap.appendChild(row);
+    fig.append(thumb, cap); grid.appendChild(fig);
+  }
 
-  function show(i) {
-    current = (i + items.length) % items.length;
-    var it = items[current];
+  function listRow(it, i) {
+    var body = document.querySelector('[data-rows="' + it.s + '"]');
+    var tr = document.createElement('tr'); tr.setAttribute('data-item', i);
+    var title = document.createElement('td'); title.textContent = it.title;
+    var by = document.createElement('td'); by.textContent = it.author;
+    var act = document.createElement('td');
+    var row = document.createElement('div'); row.className = 'ds-row'; row.setAttribute('data-actions', '');
+    row.appendChild(viewLink(it, 'ds-btn-ghost', 'Listen on Envato'));
+    act.appendChild(row);
+    tr.append(title, by, act); body.appendChild(tr);
+  }
+
+  items.forEach(function (it, i) { if (it.kind === 'card') card(it, i); else listRow(it, i); });
+
+  function step(from, dir) {
+    for (var n = 0; n < views.length; n++) {
+      from = (from + dir + views.length) % views.length;
+      if (!failed[views[from]]) return from;
+    }
+    return -1;
+  }
+  function show(pos) {
+    if (pos < 0 || failed[views[pos]]) pos = step(pos < 0 ? 0 : pos, 1);
+    if (pos < 0) { closeLb(); return; }
+    current = pos;
+    var it = items[views[current]];
     lbImg.src = it.src; lbImg.alt = it.title;
     document.getElementById('lbTitle').textContent = it.title;
     var author = document.getElementById('lbAuthor');
@@ -353,17 +510,22 @@ __FONT_LINKS__
     document.getElementById('lbLink').href = it.link;
   }
   function isOpen() { return lb.classList.contains('is-open'); }
-  function openAt(i, from) { opener = from; show(i); lb.classList.add('is-open'); document.getElementById('lbClose').focus(); }
-  function closeLb() { lb.classList.remove('is-open'); if (opener) opener.focus(); }
+  function openAt(pos, from) { opener = from; show(pos); lb.classList.add('is-open'); document.getElementById('lbClose').focus(); }
+  function closeLb() { lb.classList.remove('is-open'); if (opener && opener.isConnected) opener.focus(); }
+  lbImg.addEventListener('error', function () {
+    if (!isOpen() || current < 0) return;
+    failed[views[current]] = true;
+    show(step(current, 1));
+  });
   document.getElementById('lbClose').addEventListener('click', closeLb);
-  document.getElementById('lbPrev').addEventListener('click', function () { show(current - 1); });
-  document.getElementById('lbNext').addEventListener('click', function () { show(current + 1); });
+  document.getElementById('lbPrev').addEventListener('click', function () { show(step(current, -1)); });
+  document.getElementById('lbNext').addEventListener('click', function () { show(step(current, 1)); });
   lb.addEventListener('click', function (e) { if (e.target === lb) closeLb(); });
   document.addEventListener('keydown', function (e) {
     if (!isOpen()) return;
     if (e.key === 'Escape') closeLb();
-    else if (e.key === 'ArrowLeft') show(current - 1);
-    else if (e.key === 'ArrowRight') show(current + 1);
+    else if (e.key === 'ArrowLeft') show(step(current, -1));
+    else if (e.key === 'ArrowRight') show(step(current, 1));
   });
 </script>
 <script>
@@ -401,6 +563,80 @@ def slug(text):
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:48] or "results"
 
 
+def type_name(asset_type):
+    return NAMES.get(asset_type, asset_type)
+
+
+def filters_text(applied):
+    return ("filters: " + ", ".join(f"{k} = {v}" for k, v in applied.items())) if applied else "no filters applied"
+
+
+def section_html(index, sec, board):
+    """One section: a heading line on a board, then a grid for cards and a table for rows."""
+    parts = []
+    if board:
+        meta = [type_name(sec["asset_type"])]
+        if sec["query"]:
+            meta.append(f"&ldquo;{html.escape(sec['query'])}&rdquo;")
+        meta.append(f"sorted by {html.escape(sec['sort'])}")
+        meta.append(html.escape(filters_text(sec["filters"])))
+        note = f'<p>{html.escape(sec["note"])}</p>' if sec["note"] else ""
+        parts.append(
+            '<div class="ds-stack is-tight"><h2>{}</h2><p class="t-caption ds-muted">{}</p>{}</div>'.format(
+                html.escape(sec["heading"] or sec["query"] or type_name(sec["asset_type"])), " &middot; ".join(meta), note)
+        )
+    if sec["cards"]:
+        parts.append(f'<div class="ds-media-grid" data-grid="{index}"></div>')
+    if sec["rows"]:
+        parts.append(
+            '<div class="ds-table-wrap"><table class="ds-table"><thead><tr><th scope="col">Title</th>'
+            '<th scope="col">By</th><th scope="col"><span class="ds-muted">Link</span></th></tr></thead>'
+            f'<tbody data-rows="{index}"></tbody></table></div>'
+        )
+    if not sec["cards"] and not sec["rows"]:
+        parts.append('<p class="ds-help">No results to show for this search.</p>')
+    return f'<section class="ds-section ds-stack" data-section="{index}">{"".join(parts)}</section>'
+
+
+def collect(sections, base):
+    """The page's items, in order, and the notes to print. Keeps MAX_RESULTS and drops repeats."""
+    items, failures, seen = [], [], set()
+    dropped = repeats = 0
+    for si, sec in enumerate(sections):
+        sec["cards"] = sec["rows"] = 0
+        for item in sec["results"]:
+            link = (item.get("link") or "").strip()
+            if link and link in seen:
+                repeats += 1
+                continue
+            if len(items) >= MAX_RESULTS:
+                dropped += 1
+                continue
+            if link:
+                seen.add(link)
+            kind = kind_of(sec["asset_type"], item)
+            src = ""
+            if kind == "card":
+                try:
+                    src = preview_src(item, base)
+                except Exception as exc:  # report every failure, not just the first
+                    failures.append(f"  - {item.get('title', '?')[:60]}: {exc}")
+                    continue
+            items.append({
+                "s": si, "kind": kind, "ratio": ratio_of(sec["asset_type"]),
+                "title": item.get("title", ""), "author": item.get("author", ""),
+                "link": link or "#", "src": src,
+            })
+            sec["cards" if kind == "card" else "rows"] += 1
+    notes = []
+    if dropped:
+        notes.append(f"note: kept the first {MAX_RESULTS} results and dropped {dropped}; "
+                     f"one request is limited to {MAX_RESULTS}")
+    if repeats:
+        notes.append(f"note: {repeats} result(s) already on the page were shown once")
+    return items, failures, notes
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("input", help="results JSON file, or - for stdin")
@@ -420,31 +656,39 @@ def main():
     raw = sys.stdin.read() if args.input == "-" else Path(args.input).read_text()
     spec = json.loads(raw)
     input_base = Path.cwd() if args.input == "-" else Path(args.input).resolve().parent
-    results = spec.get("results") or []
-    if not results:
+    sections = sections_of(spec)
+    if not any(sec["results"] for sec in sections):
         sys.exit("error: no results in input")
 
-    items, failures = [], []
-    for item in results:
-        try:
-            src = preview_src(item, input_base)
-        except Exception as exc:  # report every failure, not just the first
-            failures.append(f"  - {item.get('title', '?')[:60]}: {exc}")
-            continue
-        items.append({
-            "title": item.get("title", ""),
-            "author": item.get("author", ""),
-            "link": item.get("link", "#"),
-            "src": src,
-        })
+    items, failures, notes = collect(sections, input_base)
     if not items:
-        sys.exit("error: no usable previews\n" + "\n".join(failures))
+        sys.exit("error: no usable results\n" + "\n".join(failures))
 
-    asset_type = spec.get("asset_type", "photos")
-    applied = spec.get("filters") or {}
-    applied_text = (
-        "filters: " + ", ".join(f"{k} = {v}" for k, v in applied.items()) if applied else "no filters applied"
-    )
+    board = isinstance(spec.get("sections"), list) and bool(spec.get("sections"))
+    types = []
+    for sec in sections:
+        name = type_name(sec["asset_type"])
+        if name not in types:
+            types.append(name)
+    if board:
+        title = spec.get("title") or "Board"
+        heading = html.escape(title)
+        eyebrow = "board &middot; " + html.escape(", ".join(types))
+        meta = [f"<span><strong>{len(items)}</strong> results</span>",
+                f"<span>in <strong>{len(sections)}</strong> sections</span>"]
+        brief = f'<p>{html.escape(spec["brief"])}</p>' if spec.get("brief") else ""
+        filters = ""
+    else:
+        sec = sections[0]
+        title = sec["query"] or "search"
+        heading = f"&ldquo;{html.escape(title)}&rdquo;"
+        eyebrow = html.escape(sec["asset_type"])
+        meta = [f"<span><strong>{len(items)}</strong> results</span>",
+                f"<span>sorted by <strong>{html.escape(sec['sort'])}</strong></span>",
+                f"<span>{html.escape(filters_text(sec['filters']))}</span>"]
+        brief = ""
+        filters = filters_panel(sec["asset_type"], sec["filters"])
+
     # "</" inside inline JSON would end the script tag early
     data_json = json.dumps(items, ensure_ascii=False).replace("</", "<\\/")
 
@@ -452,24 +696,23 @@ def main():
     brand_html, place = brand_parts(theme, source)
     tokens = (source / "tokens.css").read_text(encoding="utf-8")
     components = (source / "components.css").read_text(encoding="utf-8")
-    query = html.escape(spec.get("query", "search"))
     page = fill(TEMPLATE, {
-        "TITLE": query,
+        "TITLE": html.escape(title),
         "FONT_LINKS": font_links(theme),
         "CSS": "\n" + tokens + "\n" + components + "\n" + PAGE_CSS,
         "BRAND_TOPLEFT": brand_html if place == "topleft" else "",
         "BRAND_ABOVE": brand_html if place == "above" else "",
-        "QUERY": query,
-        "ASSET_TYPE": html.escape(asset_type),
-        "COUNT": str(len(items)),
-        "SORT": html.escape(spec.get("sort", "popular")),
-        "APPLIED": html.escape(applied_text),
-        "FILTERS": filters_panel(asset_type, applied),
+        "EYEBROW": eyebrow,
+        "HEADING": heading,
+        "BRIEF": brief,
+        "META": "\n        ".join(meta),
+        "SECTIONS": "\n  ".join(section_html(i, sec, board) for i, sec in enumerate(sections)),
+        "FILTERS": filters,
         "DATA": data_json,
     })
 
     cache = gallery_server.DEFAULT_DIR
-    out = Path(args.out) if args.out else cache / f"{slug(spec.get('query', 'results'))}.html"
+    out = Path(args.out) if args.out else cache / f"{slug(title)}.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page, encoding="utf-8")
     if not args.out:
@@ -478,7 +721,8 @@ def main():
         if gone:
             print(f"removed {gone} page(s) with embedded previews that an older version left in {gallery_server.LEGACY_DIR}")
 
-    print(f"wrote {out} ({out.stat().st_size // 1024} KB, {len(items)} images)")
+    cards = sum(1 for it in items if it["kind"] == "card")
+    print(f"wrote {out} ({out.stat().st_size // 1024} KB, {cards} images, {len(items) - cards} list rows)")
     link = out.resolve().as_uri()
     if not args.no_serve and out.resolve().parent == cache.resolve():
         try:
@@ -491,6 +735,8 @@ def main():
         else:
             print("note: local server unavailable; using a file:// link, which may need copying into a browser")
     print(f"open: {link}")
+    for note in notes:
+        print(note)
     if failures:
         print(f"{len(failures)} preview(s) skipped:\n" + "\n".join(failures))
     if args.open:
