@@ -47,7 +47,10 @@ reading them. There are two breaking changes (#54).
 ### Terms
 
 - The skill has a "Keeping to Envato's terms" section: search only through the MCP tools, never save
-  or reuse a preview, 60 results at most for one request, no sweeps, no stored datasets.
+  or reuse a preview, never give one to an AI model, 60 results at most for one request, no sweeps,
+  no stored datasets.
+- The terms section now covers the Fair Use Policy, the Acceptable Use Policy and the Envato
+  Elements License as well as the User Terms (#56).
 - The README has an "Envato's terms" section setting out what the terms restrict and what the tool
   does about each point.
 - The page footer says previews are for choosing only.

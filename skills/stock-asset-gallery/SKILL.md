@@ -68,10 +68,12 @@ old link needs a new build. Manage it with `python3 scripts/gallery_server.py st
 
 ## Keeping to Envato's terms
 
-The Envato Elements User Terms (read on 2026-12-13, revised 2026-11-10) apply to every search,
-signed in or not. They do not allow scripts or bots to reach Envato's content, data or image
-gathering, copying or downloading any part of the service, removing a watermark, or using a
-preview for anything but judging whether an item suits a project. So:
+The Envato Elements User Terms (revised 2026-11-10) apply to every search, signed in or not,
+together with the Fair Use Policy (revised 2026-10-05) and the Acceptable Use Policy (revised
+2026-12-07); all three were read on 2026-12-13. They do not allow scripts or bots to reach Envato's
+content except where Envato made them available, data or image gathering, copying or downloading
+any part of the service, removing a watermark, using a preview for anything but judging whether an
+item suits a project, or using Envato's assets to train, develop or enhance an AI model. So:
 
 - **Search only through the Envato MCP tools,** called by you in the conversation. Never call
   the MCP endpoint, elements.envato.com or the image host from a script, `curl` or a browser
@@ -82,10 +84,15 @@ preview for anything but judging whether an item suits a project. So:
 - **Keep searches small and asked for.** One search per thing the user asked for, 60 results
   at most for one request, and no loops that sweep categories, pages or keyword lists. If the
   user wants more than that, send them to elements.envato.com.
-- **Do not build a dataset.** Do not store results across sessions, compile lists of items or
-  authors, or feed results or previews into another tool or model.
+- **Do not build a dataset.** Do not store results across sessions, or compile lists of items or
+  authors beyond the picks the user makes.
+- **Never give a preview to an AI model.** Not as a reference image for an image generator (such
+  as Nano Banana), not for captioning or analysis, not as training or tuning data. Do not open or
+  look at the preview images yourself: work from the titles and the user's picks.
 - **Licensing and download are the user's,** on elements.envato.com with their own
-  subscription. Do not try to fetch a full-size file.
+  subscription. Do not try to fetch a full-size file. If asked, remind the user that a licence
+  covers one project, and that downloading items they do not intend to use, or stockpiling
+  them, is against the Fair Use Policy.
 - If a request would break one of these, say which rule and what the user can do instead.
 
 ## No Python

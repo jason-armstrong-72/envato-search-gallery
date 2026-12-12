@@ -210,10 +210,15 @@ been tested. Some setups also accept the short `/asset-search`; try it and see.
 
 ## Envato's terms
 
-Read the [Envato Elements User Terms](https://help.elements.envato.com/hc/en-us/articles/360000629006-Envato-Elements-User-Terms)
-yourself; this section is a reading of them on 2026-12-13 (terms revised 2026-11-10), not legal
-advice, and Envato has not reviewed or approved this tool. What the terms say, and what the tool
-does about it:
+Read the terms yourself. This section is a reading of them on 2026-12-13, not legal advice, and
+Envato has not reviewed or approved this tool. The documents read:
+
+- [Envato Elements User Terms](https://help.elements.envato.com/hc/en-us/articles/360000629006-Envato-Elements-User-Terms), revised 2026-11-10.
+- [Fair Use Policy](https://help.elements.envato.com/hc/en-us/articles/360000621743-Fair-Use-Policy), revised 2026-10-05.
+- [Acceptable Use Policy](https://help.elements.envato.com/hc/en-us/articles/31035788503321-Acceptable-Use-Policy), revised 2026-12-07.
+- [Envato Elements License](https://help.elements.envato.com/hc/en-us/articles/360000628966-Envato-Elements-License), revised 2026-10-06. It covers licensed items and says nothing about previews.
+
+What they restrict, and what the tool does about it:
 
 | The terms do not allow | What this tool does |
 | --- | --- |
@@ -222,6 +227,9 @@ does about it:
 | Using a preview for anything but judging whether an item suits your project | The page is for choosing only, says so, and the skill tells the agent never to save, edit or reuse a preview |
 | Removing a watermark or other protective marking | Previews are shown exactly as Envato serves them |
 | Unusual use patterns and bulk use | The skill limits a request to 60 results and forbids sweeps over pages, categories or keyword lists |
+| Using Envato's sites or assets to train, develop or enhance AI models (Acceptable Use Policy) | The agent never opens a preview, and the skill forbids giving one to any AI model, as a reference image or otherwise |
+| Downloading items you do not intend to use, or stockpiling them (Fair Use Policy) | The tool downloads nothing. The skill reminds you that a licence covers one project |
+| Making something that looks like an Envato Site (Acceptable Use Policy) | The page uses its own look and no Envato logo, and says it is unofficial |
 | Using "Envato" or "Envato Elements" as a trademark or trade name without written consent | The plugin, skill, command, cache folder and settings were renamed in 0.10.0. Envato is named only to describe what is searched |
 
 Two things remain a judgement call. The terms also bar building Envato's service into a product
