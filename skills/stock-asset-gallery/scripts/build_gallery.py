@@ -360,6 +360,17 @@ h1, h2, h3, h4, p { margin: 0; }
 #picks { position: sticky; top: 0; z-index: 2; background: var(--bg); }
 /* A picked card is marked by its border as well as its pressed Pick toggle. */
 .ds-media-card.is-picked { border-color: var(--accent); }
+/* Frames: with a frame chosen, each preview shows whole (its own shape, not cropped to the grid's)
+   and a frame of the chosen shape sits over its centre. The veil outside the frame is translucent,
+   so nothing in the preview, its watermark included, is hidden; the preview itself is unchanged. */
+.ds-media-thumb { position: relative; overflow: hidden; }
+body[data-frame] .ds-media-thumb img[data-ratio] { aspect-ratio: auto; }
+.frame { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); aspect-ratio: var(--frame); outline: medium solid var(--accent); box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--bg) 55%, transparent); pointer-events: none; }
+.frame.is-wide { width: 100%; }
+.frame.is-tall { height: 100%; }
+/* Compare fills the overlay: the design system's lightbox is a flex row sized for one figure. */
+#cmp > .ds-stack { flex: 1 1 auto; margin: auto 0; }
+#cmp .ds-media-thumb img[data-ratio] { aspect-ratio: auto; }
 """
 
 # A section's content starts at the page padding: nothing here sets a width, gap or size.
@@ -399,6 +410,23 @@ __FONT_LINKS__
         <button type="button" class="ds-btn-ghost" id="clearPicks" disabled>Clear</button>
       </div>
     </div>
+    <div class="ds-row is-between">
+      <div class="ds-row">
+        <span class="t-label ds-muted" id="frameLabel">Frame</span>
+        <div class="ds-segmented" role="group" aria-labelledby="frameLabel" id="frames">
+          <button type="button" data-frame="" aria-pressed="true">Off</button>
+          <button type="button" data-frame="16 / 9" aria-pressed="false">16:9</button>
+          <button type="button" data-frame="4 / 5" aria-pressed="false">4:5</button>
+          <button type="button" data-frame="1 / 1" aria-pressed="false">1:1</button>
+          <button type="button" data-frame="9 / 16" aria-pressed="false">9:16</button>
+        </div>
+      </div>
+      <div class="ds-row">
+        <button type="button" class="ds-btn-ghost" id="comparePicks" disabled>Compare</button>
+        <button type="button" class="ds-btn-ghost" id="copyLinks" disabled>Copy links</button>
+        <button type="button" class="ds-btn-ghost" id="downloadCsv" disabled>Download CSV</button>
+      </div>
+    </div>
     <p class="ds-help" id="pickNote" role="status" aria-live="polite">Pick what you like, then press Send picks and tell the agent you are done.</p>
     <textarea class="ds-textarea" id="pickText" readonly hidden aria-label="Your picks, to copy into the chat"></textarea>
   </section>
@@ -424,6 +452,14 @@ __FONT_LINKS__
     </figcaption>
   </figure>
   <button type="button" class="ds-icon-btn ds-lightbox-next" id="lbNext" aria-label="Next image"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
+</div>
+
+<div class="ds-lightbox" id="cmp" role="dialog" aria-modal="true" aria-label="Compare picks">
+  <button type="button" class="ds-icon-btn ds-lightbox-close" id="cmpClose" aria-label="Close"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+  <div class="ds-stack">
+    <p class="t-label ds-muted" id="cmpNote"></p>
+    <div class="ds-media-grid" id="cmpGrid"></div>
+  </div>
 </div>
 
 <script type="application/json" id="data">__DATA__</script>
@@ -590,6 +626,95 @@ __FONT_LINKS__
   clear.addEventListener('click', function () {
     picked = {}; savePicks(); refreshPicks();
     pickNote.textContent = 'Picks cleared.';
+  });
+
+  // ---- frames: a shape laid over every preview, to judge a crop ----
+  var frame = '';
+  function frameFits(img) {
+    var holder = img.parentNode, box = holder.querySelector('.frame');
+    if (!frame) { if (box) box.remove(); return; }
+    if (!box) { box = document.createElement('span'); box.className = 'frame'; box.setAttribute('aria-hidden', 'true'); holder.appendChild(box); }
+    box.style.setProperty('--frame', frame);
+    var parts = frame.split('/'), want = parseFloat(parts[0]) / parseFloat(parts[1]);
+    var have = img.naturalWidth && img.naturalHeight ? img.naturalWidth / img.naturalHeight : 4 / 3;
+    box.classList.toggle('is-wide', want >= have);
+    box.classList.toggle('is-tall', want < have);
+  }
+  function applyFrame() {
+    if (frame) document.body.setAttribute('data-frame', frame); else document.body.removeAttribute('data-frame');
+    Array.prototype.forEach.call(document.querySelectorAll('.ds-media-thumb img'), frameFits);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('#frames button'), function (b) {
+    b.addEventListener('click', function () {
+      frame = b.getAttribute('data-frame');
+      Array.prototype.forEach.call(document.querySelectorAll('#frames button'), function (o) {
+        o.setAttribute('aria-pressed', String(o === b));
+      });
+      applyFrame();
+    });
+  });
+  document.addEventListener('load', function (e) {
+    if (frame && e.target.tagName === 'IMG' && e.target.parentNode.classList.contains('ds-media-thumb')) frameFits(e.target);
+  }, true);
+
+  // ---- compare, copy and download: picks only, links only ----
+  var cmp = document.getElementById('cmp'), cmpGrid = document.getElementById('cmpGrid');
+  var compareBtn = document.getElementById('comparePicks'), copyBtn = document.getElementById('copyLinks');
+  var csvBtn = document.getElementById('downloadCsv'), cmpOpener = null;
+  function comparable() { return chosen().filter(function (it) { return it.kind === 'card' && !failed[items.indexOf(it)]; }); }
+  window.onPicksChanged = function (list) {
+    compareBtn.disabled = comparable().length < 2;
+    copyBtn.disabled = csvBtn.disabled = !list.length;
+  };
+  function openCompare() {
+    var list = comparable(), shown = list.slice(0, 4);
+    cmpGrid.textContent = '';
+    shown.forEach(function (it) {
+      var fig = document.createElement('figure'); fig.className = 'ds-media-card';
+      var holder = document.createElement('div'); holder.className = 'ds-media-thumb';
+      var img = document.createElement('img'); img.src = it.src; img.alt = it.title; img.referrerPolicy = 'no-referrer';
+      img.setAttribute('data-ratio', it.ratio);
+      holder.appendChild(img);
+      var cap = document.createElement('figcaption');
+      var t = document.createElement('p'); t.className = 'ds-media-title'; t.textContent = it.title;
+      var row = document.createElement('div'); row.className = 'ds-row';
+      row.appendChild(viewLink(it, 'ds-btn', 'View on Envato'));
+      cap.append(t, row); fig.append(holder, cap); cmpGrid.appendChild(fig);
+    });
+    document.getElementById('cmpNote').textContent = 'Comparing ' + shown.length + ' picks' +
+      (list.length > 4 ? ' (the first 4 of ' + list.length + ')' : '') + '. Escape closes.';
+    cmpOpener = document.activeElement;
+    cmp.classList.add('is-open');
+    applyFrame();
+    document.getElementById('cmpClose').focus();
+  }
+  function closeCompare() { cmp.classList.remove('is-open'); cmpGrid.textContent = ''; if (cmpOpener) cmpOpener.focus(); }
+  compareBtn.addEventListener('click', openCompare);
+  document.getElementById('cmpClose').addEventListener('click', closeCompare);
+  cmp.addEventListener('click', function (e) { if (e.target === cmp) closeCompare(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && cmp.classList.contains('is-open')) closeCompare();
+  });
+  copyBtn.addEventListener('click', function () {
+    var list = pickList();
+    if (list.length) sendFallback(list, '');
+  });
+  function csvCell(v) {
+    v = String(v == null ? '' : v);
+    if (/^[=+\-@\t\r]/.test(v)) v = "'" + v;  // a spreadsheet must not read a cell as a formula
+    return '"' + v.replace(/"/g, '""') + '"';
+  }
+  csvBtn.addEventListener('click', function () {
+    var list = pickList();
+    if (!list.length) return;
+    var lines = [['section', 'title', 'author', 'link', 'type'].join(',')];
+    list.forEach(function (p) { lines.push([p.section, p.title, p.author, p.link, p.type].map(csvCell).join(',')); });
+    var blob = new Blob([lines.join('\r\n') + '\r\n'], {type: 'text/csv'});
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = (PAGE.replace(/\.html$/, '') || 'picks') + '-picks.csv';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+    pickNote.textContent = 'Downloaded ' + list.length + (list.length === 1 ? ' pick' : ' picks') + ' as CSV: links only, no previews.';
   });
 
   items.forEach(function (it, i) { if (it.kind === 'card') card(it, i); else listRow(it, i); });

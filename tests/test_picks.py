@@ -215,6 +215,16 @@ class Page(unittest.TestCase):
             self.assertIn("could not read", out.stderr)
             self.assertNotIn("Traceback", out.stderr)
 
+    def test_page_has_frames_compare_and_export(self):
+        _, page, _ = build_spec({"query": "q", "mcp": mcp([card(1)])})
+        for frame in ("16 / 9", "4 / 5", "1 / 1", "9 / 16"):
+            self.assertIn(f'data-frame="{frame}"', page)
+        for control in ('id="comparePicks"', 'id="copyLinks"', 'id="downloadCsv"', 'id="cmp"'):
+            self.assertIn(control, page)
+        self.assertIn("a spreadsheet must not read a cell as a formula", page)
+        # the veil outside a frame is translucent: the preview and its watermark stay visible
+        self.assertIn("color-mix(in srgb, var(--bg) 55%, transparent)", page)
+
     def test_no_picks_yet_says_so(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = subprocess.run([sys.executable, str(SCRIPTS / "picks.py"), "--dir", tmp],
