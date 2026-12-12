@@ -175,6 +175,15 @@ class McpOutput(unittest.TestCase):
         self.assertEqual([i["title"] for i in items], ["by hand", "item 1"])
 
 
+class MetaLine(unittest.TestCase):
+    def test_statements_are_separated(self):
+        # issue 50: "sorted by popular" and "filters: ..." must not run together on a wide screen
+        _, page, _ = build_spec({"query": "q", "filters": {"orientation": "landscape"}, "mcp": mcp([card(1)])})
+        line = re.search(r'<div class="ds-row t-label ds-muted">(.*?)</div>', page, re.S).group(1)
+        self.assertEqual(line.count('<span aria-hidden="true">&middot;</span>'), 2)
+        self.assertRegex(line, r"popular</strong></span>\s*<span aria-hidden=\"true\">&middot;</span>\s*<span>filters:")
+
+
 class AssetTypes(unittest.TestCase):
     def test_preview_shape_follows_the_type(self):
         for asset_type, ratio in (("photos", "photo"), ("stock-video", "wide"), ("video-templates", "wide"),
@@ -208,7 +217,7 @@ class Board(unittest.TestCase):
         self.assertEqual([i["s"] for i in items], [0, 0, 1, 2])
         self.assertIn('<div class="ds-media-grid" data-grid="1">', page)
         self.assertIn('<tbody data-rows="2">', page)
-        self.assertIn("<strong>3</strong> sections", page)
+        self.assertIn("<strong>4</strong> results in <strong>3</strong> sections", page)
         self.assertNotIn("Filters available for", page)
 
     def test_a_repeat_shows_once(self):

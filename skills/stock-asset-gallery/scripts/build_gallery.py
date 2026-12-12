@@ -1017,8 +1017,7 @@ def main():
         eyebrow = "board &middot; " + html.escape(", ".join(types))
         if project:
             eyebrow = html.escape(project) + " &middot; " + eyebrow
-        meta = [f"<span><strong>{len(items)}</strong> results</span>",
-                f"<span>in <strong>{len(sections)}</strong> sections</span>"]
+        meta = [f"<span><strong>{len(items)}</strong> results in <strong>{len(sections)}</strong> sections</span>"]
         brief = f'<p>{html.escape(spec["brief"])}</p>' if spec.get("brief") else ""
         filters = ""
     else:
@@ -1058,7 +1057,9 @@ def main():
         "EYEBROW": eyebrow,
         "HEADING": heading,
         "BRIEF": brief,
-        "META": "\n        ".join(meta),
+        # a middle dot between statements, so on a wide screen "sorted by popular" and "filters: ..."
+        # do not read as one phrase; the dot is hidden from screen readers, which pause at each span
+        "META": '\n        <span aria-hidden="true">&middot;</span>\n        '.join(meta),
         "SECTIONS": "\n  ".join(section_html(i, sec, board) for i, sec in enumerate(sections)),
         "FILTERS": filters,
         "DATA": data_json,
