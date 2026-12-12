@@ -75,6 +75,12 @@ reading them. There are two breaking changes (#54).
 - No colour sorting or duplicate hiding: both would read the previews' pixels, which Envato's
   terms forbid.
 
+### Fixes
+
+- The gallery follows JA Brand: it reads `~/.claude/skills/ja-brand-design-system` by default. The old
+  default folder had been renamed, so every build fell back to the bundled copy (#53). JA Brand has no
+  logo, so pages built with it show none; the bundled copy is unchanged.
+
 ### Terms
 
 - The skill has a "Keeping to Envato's terms" section: search only through the MCP tools, never save

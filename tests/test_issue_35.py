@@ -82,9 +82,22 @@ class BuiltPage(unittest.TestCase):
             self.assertIn(f'<link rel="stylesheet" href="{html.escape(url, quote=True)}">', self.page)
         self.assertEqual(self.page.count('<link rel="stylesheet"'), len(urls))
 
-    def test_brand_has_a_light_and_a_dark_logo(self):
-        self.assertIn('class="ds-brand-light"', self.page)
-        self.assertIn('class="ds-brand-dark"', self.page)
+    def test_brand_logo_follows_the_theme(self):
+        # a theme with a logo shows it, light and dark; JA Brand has none, so its page shows no mark
+        brand = json.loads((self.src / "theme.json").read_text(encoding="utf-8")).get("brand") or {}
+        if brand.get("logo"):
+            self.assertIn('class="ds-brand-light"', self.page)
+            if brand.get("logo_dark"):
+                self.assertIn('class="ds-brand-dark"', self.page)
+        else:
+            self.assertNotIn('class="ds-brand-light"', self.page)
+
+    def test_bundled_copy_has_a_light_and_a_dark_logo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc, out = build(tmp, env={"JA_SKILL": str(Path(tmp) / "no-such-skill")})
+            page = out.read_text(encoding="utf-8")
+            self.assertIn('class="ds-brand-light"', page)
+            self.assertIn('class="ds-brand-dark"', page)
 
 
 class Fallback(unittest.TestCase):

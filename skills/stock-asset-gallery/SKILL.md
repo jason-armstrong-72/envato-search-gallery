@@ -60,7 +60,7 @@ the page can play audio or video.
    It prints an `open:` line holding the link, and notes when it dropped results over the limit
    of 60 or showed a repeat once. The look is Jason Armstrong's design system: the page inlines
    the installed skill's `tokens.css` and `components.css` (`$JA_SKILL`, else
-   `~/.claude/skills/jason-armstrong-design-system`), and falls back to the bundled copy in
+   `~/.claude/skills/ja-brand-design-system`), and falls back to the bundled copy in
    `themes/ja/` when the skill is missing. The build prints one line saying which it used.
 6. **Report** the count and give the gallery as a clickable markdown link built from the
    `open:` line, for example `[Open the gallery](http://localhost:53012/x.html)`. In VS Code

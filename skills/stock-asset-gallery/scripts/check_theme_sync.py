@@ -6,8 +6,8 @@ Usage:
     check_theme_sync.py --update        copy the live skill's files over the bundled copy
     check_theme_sync.py --bundled DIR   work on another bundled folder (for testing)
 
-The live skill is the jason-armstrong-design-system folder: $JA_SKILL if that is set, else
-~/.claude/skills/jason-armstrong-design-system. The bundled copy is themes/ja/ in this plugin.
+The live skill is the ja-brand-design-system folder: $JA_SKILL if that is set, else
+~/.claude/skills/ja-brand-design-system. The bundled copy is themes/ja/ in this plugin.
 
 These files are compared byte for byte: tokens.css, components.css, GENERATED, theme.json and the logo
 files that the live theme.json brand points at (brand.logo and brand.logo_dark, relative to the skill
@@ -25,7 +25,7 @@ from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 BUNDLED = SKILL_DIR / "themes" / "ja"
-SKILL_NAME = "jason-armstrong-design-system"
+SKILL_NAME = "ja-brand-design-system"
 BASE_FILES = ("tokens.css", "components.css", "GENERATED", "theme.json")
 REQUIRED = ("tokens.css", "components.css")
 

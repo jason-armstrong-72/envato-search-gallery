@@ -52,7 +52,7 @@ references/offline-input.json builds with no network.
 
 The look is the JA design system: the page inlines the skill's tokens.css and components.css and is
 written in its components (ds-page, ds-media-grid, ds-table, ds-lightbox and so on). The skill is read
-from $JA_SKILL if that is set, else ~/.claude/skills/jason-armstrong-design-system. If that folder or
+from $JA_SKILL if that is set, else ~/.claude/skills/ja-brand-design-system. If that folder or
 either CSS file is missing, the bundled copy in themes/ja/ is used instead (see check_theme_sync.py),
 and the build prints one line saying which. The Google Fonts links, the brand logo, its alt text,
 height and placement come from the same folder's theme.json. The page follows the display's light or
@@ -267,7 +267,7 @@ def filters_panel(asset_type, applied):
 def resolve_source():
     """Pick where the design system is read from. Returns (folder, one line saying which).
 
-    The live skill ($JA_SKILL, else ~/.claude/skills/jason-armstrong-design-system) is used when both
+    The live skill ($JA_SKILL, else ~/.claude/skills/ja-brand-design-system) is used when both
     tokens.css and components.css are there. Otherwise the bundled copy in themes/ja/ is.
     """
     live = check_theme_sync.live_dir()

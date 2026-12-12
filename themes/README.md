@@ -9,13 +9,13 @@ its values in this repo.
 
 ## Where the build reads it from
 
-1. The installed skill: `$JA_SKILL` if that is set, else `~/.claude/skills/jason-armstrong-design-system`.
+1. The installed skill: `$JA_SKILL` if that is set, else `~/.claude/skills/ja-brand-design-system`.
    It is used when both `tokens.css` and `components.css` are there.
 2. Otherwise the bundled copy in
    [skills/stock-asset-gallery/themes/ja/](../skills/stock-asset-gallery/themes/ja/), so the plugin
    works when installed alone.
 
-Every build prints one line saying which it used, for example `theme: JA skill at ... (jason-armstrong 2.0.1)`
+Every build prints one line saying which it used, for example `theme: JA skill at ... (ja-brand 0.4.1)`
 or `theme: bundled copy in themes/ja ..., because the JA skill is not usable at ...`.
 
 The same folder's `theme.json` is read for three things only: the two Google Fonts links
@@ -28,7 +28,8 @@ byte for byte from the skill.
 
 ## Fonts
 
-The page links Hanken Grotesk and IBM Plex Mono from Google Fonts, exactly as the skill's HTML recipe
+The page links the fonts in the skill's `theme.json` from Google Fonts (JA Brand: Bricolage Grotesque,
+Inter and IBM Plex Mono), exactly as the skill's HTML recipe
 does. A page opened offline falls back to the system fonts.
 
 ## Check and refresh the bundled copy

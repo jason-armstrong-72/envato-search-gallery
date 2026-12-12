@@ -272,14 +272,16 @@ The page look is the JA design system (Jason Armstrong's), and the page has no v
 inlines the skill's `tokens.css` and `components.css` and is written only in its components, so a change
 to the skill reaches the gallery on the next build.
 
-- The skill is read from `$JA_SKILL` if that is set, else `~/.claude/skills/jason-armstrong-design-system`.
+- The skill is read from `$JA_SKILL` if that is set, else `~/.claude/skills/ja-brand-design-system`.
   If that folder or either CSS file is missing, the build uses the bundled copy in
   [themes/ja/](skills/stock-asset-gallery/themes/ja/), so the plugin works when installed alone. Each
   build prints one line saying which it used.
-- The fonts (Hanken Grotesk and IBM Plex Mono) are linked from Google Fonts, as the skill's recipe does. A
+- The fonts are linked from Google Fonts, as the skill's recipe does: JA Brand uses Bricolage Grotesque,
+  Inter and IBM Plex Mono, and the bundled copy Hanken Grotesk and IBM Plex Mono. A
   page opened offline falls back to the system fonts.
-- The brand logo, its alt text, height and placement come from the skill's `theme.json`. The bundled
-  copy carries the JA mark (light and dark), which shows above the title.
+- The brand logo, its alt text, height and placement come from the skill's `theme.json`. JA Brand has no
+  logo, so its pages show none. The bundled copy, an older JA release, carries the JA mark (light and
+  dark) above the title until it is refreshed from JA Brand (#51).
 - Check that the bundled copy is in step with the skill with
   `python3 skills/stock-asset-gallery/scripts/check_theme_sync.py`; refresh it with `--update`.
   [themes/README.md](themes/README.md) has the details.
