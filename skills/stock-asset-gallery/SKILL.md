@@ -116,6 +116,31 @@ b-roll and a calm track for a pharmacy launch"), build one board instead of sepa
 4. **Build and report** as in steps 5 and 6. An item that two slots both found shows once, in the
    first slot.
 
+## Refining and keeping
+
+The page never searches. Its **Next page** button (each section), **More like this** (the
+enlarged view) and the filter values (the filters panel) copy a request that starts "Using the
+stock-asset-gallery skill:", for the user to paste into the chat. When one arrives:
+
+1. Each build prints an `input:` line: the page's input file, saved in
+   `~/.cache/stock-asset-gallery/inputs/<page>.json`. Read it.
+2. Run the one search the request names, with the MCP tool for that type. For More like this,
+   make the search words from the item's title; never open or look at its preview.
+3. Add the new tool output to that section's `mcp` list (or replace the section's search, for a
+   filter request), set its `page` for a Next page request, keep `title`, `project` and `keep`,
+   and write the file back.
+4. Rebuild with the same file. The page keeps its name, so the user's picks stay picked.
+
+The 60-result limit applies to the rebuilt page: the builder drops anything over it and says so.
+If a section is full, say so rather than sweeping further.
+
+**Keeping a board.** Pages are deleted after 7 days. When the user wants a board for a project
+kept, add `"project": "<client or project name>"` (it shows on the page and starts the file name)
+and `"keep": true` to the input, or build with `--keep`. A kept page, its picks and its input are
+skipped by the clean-up until the user deletes them. Keep a board only when asked.
+`python3 scripts/gallery_server.py list` lists the pages on this machine with their age, link,
+and whether each is kept or has picks; use it when the user asks for an earlier board.
+
 ## The local server
 
 One server is shared by every session on the machine, so several sessions do not start
@@ -142,8 +167,9 @@ item suits a project, or using Envato's assets to train, develop or enhance an A
 - **Keep searches small and asked for.** One search per thing the user asked for, 60 results
   at most for one request, and no loops that sweep categories, pages or keyword lists. If the
   user wants more than that, send them to elements.envato.com.
-- **Do not build a dataset.** Do not store results across sessions, or compile lists of items or
-  authors beyond the picks the user makes.
+- **Do not build a dataset.** Keep nothing beyond the pages the user asked for, their inputs and
+  their picks, which the builder already keeps; keep a board past 7 days only when the user asks.
+  Do not compile lists of items or authors of your own.
 - **Never give a preview to an AI model.** Not as a reference image for an image generator (such
   as Nano Banana), not for captioning or analysis, not as training or tuning data. Do not open or
   look at the preview images yourself: work from the titles and the user's picks.

@@ -75,6 +75,16 @@ reading them. There are two breaking changes (#54).
 - No colour sorting or duplicate hiding: both would read the previews' pixels, which Envato's
   terms forbid.
 
+### New: refine and keep
+
+- Next page on each section, More like this in the enlarged view, and the filter values in the
+  filters panel each copy a ready request for the agent. The page never searches; the agent runs
+  the search through Envato's MCP tools and rebuilds the page from its saved input (#67).
+- Each build saves its input beside the page, in `inputs/`, so a request can add to it.
+- A board can carry a `project` name, shown on the page and at the start of its file name, and
+  `keep`, so the 7-day clean-up skips it, its picks and its input. `gallery_server.py list` lists
+  the pages with their age and whether each is kept or has picks.
+
 ### Fixes
 
 - The gallery follows JA Brand: it reads `~/.claude/skills/ja-brand-design-system` by default. The old

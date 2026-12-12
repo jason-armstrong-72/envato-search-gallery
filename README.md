@@ -30,6 +30,11 @@ see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANG
 - **Judge and export.** A Frame control lays a 16:9, 4:5, 1:1 or 9:16 frame over every preview
   to judge a crop, Compare shows two to four picks side by side, and Copy links or Download CSV
   take your picks away as links (never previews).
+- **Refine without retyping.** Next page on each section, More like this on an enlarged image, and
+  the values in the filters panel each copy a ready request to paste into the chat. The page never
+  searches Envato itself.
+- **Keep a board.** Name a board for a project and keep it, and the 7-day clean-up skips it and its
+  picks. `gallery_server.py list` shows the pages on your machine.
 - Click a thumbnail to enlarge it; arrow keys move between images, Escape closes.
 - The filters available for that asset type, and any that were applied, shown as chips.
 - A "View on Envato" link on every card.

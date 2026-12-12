@@ -5,6 +5,7 @@ Usage:
     gallery_server.py ensure [--dir DIR] [--idle SECONDS]   start it if needed, print the port
     gallery_server.py status [--dir DIR]                    print the port, or "not running"
     gallery_server.py stop   [--dir DIR]                    stop it now
+    gallery_server.py list   [--dir DIR]                    the gallery pages here: age, kept, title
     gallery_server.py run    [--dir DIR] [--idle SECONDS]   run in the foreground (used by ensure)
 
 One server is shared by every session on the machine. It serves DIR (default
@@ -16,7 +17,8 @@ settings for a page (such as the light or dark choice) survive the server restar
 is taken by something else, the OS picks a free one instead.
 
 When it starts it also deletes gallery pages in DIR that are older than 7 days (only pages the
-builder made; any other file is left alone), and picks files older than 7 days.
+builder made; any other file is left alone), and picks and input files older than 7 days. A page
+built with keep, and its picks and input, are never removed.
 
 Picks: a page's "Send picks" button POSTs its shortlist to /api/picks. The server keeps it as
 DIR/picks/<page>.json, for picks.py to read. It accepts a POST only when the Host and Origin headers
@@ -48,7 +50,10 @@ KEEP_DAYS = 7  # the age rule for gallery pages; build_gallery.prune() uses it t
 # is not enough (an option page such as ja-tuner.html has the same shape), so both must match.
 PAGE_NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\.html")
 PAGE_SIGNATURE = b"<title>Asset search: "
+# A page built with keep carries this near the top; the clean-up skips it and its picks.
+KEEP_META = b'<meta name="stock-asset-gallery" content="keep">'
 PICKS_DIR = "picks"
+INPUTS_DIR = "inputs"  # each page's input, kept so a refine request can add to it and rebuild
 PICKS_PATH = "/api/picks"
 MAX_PICKS = 60
 MAX_PICKS_BYTES = 64 * 1024
@@ -121,20 +126,23 @@ def prune(folder):
             if page.stat().st_mtime >= cutoff:
                 continue
             with page.open("rb") as fh:
-                if PAGE_SIGNATURE not in fh.read(1024):
-                    continue
+                head = fh.read(1024)
+            if PAGE_SIGNATURE not in head or KEEP_META in head:
+                continue
             page.unlink()
             removed += 1
         except OSError:
             pass
-    try:
-        picks = list((folder / PICKS_DIR).glob("*.json"))
-    except OSError:
-        picks = []
+    picks = []
+    for sub in (PICKS_DIR, INPUTS_DIR):
+        try:
+            picks += list((folder / sub).glob("*.json"))
+        except OSError:
+            pass
     for pick in picks:
         try:
             if PAGE_NAME.fullmatch(pick.stem + ".html") and pick.is_file() and not pick.is_symlink() \
-                    and pick.stat().st_mtime < cutoff:
+                    and pick.stat().st_mtime < cutoff and not is_kept(folder / (pick.stem + ".html")):
                 pick.unlink()
                 removed += 1
         except OSError:
@@ -145,6 +153,44 @@ def prune(folder):
 def plain(value):
     """One line of plain text: control characters and runs of whitespace become one space."""
     return CONTROL.sub(" ", str(value)).strip()[:300]
+
+
+def page_head(page):
+    try:
+        with page.open("rb") as fh:
+            return fh.read(1024)
+    except OSError:
+        return b""
+
+
+def is_kept(page):
+    """True when a gallery page exists and was built with keep."""
+    head = page_head(page)
+    return PAGE_SIGNATURE in head and KEEP_META in head
+
+
+def pages(folder):
+    """The gallery pages in a folder, newest first, as dicts: name, title, kept, age_days, picks."""
+    out = []
+    try:
+        candidates = list(folder.glob("*.html"))
+    except OSError:
+        return out
+    for page in candidates:
+        if not PAGE_NAME.fullmatch(page.name) or not page.is_file() or page.is_symlink():
+            continue
+        head = page_head(page)
+        if PAGE_SIGNATURE not in head:
+            continue
+        m = re.search(rb"<title>Asset search: (.*?)</title>", head)
+        out.append({
+            "name": page.name,
+            "title": m.group(1).decode("utf-8", "replace") if m else page.stem,
+            "kept": KEEP_META in head,
+            "age_days": round((time.time() - page.stat().st_mtime) / 86400, 1),
+            "picks": (folder / PICKS_DIR / (page.stem + ".json")).is_file(),
+        })
+    return sorted(out, key=lambda p: p["age_days"])
 
 
 def clean_picks(picks):
@@ -324,7 +370,7 @@ def stop(directory):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=["ensure", "status", "stop", "run"])
+    ap.add_argument("command", choices=["ensure", "status", "stop", "run", "list"])
     ap.add_argument("--dir", default=str(DEFAULT_DIR), help="folder to serve")
     ap.add_argument("--idle", type=int, default=DEFAULT_IDLE, help="seconds without a request before it exits")
     args = ap.parse_args()
@@ -337,6 +383,15 @@ def main():
         if not port:
             sys.exit("error: could not start the local server")
         print(port)
+    elif args.command == "list":
+        port = running_port(directory)
+        found = pages(directory)
+        if not found:
+            print(f"no gallery pages in {directory}")
+        for p in found:
+            where = f"http://localhost:{port}/{p['name']}" if port else str(directory / p["name"])
+            flags = ", ".join(f for f, on in (("kept", p["kept"]), ("picks sent", p["picks"])) if on)
+            print(f"{p['age_days']:>5} days  {p['title']}  {where}" + (f"  ({flags})" if flags else ""))
     elif args.command == "status":
         port = running_port(directory)
         print(port if port else "not running")

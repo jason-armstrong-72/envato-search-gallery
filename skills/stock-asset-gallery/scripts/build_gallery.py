@@ -2,7 +2,7 @@
 """Build an HTML gallery from Envato MCP search results, styled by the JA design system skill.
 
 Usage:
-    build_gallery.py results.json [--out PATH] [--open] [--no-serve]
+    build_gallery.py results.json [--out PATH] [--open] [--no-serve] [--keep]
     build_gallery.py - < results.json
 
 By default the page is written to ~/.cache/stock-asset-gallery and served by a small local server
@@ -36,6 +36,14 @@ A board, several searches on one page:
         {"heading": "Background track", "query": "...", "asset_type": "music", "results": [...]}
       ]
     }
+
+Optional at the top level of either form: "project" (a client or project name: it shows on the page
+and starts the file name) and "keep": true (or --keep), which marks the page so the 7-day clean-up
+skips it and its picks. A section may give "page", the results page its search fetched last (default:
+1, or the number of outputs under "mcp"); the page's Next page request asks for the one after.
+
+The page never searches. Next page, More like this and a filter value each copy a ready request for
+the user to paste into the chat, so every search stays with the agent and Envato's MCP tools.
 
 A page holds at most MAX_RESULTS items, the limit the skill sets for one request; the rest are
 dropped with a note. An item whose link is already on the page is shown once. Music and sound
@@ -198,13 +206,19 @@ def sections_of(spec):
     """The input as a list of sections. A single search is one section with no heading."""
     raw = spec.get("sections")
     if not isinstance(raw, list) or not raw:
-        raw = [{k: spec.get(k) for k in ("query", "asset_type", "sort", "filters", "results", "mcp")}]
+        raw = [{k: spec.get(k) for k in ("query", "asset_type", "sort", "filters", "results", "mcp", "page")}]
     out = []
     for sec in raw:
         asset_type = sec.get("asset_type") or "photos"
         results = list(sec.get("results") or [])
+        pages = 1
         if sec.get("mcp"):
             results += extract_mcp(sec["mcp"])
+            pages = len(sec["mcp"]) if isinstance(sec["mcp"], list) else 1
+        try:
+            page = max(1, int(sec.get("page") or pages))
+        except (TypeError, ValueError):
+            page = pages
         out.append({
             "heading": sec.get("heading") or "",
             "note": sec.get("note") or "",
@@ -212,6 +226,7 @@ def sections_of(spec):
             "asset_type": asset_type,
             "sort": sec.get("sort") or "popular",
             "filters": sec.get("filters") or {},
+            "page": page,
             "results": results,
         })
     return out
@@ -244,8 +259,11 @@ def filters_panel(asset_type, applied):
         is_applied = name in applied
         if isinstance(values, list):
             chips = "".join(
-                '<span class="ds-chip{}">{}</span>'.format(
-                    " is-selected" if is_applied and str(applied[name]) == v else "", html.escape(v)
+                '<button type="button" class="ds-chip is-action{}" data-filter-name="{}" data-filter-value="{}"'
+                ' aria-pressed="{}">{}</button>'.format(
+                    " is-selected" if is_applied and str(applied[name]) == v else "",
+                    html.escape(name, quote=True), html.escape(v, quote=True),
+                    "true" if is_applied and str(applied[name]) == v else "false", html.escape(v),
                 )
                 for v in values
             )
@@ -258,6 +276,7 @@ def filters_panel(asset_type, applied):
         )
     return (
         '<section class="ds-section"><div class="ds-card"><h2>Filters available for {}</h2>'
+        '<p class="ds-help">Click a value to copy a request for the same search with that filter.</p>'
         '<div class="ds-accordion">{}</div></div></section>'.format(html.escape(asset_type), "".join(rows))
     )
 
@@ -378,7 +397,7 @@ TEMPLATE = r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+__KEEP_META__<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Asset search: __TITLE__</title>
 __FONT_LINKS__
 <style>__CSS__</style>
@@ -451,7 +470,10 @@ __FONT_LINKS__
     <figcaption>
       <p class="ds-media-title" id="lbTitle"></p>
       <p class="ds-media-meta" id="lbAuthor"></p>
-      <a class="ds-btn" id="lbLink" target="_blank" rel="noopener">View on Envato</a>
+      <div class="ds-row">
+        <a class="ds-btn" id="lbLink" target="_blank" rel="noopener">View on Envato</a>
+        <button type="button" class="ds-btn-ghost" id="lbMore">More like this</button>
+      </div>
     </figcaption>
   </figure>
   <button type="button" class="ds-icon-btn ds-lightbox-next" id="lbNext" aria-label="Next image"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
@@ -466,6 +488,7 @@ __FONT_LINKS__
 </div>
 
 <script type="application/json" id="data">__DATA__</script>
+<script type="application/json" id="sections">__SECTIONS_DATA__</script>
 <script>
   (function () {
     var root = document.documentElement;
@@ -721,6 +744,50 @@ __FONT_LINKS__
     say('Downloaded ' + list.length + (list.length === 1 ? ' pick' : ' picks') + ' as CSV: links only, no previews.');
   });
 
+  // ---- refine: the page never searches; it copies a ready request for the agent ----
+  var sections = JSON.parse(document.getElementById('sections').textContent);
+  var PAGE_LABEL = PAGE || 'this page';
+  function describe(sec) {
+    var bits = [sec.type_name + ' search "' + sec.query + '"', 'sorted by ' + sec.sort];
+    var f = Object.keys(sec.filters || {});
+    if (f.length) bits.push('filters ' + f.map(function (k) { return k + ' = ' + sec.filters[k]; }).join(', '));
+    return bits.join(', ');
+  }
+  function where(sec) { return sec.heading ? 'the section "' + sec.heading + '" of ' + PAGE_LABEL : PAGE_LABEL; }
+  function ask(text) {
+    var full = 'Using the stock-asset-gallery skill: ' + text + ' Keep within the 60-result limit.';
+    pickText.value = full; pickText.hidden = false;
+    var done = function (copied) {
+      say(copied ? 'Request copied: paste it into the chat.' : 'Copy the request from the box below and paste it into the chat.');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(full).then(function () { done(true); }, function () { done(false); });
+    } else { done(false); }
+  }
+  sections.forEach(function (sec, i) {
+    var holder = document.querySelector('[data-refine="' + i + '"]');
+    if (!holder || !sec.query) return;
+    var next = document.createElement('button'); next.type = 'button'; next.className = 'ds-btn-ghost';
+    next.textContent = 'Next page'; next.setAttribute('aria-label', 'Copy a request for the next page of ' + (sec.heading || sec.query));
+    next.addEventListener('click', function () {
+      ask('add page ' + (sec.page + 1) + ' of the ' + describe(sec) + ', to ' + where(sec) + ', and rebuild the page.');
+    });
+    holder.appendChild(next);
+  });
+  document.getElementById('lbMore').addEventListener('click', function () {
+    if (current < 0) return;
+    var it = items[views[current]], sec = sections[it.s];
+    ask('search ' + sec.type_name + ' for more like "' + it.title + '" (' + it.link + '), using words from its title, ' +
+        'and add them to ' + where(sec) + ', then rebuild the page.');
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-filter-name]'), function (chip) {
+    chip.addEventListener('click', function () {
+      var sec = sections[0];
+      ask('run the ' + describe(sec) + ', again with the filter ' + chip.getAttribute('data-filter-name') + ' = ' +
+          chip.getAttribute('data-filter-value') + ', and rebuild ' + PAGE_LABEL + '.');
+    });
+  });
+
   items.forEach(function (it, i) { if (it.kind === 'card') card(it, i); else listRow(it, i); });
   refreshPicks();
 
@@ -829,6 +896,7 @@ def section_html(index, sec, board):
         )
     if not sec["cards"] and not sec["rows"]:
         parts.append('<p class="ds-help">No results to show for this search.</p>')
+    parts.append(f'<div class="ds-row" data-refine="{index}"></div>')
     return f'<section class="ds-section ds-stack" data-section="{index}">{"".join(parts)}</section>'
 
 
@@ -880,6 +948,7 @@ def main():
     ap.add_argument("--out", help="output HTML path (default: the gallery cache folder, served locally)")
     ap.add_argument("--open", action="store_true", help="also open the page in the default browser")
     ap.add_argument("--no-serve", action="store_true", help="do not start the local server; print a file:// link")
+    ap.add_argument("--keep", action="store_true", help="keep the page past the 7-day clean-up")
     ap.add_argument("--no-open", action="store_true", help=argparse.SUPPRESS)  # old flag, now the default
     args = ap.parse_args()
 
@@ -902,6 +971,8 @@ def main():
         sys.exit("error: no usable results\n" + "\n".join(failures))
 
     board = isinstance(spec.get("sections"), list) and bool(spec.get("sections"))
+    project = str(spec.get("project") or "").strip()[:60]
+    keep = bool(args.keep or spec.get("keep") is True)
     types = []
     for sec in sections:
         name = type_name(sec["asset_type"])
@@ -911,6 +982,8 @@ def main():
         title = spec.get("title") or "Board"
         heading = html.escape(title)
         eyebrow = "board &middot; " + html.escape(", ".join(types))
+        if project:
+            eyebrow = html.escape(project) + " &middot; " + eyebrow
         meta = [f"<span><strong>{len(items)}</strong> results</span>",
                 f"<span>in <strong>{len(sections)}</strong> sections</span>"]
         brief = f'<p>{html.escape(spec["brief"])}</p>' if spec.get("brief") else ""
@@ -920,6 +993,8 @@ def main():
         title = sec["query"] or "search"
         heading = f"&ldquo;{html.escape(title)}&rdquo;"
         eyebrow = html.escape(sec["asset_type"])
+        if project:
+            eyebrow = html.escape(project) + " &middot; " + eyebrow
         meta = [f"<span><strong>{len(items)}</strong> results</span>",
                 f"<span>sorted by <strong>{html.escape(sec['sort'])}</strong></span>",
                 f"<span>{html.escape(filters_text(sec['filters']))}</span>"]
@@ -928,6 +1003,14 @@ def main():
 
     # "</" inside inline JSON would end the script tag early
     data_json = json.dumps(items, ensure_ascii=False).replace("</", "<\\/")
+    sections_json = json.dumps([
+        {"heading": sec["heading"], "query": sec["query"], "type": sec["asset_type"],
+         "type_name": type_name(sec["asset_type"]), "sort": sec["sort"], "filters": sec["filters"],
+         "page": sec["page"]}
+        for sec in sections
+    ], ensure_ascii=False).replace("</", "<\\/")
+    if keep:
+        meta.append("<span>kept past the 7-day clean-up</span>")
 
     theme = read_theme_json(source)
     brand_html, place = brand_parts(theme, source)
@@ -946,13 +1029,20 @@ def main():
         "SECTIONS": "\n  ".join(section_html(i, sec, board) for i, sec in enumerate(sections)),
         "FILTERS": filters,
         "DATA": data_json,
+        "SECTIONS_DATA": sections_json,
+        "KEEP_META": gallery_server.KEEP_META.decode("ascii") + "\n" if keep else "",
     })
 
     cache = gallery_server.DEFAULT_DIR
-    out = Path(args.out) if args.out else cache / f"{slug(title)}.html"
+    name = slug(f"{project} {title}" if project else title)
+    out = Path(args.out) if args.out else cache / f"{name}.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(page, encoding="utf-8")
     if not args.out:
+        # the input beside the page, so a later request (Next page, More like this) can add to it and rebuild
+        inputs = cache / gallery_server.INPUTS_DIR
+        inputs.mkdir(exist_ok=True)
+        (inputs / f"{out.stem}.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
         prune(cache)
         gone = gallery_server.remove_legacy()
         if gone:
@@ -972,6 +1062,10 @@ def main():
         else:
             print("note: local server unavailable; using a file:// link, which may need copying into a browser")
     print(f"open: {link}")
+    if not args.out:
+        print(f"input: {cache / gallery_server.INPUTS_DIR / (out.stem + '.json')}")
+    if keep:
+        print("kept: the 7-day clean-up skips this page and its picks; delete it from the gallery folder when done")
     for note in notes:
         print(note)
     if failures:
