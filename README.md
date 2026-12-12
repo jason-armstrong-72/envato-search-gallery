@@ -289,13 +289,14 @@ to the skill reaches the gallery on the next build.
   [themes/ja/](skills/stock-asset-gallery/themes/ja/), so the plugin works when installed alone. Each
   build prints one line saying which it used.
 - The fonts are linked from Google Fonts, as the skill's recipe does: JA Brand uses Bricolage Grotesque,
-  Inter and IBM Plex Mono, and the bundled copy Hanken Grotesk and IBM Plex Mono. A
-  page opened offline falls back to the system fonts.
+  Inter and IBM Plex Mono. A page opened offline falls back to the system fonts.
 - The brand logo, its alt text, height and placement come from the skill's `theme.json`. JA Brand has no
-  logo, so its pages show none. The bundled copy, an older JA release, carries the JA mark (light and
-  dark) above the title until it is refreshed from JA Brand (#51).
+  logo, so its pages show none.
+- The bundled copy is JA Brand too, so a page looks the same with or without the skill installed.
 - Check that the bundled copy is in step with the skill with
-  `python3 skills/stock-asset-gallery/scripts/check_theme_sync.py`; refresh it with `--update`.
+  `python3 skills/stock-asset-gallery/scripts/check_theme_sync.py`; refresh it with `--update`. The test
+  suite fails when the installed skill is ahead of the bundled copy, so a JA release cannot leave it
+  behind unnoticed.
   [themes/README.md](themes/README.md) has the details.
 - The look before the JA theme is kept at the git tag `classic-look`
   (`git show classic-look:skills/stock-asset-gallery/scripts/build_gallery.py`).

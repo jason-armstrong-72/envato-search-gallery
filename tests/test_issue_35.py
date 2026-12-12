@@ -92,12 +92,12 @@ class BuiltPage(unittest.TestCase):
         else:
             self.assertNotIn('class="ds-brand-light"', self.page)
 
-    def test_bundled_copy_has_a_light_and_a_dark_logo(self):
+    def test_bundled_copy_follows_its_own_theme_for_the_logo(self):
         with tempfile.TemporaryDirectory() as tmp:
             proc, out = build(tmp, env={"JA_SKILL": str(Path(tmp) / "no-such-skill")})
             page = out.read_text(encoding="utf-8")
-            self.assertIn('class="ds-brand-light"', page)
-            self.assertIn('class="ds-brand-dark"', page)
+            theme = json.loads((check_theme_sync.BUNDLED / "theme.json").read_text(encoding="utf-8"))
+            self.assertEqual('class="ds-brand-light"' in page, bool((theme.get("brand") or {}).get("logo")))
 
 
 class Fallback(unittest.TestCase):
@@ -134,14 +134,29 @@ class Fallback(unittest.TestCase):
             self.assertIn(":root{--marker-tokens:1}", page)
             self.assertIn(".marker-components{color:var(--ink)}", page)
             # no theme.json in that folder: fonts and the brand come from the bundled copy
-            self.assertEqual(page.count('<link rel="stylesheet"'), 2)
-            self.assertIn('class="ds-brand-light"', page)
+            bundled = json.loads((check_theme_sync.BUNDLED / "theme.json").read_text(encoding="utf-8"))
+            urls = {f["css_url"] for k, f in (bundled.get("fonts") or {}).items()
+                    if k in ("heading", "body", "sans", "mono") and f.get("css_url")}
+            self.assertEqual(page.count('<link rel="stylesheet"'), len(urls))
+            self.assertEqual('class="ds-brand-light"' in page, bool((bundled.get("brand") or {}).get("logo")))
 
 
 class BundledCopy(unittest.TestCase):
+    def test_bundled_copy_is_in_step_with_the_installed_skill(self):
+        # Issue 51: a JA release that leaves the bundled fallback behind fails here, so nobody has
+        # to remember to look. Skipped when the JA Brand skill is not installed on this machine.
+        live = check_theme_sync.live_dir()
+        if not check_theme_sync.live_usable(live):
+            self.skipTest(f"no JA skill at {live}")
+        behind = check_theme_sync.differences(live)
+        self.assertEqual(behind, [], "the bundled JA copy is behind the installed skill: run "
+                         "python3 skills/stock-asset-gallery/scripts/check_theme_sync.py --update and commit")
+
     def test_bundled_copy_has_what_the_build_needs(self):
         b = check_theme_sync.BUNDLED
-        for rel in ("tokens.css", "components.css", "GENERATED", "theme.json", "assets/mark.svg", "assets/mark-dark.svg"):
+        rels = ["tokens.css", "components.css", "GENERATED", "theme.json"]
+        rels += check_theme_sync.logo_paths(b / "theme.json")  # JA Brand names none
+        for rel in rels:
             self.assertTrue((b / rel).is_file(), rel)
 
     def test_old_own_values_are_gone(self):

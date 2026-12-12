@@ -1,35 +1,41 @@
 {
   "schema_version": 6,
-  "name": "jason-armstrong",
-  "display_name": "JA",
-  "version": "5.6.0",
+  "name": "ja-brand",
+  "display_name": "JA Brand",
+  "version": "0.4.1",
   "owner": "Jason Armstrong",
-  "derived_from": "Started from measurements of https://www.archetypeai.io/ (off-white page, near-black ink, light headings, small uppercase mono labels, near-square corners), then changed: Mint green accent (#13be77 light, #30cf8c dark; Forest #0d8a4b until 2026-11-11), a derived dark theme, house coral kept for error and warning only.",
+  "derived_from": "Measured from the live jasonarmstrong.com.au (Framer) on 2026-12-03: its colour styles, text styles and computed layout at 1440 and 390 wide. The site has a dark mode, so both modes are measured, not derived. Error and warning colours are not on the site and are taken from JA Tools, darkened for the beige page. Chart colours were set on 2026-12-03 from the first research articles: greens and greys, so the brand keeps one green.",
   "fonts": {
-    "body": {
-      "family": "Hanken Grotesk",
+    "heading": {
+      "family": "Bricolage Grotesque",
       "weights": [
-        200,
-        300,
+        400
+      ],
+      "fallback": "\"Helvetica Neue\", Arial, sans-serif",
+      "css_url": "https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400&display=swap",
+      "install_url": "https://fonts.google.com/specimen/Bricolage+Grotesque",
+      "office_fallback": "Arial",
+      "licence": "SIL OFL"
+    },
+    "body": {
+      "family": "Inter",
+      "weights": [
         400,
         500
       ],
-      "fallback": "\"Helvetica Neue\", Arial, sans-serif",
-      "css_url": "https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@200..500&display=swap",
-      "install_url": "https://fonts.google.com/specimen/Hanken+Grotesk",
+      "fallback": "system-ui, -apple-system, \"Segoe UI\", Arial, sans-serif",
+      "css_url": "https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap",
+      "install_url": "https://fonts.google.com/specimen/Inter",
       "office_fallback": "Arial",
       "licence": "SIL OFL"
     },
     "mono": {
       "family": "IBM Plex Mono",
       "weights": [
-        200,
-        300,
-        400,
-        500
+        400
       ],
-      "fallback": "ui-monospace, Menlo, Consolas, monospace",
-      "css_url": "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@200;300;400;500&display=swap",
+      "fallback": "ui-monospace, \"SF Mono\", Menlo, Consolas, monospace",
+      "css_url": "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&display=swap",
       "install_url": "https://fonts.google.com/specimen/IBM+Plex+Mono",
       "office_fallback": "Consolas",
       "licence": "SIL OFL"
@@ -39,242 +45,183 @@
     "display": {
       "family": "heading",
       "case": "none",
-      "size_px": 64,
-      "weight": 300,
-      "tracking_em": -0.035,
+      "size_px": 60,
+      "weight": 400,
+      "tracking_em": -0.04,
       "line_height": 1.02,
-      "usage": "Page title"
+      "usage": "Page titles and hero headings. One per page. The site's Display style."
     },
     "h2": {
       "family": "heading",
       "case": "none",
-      "size_px": 36,
-      "weight": 200,
-      "tracking_em": -0.03,
-      "line_height": 1.08,
-      "usage": "Heading 2"
+      "size_px": 44,
+      "weight": 400,
+      "tracking_em": -0.035,
+      "line_height": 1.06,
+      "usage": "Section headings. The site's Heading style."
     },
     "h3": {
       "family": "heading",
       "case": "none",
-      "size_px": 22,
-      "weight": 200,
-      "tracking_em": -0.02,
-      "line_height": 1.2,
-      "usage": "Heading 3"
+      "size_px": 26,
+      "weight": 400,
+      "tracking_em": -0.03,
+      "line_height": 1.15,
+      "usage": "Sub-section headings and large card titles. The site's Title style."
     },
     "lead": {
       "family": "body",
       "case": "none",
       "size_px": 18,
-      "weight": 200,
-      "tracking_em": -0.01,
-      "line_height": 1.45,
-      "usage": "Lead paragraph"
-    },
-    "title": {
-      "family": "body",
-      "case": "none",
-      "size_px": 15,
-      "weight": 200,
-      "tracking_em": -0.01,
-      "line_height": 1.35,
-      "usage": "Card title"
+      "weight": 400,
+      "tracking_em": -0.012,
+      "line_height": 1.5,
+      "usage": "Opening paragraph under a heading. The site's Body Large."
     },
     "body": {
       "family": "body",
       "case": "none",
-      "size_px": 15,
-      "weight": 200,
-      "tracking_em": 0,
+      "size_px": 16,
+      "weight": 400,
+      "tracking_em": -0.008,
       "line_height": 1.5,
-      "usage": "Body copy"
+      "usage": "Running text, set in muted. The site's Body."
+    },
+    "title": {
+      "family": "heading",
+      "case": "none",
+      "size_px": 20,
+      "weight": 400,
+      "tracking_em": -0.02,
+      "line_height": 1.25,
+      "usage": "Names of items in cards and lists. The site's Subtitle, in Bricolage."
     },
     "caption": {
       "family": "body",
       "case": "none",
-      "size_px": 13,
+      "size_px": 14,
       "weight": 400,
-      "tracking_em": 0,
-      "line_height": 1.4,
-      "usage": "Caption"
+      "tracking_em": -0.004,
+      "line_height": 1.45,
+      "usage": "Small notes, hints and image captions. The site's Small."
     },
     "eyebrow": {
       "family": "mono",
       "case": "upper",
-      "size_px": 12,
+      "size_px": 11,
       "weight": 400,
-      "tracking_em": 0.04,
-      "line_height": 1.2,
-      "usage": "Small label above the title"
+      "tracking_em": 0.08,
+      "line_height": 1.3,
+      "usage": "Short tag above a heading or on an illustration, such as ILLUSTRATION. Shown in capitals."
     },
     "label": {
-      "family": "mono",
-      "case": "upper",
-      "size_px": 12,
-      "weight": 400,
-      "tracking_em": 0.04,
-      "line_height": 1.4,
-      "usage": "Filter heading, chip, note, footer"
+      "family": "body",
+      "case": "none",
+      "size_px": 14,
+      "weight": 500,
+      "tracking_em": -0.006,
+      "line_height": 1.3,
+      "usage": "Chips, table headings, small labels. The site's Label."
     },
     "button": {
-      "family": "mono",
-      "case": "upper",
-      "size_px": 12,
-      "weight": 400,
-      "tracking_em": 0.04,
+      "family": "body",
+      "case": "none",
+      "size_px": 15,
+      "weight": 500,
+      "tracking_em": -0.01,
       "line_height": 1.2,
-      "usage": "Buttons, links and the theme toggle"
+      "usage": "Text on buttons. The site's Button."
     },
     "code": {
       "family": "mono",
       "case": "none",
       "size_px": 13,
-      "weight": 300,
+      "weight": 400,
       "tracking_em": 0,
       "line_height": 1.5,
-      "usage": "Code"
-    },
-    "data": {
-      "family": "body",
-      "case": "none",
-      "size_px": 15,
-      "weight": 300,
-      "tracking_em": 0,
-      "line_height": 1.5,
-      "usage": "Text in inputs, selects, table cells and toasts"
-    },
-    "panel-title": {
-      "family": "body",
-      "case": "none",
-      "size_px": 15,
-      "weight": 500,
-      "tracking_em": -0.01,
-      "line_height": 1.3,
-      "usage": "Panel section title"
-    },
-    "panel-label": {
-      "family": "body",
-      "case": "none",
-      "size_px": 13,
-      "weight": 400,
-      "tracking_em": 0,
-      "line_height": 1.35,
-      "usage": "Panel row label"
-    },
-    "panel-note": {
-      "family": "body",
-      "case": "none",
-      "size_px": 12,
-      "weight": 400,
-      "tracking_em": 0,
-      "line_height": 1.4,
-      "usage": "Panel note"
-    },
-    "stat-value": {
-      "family": "body",
-      "case": "none",
-      "size_px": 36,
-      "weight": 300,
-      "tracking_em": -0.02,
-      "line_height": 1.1,
-      "usage": "The big figure in a stat tile"
-    },
-    "chart-label": {
-      "family": "body",
-      "case": "none",
-      "size_px": 12,
-      "weight": 400,
-      "tracking_em": 0,
-      "line_height": 1.3,
-      "usage": "Chart axis ticks, bar values and legend keys"
-    },
-    "section-title": {
-      "family": "body",
-      "case": "none",
-      "size_px": 15,
-      "weight": 500,
-      "tracking_em": -0.01,
-      "line_height": 1.3,
-      "usage": "Heading of a section on a data page"
+      "usage": "Dates, reading times, prompts and technical values. The site's Meta Mono."
     }
   },
   "colour": {
     "bg": {
-      "light": "#f1f1f0",
-      "dark": "#000000",
-      "usage": "Page background"
+      "light": "#efeeea",
+      "dark": "#0d0d0c",
+      "usage": "Page background. The site's Page."
     },
     "surface": {
-      "light": "#fbfbfa",
-      "dark": "#111111",
-      "usage": "Cards and panel"
+      "light": "#ffffff",
+      "dark": "#181817",
+      "usage": "Cards and panels on the page. The site's Surface."
     },
     "border": {
-      "light": "#e0e0e0",
-      "dark": "#2a2a2a",
-      "usage": "Hairline border"
+      "light": "#e7e5df",
+      "dark": "#2b2b28",
+      "usage": "Dividers and hairlines. The site's Line. Cards have no border: they sit on the page by colour alone."
     },
     "ink": {
-      "light": "#1a1a1a",
-      "dark": "#f1f1f0",
-      "usage": "Main text"
+      "light": "#141413",
+      "dark": "#f3f2ed",
+      "usage": "Headings and strong text. The site's Ink."
     },
     "muted": {
-      "light": "#606060",
-      "dark": "#a0a0a0",
-      "usage": "Muted text"
+      "light": "#5c5b57",
+      "dark": "#a3a29c",
+      "usage": "Body text, hints and meta. The site's Muted."
     },
     "accent": {
       "light": "#13be77",
       "dark": "#30cf8c",
-      "usage": "Accent for shapes, bars and borders (Mint green: #13be77 in light, tuned by Jason in the JA tuner on 2026-11-11; #30cf8c in dark; Forest #0d8a4b / #34d399 before). Light is 2.15:1 on the page, accepted."
+      "usage": "The one green. Fills, dots, lines and chart emphasis only, never text: about 2:1 on the light page, accepted by Jason."
     },
     "accent-text": {
-      "light": "#0ca163",
+      "light": "#10a265",
       "dark": "#30cf8c",
-      "usage": "Accent for small text. Light #0ca163 is 2.95:1 on the page, 3.22:1 on surface, 2.76:1 on the hover tint and 2.59:1 on the pressed tint, all under 4.5:1 and accepted by Jason (2026-11-11); dark #30cf8c is 10.4:1."
+      "usage": "Green written as text, when it must be: the article takeaway (Framer's Accent Text colour style) and the hover colour of links and buttons. 3.3:1 on white, so best at large sizes; accepted by Jason for small hover text on 2026-12-05. Replaced the deep green #17642f, which stays as chart 2."
+    },
+    "accent-soft": {
+      "light": "#e3f5e8",
+      "dark": "#14301d",
+      "usage": "A pale green fill behind a result that happened, with ink text on it: the result card and the partly-met bar in the long PDF article visuals. Kept as drawn, chosen by Jason on 2026-12-05 (option 3A of the greens review). Fill only, never text."
     },
     "error": {
-      "light": "#f4503b",
+      "light": "#e4442f",
       "dark": "#ff5c48",
-      "usage": "Error shapes and bars"
+      "usage": "Errors, as a shape. Hue from JA Tools, darkened to pass on the beige page."
     },
     "error-text": {
-      "light": "#be4333",
+      "light": "#a63a2c",
       "dark": "#ff5c48",
-      "usage": "Red text: a failed, blocked or error label written in red. The error colour made safe as text; error stays the shape colour."
+      "usage": "Red text for an error label. Darkened from JA Tools to pass on the beige page and its tint."
     },
     "warning": {
       "light": "#b45309",
       "dark": "#fbbf24",
-      "usage": "Warning and caution: shapes and bars (deep amber, so it stands apart from the coral error)"
+      "usage": "Cautions, as a shape. From JA Tools."
     },
     "warning-text": {
       "light": "#95480c",
       "dark": "#fbbf24",
-      "usage": "Amber text: a waiting or caution label written in amber, such as a Waiting label. The warning colour made safe as text; warning stays the shape colour. Components never write amber words."
+      "usage": "Amber text for a caution label. From JA Tools."
+    },
+    "success": {
+      "light": "#1f9d4c",
+      "dark": "#4ade80",
+      "usage": "Positive status. The site's Positive."
     },
     "btn-bg": {
-      "light": "#1a1a1a",
-      "dark": "#f1f1f0",
-      "usage": "Button fill"
+      "light": "#141413",
+      "dark": "#f3f2ed",
+      "usage": "Primary button: a black pill, white in dark."
     },
     "btn-ink": {
       "light": "#ffffff",
-      "dark": "#000000",
-      "usage": "Button text"
+      "dark": "#141413",
+      "usage": "Text on a primary button. The site's Inverse Ink."
     },
     "focus": {
-      "light": "#1a1a1a",
+      "light": "#141413",
       "dark": "#30cf8c",
-      "usage": "Keyboard focus ring, 2px, 2px offset"
-    },
-    "merged": {
-      "light": "#7c3aed",
-      "dark": "#a78bfa",
-      "usage": "A merged pull request: the disc of its Merged badge. Purple, as on GitHub, because the accent green already means working.",
-      "kind": "mark"
+      "usage": "Keyboard focus ring."
     }
   },
   "tint_percent": {
@@ -289,102 +236,118 @@
       16,
       20,
       24,
+      28,
       32,
       40,
       48,
-      56,
-      64
+      64,
+      88
     ],
     "off_scale": [
       "maxw",
       "rcard",
       "rchip",
-      "rbtn"
+      "rbtn",
+      "btnx",
+      "btny",
+      "chipx"
     ]
   },
   "spacing_and_shape": {
     "pagex": {
-      "px": 20,
-      "usage": "Page side padding"
+      "px": 12,
+      "usage": "Side padding of the page on a phone. On a wide screen the 1120px column is centred."
     },
     "pagetop": {
-      "px": 32,
-      "usage": "Space above header"
+      "px": 24,
+      "usage": "Space above the first content."
     },
     "pagebot": {
-      "px": 40,
-      "usage": "Page bottom padding"
+      "px": 64,
+      "usage": "Space below the last content."
     },
     "maxw": {
-      "px": 1400,
-      "usage": "Content max width"
+      "px": 1120,
+      "usage": "Widest the content column gets. An article's text runs at about 680px inside it."
     },
     "gaptight": {
       "px": 8,
-      "usage": "Space between closely related things: ds-row, and ds-stack with is-tight."
+      "usage": "Between closely related things: chips in a row, button pairs."
     },
     "gap": {
       "px": 16,
-      "usage": "Space between things in a group: ds-stack."
+      "usage": "Between cards in a grid and things in a group."
     },
     "gaploose": {
       "px": 32,
-      "usage": "Space between loosely related things: ds-stack with is-loose."
+      "usage": "Between a heading and its content block."
     },
     "gapsection": {
-      "px": 64,
-      "usage": "Space between page sections, and above headings in long text."
+      "px": 88,
+      "usage": "Between page sections."
     },
     "cardpad": {
-      "px": 20,
-      "usage": "Padding inside cards, modals, callouts and stat tiles"
-    },
-    "chipx": {
-      "px": 8,
-      "usage": "Chip padding, sides"
-    },
-    "chipy": {
-      "px": 4,
-      "usage": "Chip padding, top and bottom"
+      "px": 28,
+      "usage": "Padding inside cards. The hero card takes 32."
     },
     "btnx": {
-      "px": 12,
-      "usage": "Button padding, sides"
+      "px": 22,
+      "usage": "Button side padding."
     },
     "btny": {
+      "px": 14,
+      "usage": "Button top and bottom padding: a 46px pill."
+    },
+    "chipx": {
+      "px": 13,
+      "usage": "Chip side padding."
+    },
+    "chipy": {
       "px": 8,
-      "usage": "Button padding, top and bottom"
+      "usage": "Chip top and bottom padding."
     },
     "rcard": {
-      "px": 1,
-      "usage": "Card and panel radius"
+      "px": 32,
+      "usage": "Corner radius of cards and panels: large and soft."
     },
     "rchip": {
-      "px": 1,
-      "usage": "Chip radius"
+      "px": 100,
+      "usage": "Chips are pills."
     },
     "rbtn": {
-      "px": 1,
-      "usage": "Button radius"
+      "px": 100,
+      "usage": "Buttons are pills."
     }
   },
   "measure_ch": 68,
   "motion": {
-    "duration_s": 0.14,
-    "easing": "ease"
+    "duration_s": 0.2,
+    "easing": "cubic-bezier(0.12, 0.23, 0.5, 1)"
   },
   "touch_targets": {
     "min_px": 24,
     "coarse_px": 44
   },
   "small_screen": {
-    "max_width_px": 600,
-    "grow_below_px": 20,
-    "grow_by_px": 2,
-    "cap_px": 48,
+    "max_width_px": 809,
+    "grow_below_px": 18,
+    "grow_by_px": 1,
+    "cap_px": 44,
     "roles": {
-      "stat-value": {
+      "display": {
+        "size_px": 44
+      },
+      "h2": {
+        "size_px": 36
+      },
+      "h3": {
+        "size_px": 25
+      },
+      "title": {
         "size_px": 22
+      },
+      "caption": {
+        "size_px": 16
       }
     }
   },
@@ -401,89 +364,90 @@
   "chart": {
     "categorical": [
       {
-        "light": "#2563eb",
-        "dark": "#60a5fa"
+        "light": "#13be77",
+        "dark": "#30cf8c"
       },
       {
-        "light": "#be185d",
-        "dark": "#f472b6"
+        "light": "#95e2c2",
+        "dark": "#236a4c"
       },
       {
-        "light": "#7c3aed",
-        "dark": "#a78bfa"
+        "light": "#141413",
+        "dark": "#f3f2ed"
       },
       {
-        "light": "#0891b2",
-        "dark": "#22d3ee"
+        "light": "#6b6a66",
+        "dark": "#a3a29c"
       }
     ],
     "sequential_steps": 5
   },
+  "icons": {
+    "set": "Lucide",
+    "source_url": "https://lucide.dev",
+    "stroke_px": 1.5,
+    "size_px": 16,
+    "large_px": 20
+  },
+  "shadow": {
+    "enabled": false,
+    "y_px": 18,
+    "blur_px": 44,
+    "opacity": {
+      "light": 0.34,
+      "dark": 0.6
+    }
+  },
   "brand": {
-    "logo": "assets/mark.svg",
-    "logo_dark": "assets/mark-dark.svg",
+    "logo": null,
+    "logo_dark": null,
     "alt": "Jason Armstrong",
     "height_px": 28,
     "placement": "above",
     "invert_in_dark": false,
-    "placeholder": true
-  },
-  "states": {
-    "colour_is_a_shape": "Colour marks a state with a shape (a square, a bar, an edge, an underline). The words stay in ink. Never set small text in the accent, error or warning colour.",
-    "chips": "A chip is static unless it carries is-action. Only interactive chips take hover, pressed and selected states.",
-    "theme_switch": "Every page offers Light, Dark and System, starts on System, and remembers the choice.",
-    "type_floor": "Take every type style at its own size. Never scale one down with a multiplier or a smaller em or rem to fit a tight spot: use a smaller type style, or give the text more room. So no text is ever smaller than the smallest type style at that width, and on a phone the small-screen step reaches every line."
-  },
-  "components": {
-    "no_text_on_error": "Never put text on the error colour. An error toast keeps its message in the button-text colour beside the error square.",
-    "tables": "Wrap every table in ds-table-wrap so it scrolls sideways on a phone instead of the page.",
-    "navigation": "Navigation links may carry a numbered prefix (_01, _02) in muted.",
-    "not_covered": [
-      "combobox",
-      "breadcrumb",
-      "file upload"
-    ]
+    "placeholder": false
   },
   "voice": {
-    "summary": "Short, plain and to the point. Explain it the way a patient teacher would, in one line, then stop.",
+    "summary": "Tell what happened, show the detail, say what it means, stop: calm, specific and never selling, with jason-voice-content as the full rulebook.",
     "rules": [
-      "Get to the point in the first sentence.",
-      "Keep sentences short. One idea each.",
-      "Explain the why in one plain line when it helps, then stop.",
-      "Use plain words. If a tool has its own label for something, put the label in quotes.",
-      "State facts without hedging. Say 'needs', not 'may need', when the need is real.",
-      "Report finished work in the past tense: 'Saved', not 'Saving your changes'.",
-      "Say what an action gives the reader, not what happens if they skip it.",
-      "Use contractions.",
-      "End on the next step, not on reassurance."
+      "Open with the answer or something that happened. In a research article the first sentence is the finding.",
+      "Never open with a claim about yourself.",
+      "Prove it with specifics: numbers, steps, tools, dates.",
+      "Say the scope near the top, in one line: what was tested, and that nothing else was.",
+      "Say what wasn't tested, in its own section, and name single runs as single runs.",
+      "Label an estimate as an estimate: costs are 'estimated from published rates, not billed'.",
+      "Keep every number exactly as measured. Don't round, infer or fill a gap. 'Not tested' is a result.",
+      "Define a technical term in one plain line the first time it appears.",
+      "One point, then stop. Don't sell, and don't add a call to action.",
+      "Sentences around 15 words, rarely over 25."
     ],
     "spelling": "Australian",
     "capitalisation": "sentence case",
     "avoid": [
       "em dashes and en dashes",
       "emoji",
-      "filler openers such as 'Welcome to' or 'Here you can'",
-      "intensifiers: just, simply, actually, really",
-      "jargon the reader has to look up",
       "exclamation marks",
-      "title case headings"
+      "calling the work 'tools', 'workflows' or 'automations'",
+      "marketing adjectives",
+      "rounding or guessing a number",
+      "per-token prices that aren't confirmed"
     ],
     "examples": [
       {
-        "instead_of": "Oops! Something went wrong while attempting to process your request.",
-        "write": "That didn't save. Try again."
+        "instead_of": "I'm a passionate AI specialist helping healthcare organisations unlock the power of AI.",
+        "write": "I help businesses work out where AI belongs and where it doesn't."
       },
       {
-        "instead_of": "Simply leverage the filter functionality to refine your results",
-        "write": "Filter the results."
+        "instead_of": "Extensive experience across a wide range of digital channels.",
+        "write": "Kiosks, CD-ROMs, websites, e-detailing, patient programs, education platforms, and now AI."
       },
       {
-        "instead_of": "You may need to grant access before continuing",
-        "write": "Grant access to continue."
+        "instead_of": "Claude Projects have some interesting limitations with large documents.",
+        "write": "If a PDF has more than 100 pages and the pictures matter, don't put it in a Claude Project."
       },
       {
-        "instead_of": "No Results Found",
-        "write": "Nothing matched. Try a broader search."
+        "instead_of": "This saves a huge amount on costs.",
+        "write": "The same 90 pages cost an estimated five times more as one request than as two 45-page requests."
       }
     ]
   },
@@ -491,14 +455,15 @@
     "default": true,
     "names": [
       "JA",
+      "JA Brand",
       "Jason Armstrong",
       "my brand",
-      "my design system"
+      "jasonarmstrong.com.au"
     ],
     "not_when": [
-      "Brandunity, Vaultia or any other brand or client is named",
-      "the work is inside a repo or project that has its own design system or brand",
-      "a skill with its own built-in look is running and this brand is not named"
+      "another brand or a client is named",
+      "the work is inside a repo or project that has its own design system",
+      "the work is one of Jason's tools (session board, Vantage, and other apps), which use JA Tools"
     ],
     "outputs": {
       "html": {
@@ -523,79 +488,78 @@
       }
     }
   },
-  "switch": {
-    "style": "hairline",
-    "fill_percent": {
-      "light": 8,
-      "dark": 8
-    }
-  },
   "accepted": [
-    {
-      "check": "switch box on bg (hairline)",
-      "mode": "both",
-      "reason": "Jason chose the Hairline switch so the switches recede (session-board#128, 2026-10-13). The chosen option is told apart by its ink text against the muted ones.",
-      "date": "2026-10-13"
-    },
-    {
-      "check": "switch box on surface (hairline)",
-      "mode": "both",
-      "reason": "Jason chose the Hairline switch so the switches recede (session-board#128, 2026-10-13). The chosen option is told apart by its ink text against the muted ones.",
-      "date": "2026-10-13"
-    },
-    {
-      "check": "switch chosen fill on bg (hairline)",
-      "mode": "both",
-      "reason": "Jason chose the Hairline switch so the switches recede (session-board#128, 2026-10-13). The chosen option is told apart by its ink text against the muted ones.",
-      "date": "2026-10-13"
-    },
-    {
-      "check": "error-text on error tint",
-      "mode": "light",
-      "reason": "Jason chose #be4333, closer to the coral, over the darker #a53d2f (2026-10-19). It is 4.6:1 on bg, 5.0:1 on surface and 4.56:1 on the session board's Blocked row (8% red into surface); it misses only the stronger 16% status tint, at 3.81:1. The darker value came from a mismeasured 4.0:1 (design-system-creator#182, corrected).",
-      "date": "2026-10-19"
-    },
     {
       "check": "accent on bg",
       "mode": "light",
-      "reason": "Jason tuned the light accent to #13be77 in the JA tuner on 2026-11-11 (after choosing #30cf8c for the site and the session board, and being offered #259e6b at 3.0:1). It is 2.15:1 on bg, so light-mode accent shapes are paler than Forest was.",
-      "date": "2026-11-11"
+      "reason": "The accent is the JA mint #13be77, which Jason accepted at about 2:1 in the JA theme on 2026-11-11 and for the site (jasonarmstrong.com.au CLAUDE.md, decided 2026-11-11). It is used for fills, dots and lines only, never text, and a status dot always sits beside an ink label.",
+      "date": "2026-12-03"
     },
     {
       "check": "status positive on bg",
       "mode": "light",
-      "reason": "The positive status tone is the accent, so it follows #13be77 (see accent on bg). It is 2.15:1 on bg; the dot sits beside an ink label that carries the meaning.",
-      "date": "2026-11-11"
+      "reason": "The accent is the JA mint #13be77, which Jason accepted at about 2:1 in the JA theme on 2026-11-11 and for the site (jasonarmstrong.com.au CLAUDE.md, decided 2026-11-11). It is used for fills, dots and lines only, never text, and a status dot always sits beside an ink label.",
+      "date": "2026-12-03"
     },
     {
       "check": "status positive on surface",
       "mode": "light",
-      "reason": "The positive status tone is the accent, so it follows #13be77 (see accent on bg). It is 2.34:1 on surface; the dot sits beside an ink label that carries the meaning.",
-      "date": "2026-11-11"
+      "reason": "The accent is the JA mint #13be77, which Jason accepted at about 2:1 in the JA theme on 2026-11-11 and for the site (jasonarmstrong.com.au CLAUDE.md, decided 2026-11-11). It is used for fills, dots and lines only, never text, and a status dot always sits beside an ink label.",
+      "date": "2026-12-03"
+    },
+    {
+      "check": "chart 1 on bg",
+      "mode": "light",
+      "reason": "Chart 1 is the accent #13be77, accepted at about 2:1 (see accent on bg). In article visuals it marks the result that happened; every bar carries an ink label, so the colour never carries the meaning alone.",
+      "date": "2026-12-03"
+    },
+    {
+      "check": "chart 1 on surface",
+      "mode": "light",
+      "reason": "Chart 1 is the accent #13be77, accepted at about 2:1 (see accent on bg). In article visuals it marks the result that happened; every bar carries an ink label, so the colour never carries the meaning alone.",
+      "date": "2026-12-03"
     },
     {
       "check": "accent-text on bg",
       "mode": "light",
-      "reason": "Jason tuned accent-text to #0ca163 in the JA tuner on 2026-11-11 and accepted it after being told it measures 2.95:1 here against 4.5:1, and offered #097447 at his hue, which passes (5.16:1 on bg, 4.53:1 on the pressed tint). Green small text in light mode is hard to read.",
-      "date": "2026-11-11"
+      "reason": "Jason chose #10a265 as the one text green on 2026-12-05, after comparing four greens on the live takeaway card, and accepted it for small hover text too. It is darker than the mint #13be77 the site's link hover already uses at about 2:1. Large text such as the takeaway passes 3:1 on white.",
+      "date": "2026-12-05"
     },
     {
       "check": "accent-text on surface",
       "mode": "light",
-      "reason": "Jason tuned accent-text to #0ca163 in the JA tuner on 2026-11-11 and accepted it after being told it measures 3.22:1 here against 4.5:1, and offered #097447 at his hue, which passes (5.16:1 on bg, 4.53:1 on the pressed tint). Green small text in light mode is hard to read.",
-      "date": "2026-11-11"
+      "reason": "Jason chose #10a265 as the one text green on 2026-12-05, after comparing four greens on the live takeaway card, and accepted it for small hover text too. It is darker than the mint #13be77 the site's link hover already uses at about 2:1. Large text such as the takeaway passes 3:1 on white.",
+      "date": "2026-12-05"
     },
     {
       "check": "accent-text on hover tint",
       "mode": "light",
-      "reason": "Jason tuned accent-text to #0ca163 in the JA tuner on 2026-11-11 and accepted it after being told it measures 2.76:1 here against 4.5:1, and offered #097447 at his hue, which passes (5.16:1 on bg, 4.53:1 on the pressed tint). Green small text in light mode is hard to read.",
-      "date": "2026-11-11"
+      "reason": "Jason chose #10a265 as the one text green on 2026-12-05, after comparing four greens on the live takeaway card, and accepted it for small hover text too. It is darker than the mint #13be77 the site's link hover already uses at about 2:1. Large text such as the takeaway passes 3:1 on white.",
+      "date": "2026-12-05"
     },
     {
       "check": "accent-text on pressed tint",
       "mode": "light",
-      "reason": "Jason tuned accent-text to #0ca163 in the JA tuner on 2026-11-11 and accepted it after being told it measures 2.59:1 here against 4.5:1, and offered #097447 at his hue, which passes (5.16:1 on bg, 4.53:1 on the pressed tint). Green small text in light mode is hard to read.",
-      "date": "2026-11-11"
+      "reason": "Jason chose #10a265 as the one text green on 2026-12-05, after comparing four greens on the live takeaway card, and accepted it for small hover text too. It is darker than the mint #13be77 the site's link hover already uses at about 2:1. Large text such as the takeaway passes 3:1 on white.",
+      "date": "2026-12-05"
+    },
+    {
+      "check": "chart 2 on bg",
+      "mode": "light",
+      "reason": "Jason chose chart 2 as a lighter step of the mint (option 7B of the greens review, 2026-12-05): mint at 45% on the surface, #95e2c2 light and #236a4c dark, replacing the old deep green #17642f. It sits beside the mint as a softer second series, so the article visuals keep one green family. Every bar carries an ink label and value, so the colour never carries the meaning alone.",
+      "date": "2026-12-05"
+    },
+    {
+      "check": "chart 2 on surface",
+      "mode": "light",
+      "reason": "Jason chose chart 2 as a lighter step of the mint (option 7B of the greens review, 2026-12-05): mint at 45% on the surface, #95e2c2 light and #236a4c dark, replacing the old deep green #17642f. It sits beside the mint as a softer second series, so the article visuals keep one green family. Every bar carries an ink label and value, so the colour never carries the meaning alone.",
+      "date": "2026-12-05"
+    },
+    {
+      "check": "chart 2 on surface",
+      "mode": "dark",
+      "reason": "Jason chose chart 2 as a lighter step of the mint (option 7B of the greens review, 2026-12-05): mint at 45% on the surface, #95e2c2 light and #236a4c dark, replacing the old deep green #17642f. It sits beside the mint as a softer second series, so the article visuals keep one green family. Every bar carries an ink label and value, so the colour never carries the meaning alone.",
+      "date": "2026-12-05"
     }
   ]
 }

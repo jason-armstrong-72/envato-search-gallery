@@ -112,7 +112,10 @@ reading them. There are two breaking changes (#54).
 
 - The gallery follows JA Brand: it reads `~/.claude/skills/ja-brand-design-system` by default. The old
   default folder had been renamed, so every build fell back to the bundled copy (#53). JA Brand has no
-  logo, so pages built with it show none; the bundled copy is unchanged.
+  logo, so pages built with it show none.
+- The bundled copy in `themes/ja/` is JA Brand 0.4.1 (was the older JA 5.6.0 with its logo), so a page
+  looks the same with or without the skill. The test suite now fails when the installed skill is ahead
+  of the bundled copy (#51).
 
 ### Terms
 

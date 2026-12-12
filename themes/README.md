@@ -18,13 +18,13 @@ its values in this repo.
 Every build prints one line saying which it used, for example `theme: JA skill at ... (ja-brand 0.4.1)`
 or `theme: bundled copy in themes/ja ..., because the JA skill is not usable at ...`.
 
-The same folder's `theme.json` is read for three things only: the two Google Fonts links
-(`fonts.*.css_url`), and the brand logo's alt text, height and placement. The logo files are embedded in
-the page.
+The same folder's `theme.json` is read for two things only: the Google Fonts links (`fonts.*.css_url`),
+and the brand logo, its alt text, height and placement. Logo files are embedded in the page; JA Brand
+names none, so its pages show no logo.
 
 The bundled copy is a fallback and has no values of its own. It holds `tokens.css`, `components.css`,
-`GENERATED`, `theme.json` and the two logo files (`assets/mark.svg`, `assets/mark-dark.svg`), all copied
-byte for byte from the skill.
+`GENERATED`, `theme.json` and any logo files the theme names (JA Brand names none), all copied byte for
+byte from the skill.
 
 ## Fonts
 
@@ -47,6 +47,8 @@ python3 skills/stock-asset-gallery/scripts/check_theme_sync.py --update   # copy
 - When the build has to use the bundled copy and a partly present skill differs from it, it prints one
   warning line. It never stops a build.
 
-Run `--update` whenever the skill changes, and commit the result.
+Run `--update` whenever the skill changes, and commit the result. The test suite does the check too:
+`tests/test_issue_35.py` fails when the installed skill differs from the bundled copy, and is skipped on
+a machine without the skill.
 
 The look before the JA theme is at git tag `classic-look`.
