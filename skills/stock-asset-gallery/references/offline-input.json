@@ -9,25 +9,25 @@
     {
       "title": "Placeholder one: a very long title that wraps onto several lines to exercise the card layout",
       "author": "Placeholder Author A",
-      "link": "https://example.com/placeholder-1",
+      "link": "https://elements.envato.com/placeholder-1",
       "img": "offline-images/placeholder-1.svg"
     },
     {
       "title": "Placeholder two",
       "author": "Placeholder Author B",
-      "link": "https://example.com/placeholder-2",
+      "link": "https://elements.envato.com/placeholder-2",
       "img": "offline-images/placeholder-2.svg"
     },
     {
       "title": "Placeholder three",
       "author": "Placeholder Author C",
-      "link": "https://example.com/placeholder-3",
+      "link": "https://elements.envato.com/placeholder-3",
       "img": "offline-images/placeholder-3.svg"
     },
     {
       "title": "Placeholder four",
       "author": "",
-      "link": "https://example.com/placeholder-4",
+      "link": "https://elements.envato.com/placeholder-4",
       "img": "offline-images/placeholder-4.svg"
     }
   ]

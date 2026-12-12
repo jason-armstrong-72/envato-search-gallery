@@ -323,7 +323,10 @@ themes/                        theme README: where the look comes from and how t
 
 ## Notes for maintainers
 
-- Tests: `python3 -m unittest discover -s tests` from the repo root. They build a gallery from
+- Tests: `python3 -m unittest discover -s tests` from the repo root. `tests/test_browser.py` also drives
+  the page in a headless browser through [agent-browser](https://github.com/vercel-labs/agent-browser) when it
+  is installed (picking, reload, Send picks, the file fallback, frames and compare), and is skipped when it
+  is not. They build a gallery from
   `references/offline-input.json` (local placeholder images, so no network or Envato account) and check
   the title, one card per item, that the page inlines the JA skill's `tokens.css` and `components.css`
   verbatim, uses the media and lightbox components, links the two fonts and carries no CSS of its own

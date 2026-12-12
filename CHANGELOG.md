@@ -113,6 +113,10 @@ reading them. There are two breaking changes (#54).
 - The gallery follows JA Brand: it reads `~/.claude/skills/ja-brand-design-system` by default. The old
   default folder had been renamed, so every build fell back to the bundled copy (#53). JA Brand has no
   logo, so pages built with it show none.
+- A browser test drives the page through agent-browser, when installed: picking, picks kept after a
+  reload, Send picks, the copy box on a file page, frames and compare (#66). It found that the
+  offline example's `example.com` links could no longer be picked; they are now placeholder
+  `elements.envato.com` links.
 - The line under a page's heading puts a middle dot between its statements, so "sorted by popular"
   and "filters: ..." no longer read as one phrase on a wide screen (#50).
 - The bundled copy in `themes/ja/` is JA Brand 0.4.1 (was the older JA 5.6.0 with its logo), so a page
