@@ -7,10 +7,11 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
-## 0.10.0 (2026-12-13)
+## Unreleased
 
-This release brings the tool into line with the Envato Elements User Terms (revised 2026-11-10), as
-far as we can tell from reading them. It has two breaking changes (#54).
+These changes are on `main` and reach installed copies with the next version. They bring the tool
+into line with the Envato Elements User Terms (revised 2026-11-10), as far as we can tell from
+reading them. There are two breaking changes (#54).
 
 ### Breaking: the plugin is renamed to `stock-asset-gallery`
 
