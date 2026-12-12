@@ -64,7 +64,7 @@ INPUTS_DIR = "inputs"
 SECURITY_HEADERS = (
     ("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; "
      "style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; "
-     "img-src https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
+     "img-src https://*.envatousercontent.com data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
     ("X-Content-Type-Options", "nosniff"),
     ("X-Frame-Options", "DENY"),
     ("Referrer-Policy", "no-referrer"),
@@ -152,6 +152,8 @@ def prune(folder):
             pass
     picks = []
     for sub in (PICKS_DIR, INPUTS_DIR):
+        if (folder / sub).is_symlink():
+            continue  # never follow a folder out of the cache
         try:
             picks += list((folder / sub).glob("*.json"))
         except OSError:
@@ -170,6 +172,27 @@ def prune(folder):
 def plain(value):
     """One line of plain text: control characters and runs of whitespace become one space."""
     return CONTROL.sub(" ", str(value)).strip()[:300]
+
+
+def private_dir(path):
+    """Make a folder only this user can open (0700), and return it. A symlink is refused."""
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.is_symlink():
+        raise OSError(f"{path} is a symlink; refusing to use it")
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    return path
+
+
+def write_private(path, text):
+    """Write a file only this user can read (0600), through a temp file of its own."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
 
 
 def page_head(page):
@@ -241,14 +264,11 @@ def save_picks(directory, page, picks):
     except OSError:
         raise ValueError("no such gallery page")
     kept = clean_picks(picks)
-    folder = directory / PICKS_DIR
-    folder.mkdir(exist_ok=True)
+    folder = private_dir(directory / PICKS_DIR)
     path = folder / (page[:-len(".html")] + ".json")
-    # a temp name of its own, so two sends at once (two tabs, a double click) never share one
-    tmp = folder / f".{path.stem}.{os.getpid()}.{threading.get_ident()}.tmp"
-    tmp.write_text(json.dumps({"page": page, "sent_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-                               "picks": kept}, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    # write_private uses a temp name of its own, so two sends at once never share one
+    write_private(path, json.dumps({"page": page, "sent_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                                    "picks": kept}, ensure_ascii=False, indent=1))
     return path
 
 
@@ -303,7 +323,7 @@ def ensure(directory, idle):
 
 
 def run(directory, idle):
-    directory.mkdir(parents=True, exist_ok=True)
+    private_dir(directory)
     prune(directory)
     last_request = [time.time()]
 
@@ -389,7 +409,7 @@ def run(directory, idle):
     except OSError:  # the port is taken by another program: let the OS pick a free one
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     state = {"pid": os.getpid(), "port": server.server_address[1]}
-    (directory / STATE_NAME).write_text(json.dumps(state))
+    write_private(directory / STATE_NAME, json.dumps(state))
 
     def watchdog():
         while time.time() - last_request[0] < idle:
@@ -408,13 +428,24 @@ def run(directory, idle):
 
 
 def stop(directory):
+    """Stop the server, but only a live gallery server: the pid in the state file must answer on its
+    port (running_port checks), so a stale or edited file cannot make this kill another process."""
     try:
-        pid = json.loads((directory / STATE_NAME).read_text())["pid"]
-        os.kill(pid, signal.SIGTERM)
-        (directory / STATE_NAME).unlink()
-        return True
+        state = json.loads((directory / STATE_NAME).read_text())
+        pid = int(state["pid"])
     except Exception:
         return False
+    if pid <= 1 or pid == os.getpid() or not running_port(directory):
+        return False
+    try:
+        os.kill(pid, signal.SIGTERM)
+    except OSError:
+        return False
+    try:
+        (directory / STATE_NAME).unlink()
+    except OSError:
+        pass
+    return True
 
 
 def main():
@@ -438,9 +469,9 @@ def main():
         if not found:
             print(f"no gallery pages in {directory}")
         for p in found:
-            where = f"http://localhost:{port}/{p['name']}" if port else str(directory / p["name"])
+            where = f"http://127.0.0.1:{port}/{p['name']}" if port else str(directory / p["name"])
             flags = ", ".join(f for f, on in (("kept", p["kept"]), ("picks sent", p["picks"])) if on)
-            print(f"{p['age_days']:>5} days  {p['title']}  {where}" + (f"  ({flags})" if flags else ""))
+            print(f"{p['age_days']:>5} days  {plain(p['title'])[:80]}  {where}" + (f"  ({flags})" if flags else ""))
     elif args.command == "status":
         port = running_port(directory)
         print(port if port else "not running")

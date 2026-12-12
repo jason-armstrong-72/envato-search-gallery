@@ -49,7 +49,13 @@ def logo_paths(theme_json):
         brand = json.loads(Path(theme_json).read_text(encoding="utf-8")).get("brand") or {}
     except (OSError, ValueError, AttributeError):
         return []
-    return [p for p in (brand.get("logo"), brand.get("logo_dark")) if isinstance(p, str) and p]
+    return [p for p in (brand.get("logo"), brand.get("logo_dark")) if isinstance(p, str) and safe_rel(p)]
+
+
+def safe_rel(rel):
+    """True for a plain relative path that stays inside its folder: not absolute, no '..' part."""
+    path = Path(rel)
+    return bool(rel) and not path.is_absolute() and ".." not in path.parts and not rel.startswith("~")
 
 
 def file_list(live):

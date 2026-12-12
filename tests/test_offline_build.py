@@ -72,12 +72,12 @@ class OfflineBuild(unittest.TestCase):
 class RemotePreviews(unittest.TestCase):
     """A remote preview is linked, never requested: the builder must not copy it."""
 
-    SIGNED = "https://previews.invalid/a/b.jpg?w=600&q=85&s=0123abcd"
+    SIGNED = "https://elements-resized.envatousercontent.com/test/a/b.jpg?w=600&q=85&s=0123abcd"
 
     def build_with(self, imgs):
         with tempfile.TemporaryDirectory() as tmp:
             spec = {"query": "remote", "results": [
-                {"title": f"item {n}", "author": "a", "link": f"https://example.invalid/x{n}", "img": img}
+                {"title": f"item {n}", "author": "a", "link": f"https://elements.envato.com/x{n}", "img": img}
                 for n, img in enumerate(imgs)]}
             path = Path(tmp) / "in.json"
             path.write_text(json.dumps(spec), encoding="utf-8")
@@ -85,7 +85,7 @@ class RemotePreviews(unittest.TestCase):
             return proc, (out.read_text(encoding="utf-8") if out.exists() else "")
 
     def test_signed_url_is_linked_as_it_is(self):
-        # previews.invalid cannot resolve, so a build that tried to download it would skip the item
+        # the builder has no code that downloads (see test_builder_has_no_code_that_downloads)
         proc, page = self.build_with([self.SIGNED])
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         items = json.loads(re.search(r'id="data">(.*?)</script>', page, re.S).group(1))
@@ -93,8 +93,8 @@ class RemotePreviews(unittest.TestCase):
         self.assertNotIn("skipped", proc.stdout)
 
     def test_unsigned_or_plain_http_url_is_skipped_with_a_reason(self):
-        proc, page = self.build_with([self.SIGNED, "https://previews.invalid/a/b.jpg?w=600",
-                                      "http://previews.invalid/a/b.jpg?s=1"])
+        proc, page = self.build_with([self.SIGNED, "https://elements-resized.envatousercontent.com/test/a/b.jpg?w=600",
+                                      "http://elements-resized.envatousercontent.com/test/a/b.jpg?s=1"])
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("2 preview(s) skipped", proc.stdout)
         self.assertIn("no signature", proc.stdout)
@@ -123,7 +123,7 @@ def build_spec(spec):
     return proc, page, (json.loads(m.group(1)) if m else [])
 
 
-SIG = "https://previews.invalid/{}.jpg?w=600&s=0123abcd"
+SIG = "https://elements-resized.envatousercontent.com/test/{}.jpg?w=600&s=0123abcd"
 
 
 def card(n, prefix="item"):

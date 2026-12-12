@@ -83,6 +83,7 @@ import gallery_server
 
 KEEP_DAYS = 7
 MAX_RESULTS = 60
+PREVIEW_HOST = "envatousercontent.com"  # Envato's image host: every preview the MCP server returns
 SKILL_DIR = Path(__file__).resolve().parent.parent
 FILTERS_PATH = SKILL_DIR / "references" / "filters.json"
 BUNDLED_DIR = check_theme_sync.BUNDLED
@@ -102,10 +103,20 @@ NAMES = {
 }
 
 
+OFFLINE_DIR = SKILL_DIR / "references" / "offline-images"
+
+
 def read_local_image(url, base):
-    """Read an image from disk and return it as a data URI. A relative path is taken from `base`."""
+    """Read an image from disk and return it as a data URI. A relative path is taken from `base`.
+
+    Only the skill's own references/offline-images/ may be read, so an input cannot pull any other
+    file on the machine (a screenshot, say) into a page."""
     path = Path(url[len("file://"):] if url.startswith("file://") else url)
-    path = path if path.is_absolute() else Path(base) / path
+    path = (path if path.is_absolute() else Path(base) / path).resolve()
+    try:
+        path.relative_to(OFFLINE_DIR.resolve())
+    except ValueError:
+        raise ValueError("a local img must be in the skill's references/offline-images folder")
     mime = MIME.get(path.suffix.lower())
     if not mime:
         raise ValueError(f"unsupported image type {path.suffix or '(none)'}: {path}")
@@ -132,6 +143,8 @@ def preview_src(item, base="."):
     parts = urlsplit(url)
     if not parts.hostname or re.search(r"[\s<>\"']", url):
         raise ValueError("img is not a legal URL")
+    if not (parts.hostname == PREVIEW_HOST or parts.hostname.endswith("." + PREVIEW_HOST)):
+        raise ValueError(f"img is not an Envato preview (host must be {PREVIEW_HOST})")
     if not parse_qs(parts.query).get("s"):
         raise ValueError(
             "the img URL has no signature, so the image host would answer 'Wrong signature'. "
@@ -210,6 +223,8 @@ def sections_of(spec):
     out = []
     for sec in raw:
         asset_type = sec.get("asset_type") or "photos"
+        if asset_type not in NAMES:
+            raise ValueError(f"unknown asset_type {str(asset_type)[:40]!r}: use one of {', '.join(NAMES)}")
         results = list(sec.get("results") or [])
         pages = 1
         if sec.get("mcp"):
@@ -325,8 +340,8 @@ def font_links(theme):
 
 def logo_uri(rel, source):
     """A logo file as a data URI, from the source folder, else the bundled copy. None when not found."""
-    if not rel:
-        return None
+    if not rel or not check_theme_sync.safe_rel(rel):
+        return None  # a logo must sit inside the skill folder: never an absolute path or '..'
     mime = MIME.get(Path(rel).suffix.lower())
     if not mime:
         return None
@@ -747,13 +762,23 @@ __FONT_LINKS__
   // ---- refine: the page never searches; it copies a ready request for the agent ----
   var sections = JSON.parse(document.getElementById('sections').textContent);
   var PAGE_LABEL = PAGE || 'this page';
+  // Every value in a request is flattened to one short line with no quotes, so text from a search
+  // result or an input cannot pose as an instruction in the user's own chat message. Titles and
+  // authors are never put in a request: an item is named by its link and section number.
+  function clean(v, n) {
+    return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f"'`\\<>{}]+/g, ' ')
+      .replace(/\s+/g, ' ').trim().slice(0, n || 60);
+  }
   function describe(sec) {
-    var bits = [sec.type_name + ' search "' + sec.query + '"', 'sorted by ' + sec.sort];
-    var f = Object.keys(sec.filters || {});
-    if (f.length) bits.push('filters ' + f.map(function (k) { return k + ' = ' + sec.filters[k]; }).join(', '));
+    var bits = [clean(sec.type_name, 30) + ' search "' + clean(sec.query) + '"', 'sorted by ' + clean(sec.sort, 20)];
+    var f = Object.keys(sec.filters || {}).slice(0, 8);
+    if (f.length) bits.push('filters ' + f.map(function (k) { return clean(k, 40) + ' = ' + clean(sec.filters[k], 40); }).join(', '));
     return bits.join(', ');
   }
-  function where(sec) { return sec.heading ? 'the section "' + sec.heading + '" of ' + PAGE_LABEL : PAGE_LABEL; }
+  function where(sec) {
+    var n = sections.indexOf(sec) + 1;
+    return (sections.length > 1 ? 'section ' + n + (sec.heading ? ' ("' + clean(sec.heading, 40) + '")' : '') + ' of ' : '') + PAGE_LABEL;
+  }
   function ask(text) {
     var full = 'Using the stock-asset-gallery skill: ' + text + ' Keep within the 60-result limit.';
     pickText.value = full; pickText.hidden = false;
@@ -777,14 +802,15 @@ __FONT_LINKS__
   document.getElementById('lbMore').addEventListener('click', function () {
     if (current < 0) return;
     var it = items[views[current]], sec = sections[it.s];
-    ask('search ' + sec.type_name + ' for more like "' + it.title + '" (' + it.link + '), using words from its title, ' +
-        'and add them to ' + where(sec) + ', then rebuild the page.');
+    if (!ITEM_LINK.test(it.link)) return;
+    ask('search ' + clean(sec.type_name, 30) + ' for more like the item ' + it.link + ' (take the search words from its ' +
+        'title in the page input), and add them to ' + where(sec) + ', then rebuild the page.');
   });
   Array.prototype.forEach.call(document.querySelectorAll('[data-filter-name]'), function (chip) {
     chip.addEventListener('click', function () {
       var sec = sections[0];
-      ask('run the ' + describe(sec) + ', again with the filter ' + chip.getAttribute('data-filter-name') + ' = ' +
-          chip.getAttribute('data-filter-value') + ', and rebuild ' + PAGE_LABEL + '.');
+      ask('run the ' + describe(sec) + ', again with the filter ' + clean(chip.getAttribute('data-filter-name'), 40) + ' = ' +
+          clean(chip.getAttribute('data-filter-value'), 40) + ', and rebuild ' + PAGE_LABEL + '.');
     });
   });
 
@@ -855,6 +881,13 @@ __FONT_LINKS__
 """
 
 
+def inline_json(value):
+    """JSON safe inside a <script> block: no '<', '>' or '&' at all, so neither '</script>' nor
+    '<!--' in a title can end or swallow the block."""
+    return (json.dumps(value, ensure_ascii=False)
+            .replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
+
+
 def fill(template, values):
     """Replace each __NAME__ once, in one pass, so inserted text is never scanned for more names."""
     return re.sub(r"__([A-Z_]+)__", lambda m: values.get(m.group(1), m.group(0)), template)
@@ -876,7 +909,7 @@ def section_html(index, sec, board):
     """One section: a heading line on a board, then a grid for cards and a table for rows."""
     parts = []
     if board:
-        meta = [type_name(sec["asset_type"])]
+        meta = [html.escape(type_name(sec["asset_type"]))]
         if sec["query"]:
             meta.append(f"&ldquo;{html.escape(sec['query'])}&rdquo;")
         meta.append(f"sorted by {html.escape(sec['sort'])}")
@@ -908,8 +941,8 @@ def collect(sections, base):
         sec["cards"] = sec["rows"] = 0
         for item in sec["results"]:
             link = (item.get("link") or "").strip()
-            if not link.startswith("https://"):
-                link = ""  # only an https link goes in an href: never javascript: or data:
+            if not gallery_server.ITEM_LINK.fullmatch(link):
+                link = ""  # only an Envato item link goes in an href: never javascript:, data: or elsewhere
             if link and link in seen:
                 repeats += 1
                 continue
@@ -924,7 +957,7 @@ def collect(sections, base):
                 try:
                     src = preview_src(item, base)
                 except Exception as exc:  # report every failure, not just the first
-                    failures.append(f"  - {item.get('title', '?')[:60]}: {exc}")
+                    failures.append(f"  - {gallery_server.plain(item.get('title', '?'))[:60]}: {exc}")
                     continue
             items.append({
                 "s": si, "kind": kind, "ratio": ratio_of(sec["asset_type"]),
@@ -1002,13 +1035,13 @@ def main():
         filters = filters_panel(sec["asset_type"], sec["filters"])
 
     # "</" inside inline JSON would end the script tag early
-    data_json = json.dumps(items, ensure_ascii=False).replace("</", "<\\/")
-    sections_json = json.dumps([
+    data_json = inline_json(items)
+    sections_json = inline_json([
         {"heading": sec["heading"], "query": sec["query"], "type": sec["asset_type"],
          "type_name": type_name(sec["asset_type"]), "sort": sec["sort"], "filters": sec["filters"],
          "page": sec["page"]}
         for sec in sections
-    ], ensure_ascii=False).replace("</", "<\\/")
+    ])
     if keep:
         meta.append("<span>kept past the 7-day clean-up</span>")
 
@@ -1035,14 +1068,25 @@ def main():
 
     cache = gallery_server.DEFAULT_DIR
     name = slug(f"{project} {title}" if project else title)
-    out = Path(args.out) if args.out else cache / f"{name}.html"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(page, encoding="utf-8")
+    if args.out:
+        out = Path(args.out)
+        out.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        gallery_server.private_dir(cache)
+        out = cache / f"{name}.html"
+        # A rebuild from a page's own saved input keeps its name (and its picks). Any other build
+        # that would land on an existing page gets a new name, so two searches never overwrite.
+        own_input = (cache / gallery_server.INPUTS_DIR / f"{name}.json").resolve()
+        if out.exists() and (args.input == "-" or Path(args.input).resolve() != own_input):
+            n = 2
+            while (cache / f"{name}-{n}.html").exists():
+                n += 1
+            out = cache / f"{name}-{n}.html"
+    gallery_server.write_private(out, page)
     if not args.out:
         # the input beside the page, so a later request (Next page, More like this) can add to it and rebuild
-        inputs = cache / gallery_server.INPUTS_DIR
-        inputs.mkdir(exist_ok=True)
-        (inputs / f"{out.stem}.json").write_text(json.dumps(spec, ensure_ascii=False), encoding="utf-8")
+        inputs = gallery_server.private_dir(cache / gallery_server.INPUTS_DIR)
+        gallery_server.write_private(inputs / f"{out.stem}.json", json.dumps(spec, ensure_ascii=False))
         prune(cache)
         gone = gallery_server.remove_legacy()
         if gone:
@@ -1058,7 +1102,7 @@ def main():
             port = None
             print(f"note: local server failed ({exc})")
         if port:
-            link = f"http://localhost:{port}/{out.name}"
+            link = f"http://127.0.0.1:{port}/{out.name}"
         else:
             print("note: local server unavailable; using a file:// link, which may need copying into a browser")
     print(f"open: {link}")

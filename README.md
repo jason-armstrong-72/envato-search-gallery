@@ -15,7 +15,7 @@ see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANG
 ## What you get
 
 - A single HTML file (fonts from Google Fonts, no account), served on a local
-  `http://localhost` link so the chat can hand you a clickable link. Your browser loads each
+  `http://127.0.0.1` link so the chat can hand you a clickable link. Your browser loads each
   preview straight from Envato; the page holds no copy of it.
 - Every asset type Envato's MCP server searches. Photos, graphics, templates, fonts, 3D and
   add-ons are image cards, stock video and video templates show their 16:9 cover, and music and
@@ -128,7 +128,7 @@ python3 skills/stock-asset-gallery/scripts/build_gallery.py results.json
 ```
 
 It writes to `~/.cache/stock-asset-gallery`, starts a local server if one is not already running and
-prints `open: http://localhost:PORT/...`. Nothing opens in a browser unless you add `--open`.
+prints `open: http://127.0.0.1:PORT/...`. Nothing opens in a browser unless you add `--open`.
 `--no-serve` prints a `file://` link instead, and `--out PATH` writes to a path of your choice
 (also a `file://` link).
 
@@ -150,7 +150,7 @@ it hands you the Envato link. Galleries live in `~/.cache/stock-asset-gallery` a
 
 ### The local server
 
-The link is `http://localhost`, served by `scripts/gallery_server.py`, a small
+The link is `http://127.0.0.1` (not `localhost`, which another local program could answer first over IPv6), served by `scripts/gallery_server.py`, a small
 standard-library Python server. It is the only thing this plugin leaves running, so here is
 exactly what it does.
 
@@ -160,6 +160,8 @@ exactly what it does.
   live server first and only starts one if there is none.
 - **Local only.** It listens on `127.0.0.1` and serves one folder, `~/.cache/stock-asset-gallery`,
   so nothing else on your network can reach it.
+- **Private files.** The gallery folder and everything in it are readable only by you (folders 0700,
+  files 0600), so other users on a shared Mac cannot read your briefs or picks.
 - **Only gallery pages.** It answers only requests addressed to `localhost` or `127.0.0.1`, so a
   website cannot use DNS rebinding to read it. It serves only pages the builder made and its own
   state file: never the saved inputs or picks, and no folder listing. Every response carries a
