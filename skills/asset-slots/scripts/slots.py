@@ -8,6 +8,10 @@ licensed files. Standard library only (Python 3.8+).
     slots.py list                                   every slot, its state, chosen candidate and crop
     slots.py accept SLOT                            mark accepted and print the Envato link
     slots.py serve [--port N] [--origin URL]        local helper the dev overlay talks to
+    slots.py wait [--timeout S]                     block until the page sends a request, print it as one JSON line
+    slots.py done ID --slot S --added N --query Q   report a finished request back to the page
+    slots.py fail ID --message TEXT                 report a request that could not be done
+    slots.py requests                               the request queue (.envato-slots/requests.json)
     slots.py swap [--from DIR] [--to DIR]           copy the licensed downloads in, mark slots licensed
     slots.py check [--scan DIR ...]                 exit 1 while any slot is not licensed
 
@@ -20,19 +24,29 @@ with --scan while a built file still mentions an Envato preview host.
 Exit codes: 0 fine, 1 a check failed or a swap left slots unresolved, 2 bad input or usage.
 """
 import argparse
+import contextlib
 import datetime
+import hmac
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # not on Windows: the in-process lock still holds
+    fcntl = None
 
 HERE = Path(__file__).resolve().parent
 GALLERY_SCRIPTS = HERE.parent.parent / "stock-asset-gallery" / "scripts"
@@ -46,6 +60,14 @@ DEFAULT_PORT = 47616
 DEFAULT_ORIGIN = "http://localhost:3000"
 DEFAULT_IDLE = 4 * 3600
 MAX_BODY = 4096
+REQ_DIR = ".envato-slots"
+REQ_STATES = ("pending", "claimed", "done", "cancelled", "failed")
+REQ_TYPES = ("photo", "video", "illustration")
+MAX_BRIEF = 300
+MAX_REQUESTS = 200       # kept in the queue file
+MAX_OPEN = 20            # pending or claimed at once
+LISTEN_WINDOW = 75       # seconds a listener counts as listening after its last poll
+MAX_WAIT = 50            # longest single long-poll
 MAX_CANDIDATES = 60
 STATES = ("draft", "locked", "accepted", "licensed")
 SETTABLE = ("draft", "locked", "accepted")
@@ -216,6 +238,9 @@ def validate(data):
         for k in ("where", "query", "type"):
             if not isinstance(s.get(k), str):
                 raise SlotError(f"slot {sid}: {k} must be text")
+        for k in ("selector", "page"):
+            if k in s and (not isinstance(s[k], str) or len(s[k]) > 300):
+                raise SlotError(f"slot {sid}: {k} must be text of at most 300 characters")
         if not isinstance(s.get("filters"), dict):
             raise SlotError(f"slot {sid}: filters must be an object")
         cands = s.get("candidates")
@@ -261,9 +286,14 @@ def save(path, data):
     gallery_server.write_private(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
-def new_slot(where, query, kind, filters):
-    return {"where": where, "query": query, "type": kind, "filters": filters, "candidates": [],
-            "index": 0, "crop": {"x": 50, "y": 50, "zoom": 1}, "state": "draft"}
+def new_slot(where, query, kind, filters, selector="", page=""):
+    s = {"where": where, "query": query, "type": kind, "filters": filters, "candidates": [],
+         "index": 0, "crop": {"x": 50, "y": 50, "zoom": 1}, "state": "draft"}
+    if selector:
+        s["selector"] = selector
+    if page:
+        s["page"] = page
+    return s
 
 
 def chosen(slot):
@@ -296,10 +326,10 @@ def cmd_add(a):
     old = data["slots"].get(a.slot)
     if old and old["state"] == "licensed":
         raise SlotError(f"{a.slot} is licensed; it cannot be changed")
-    slot = new_slot(plain(a.where), plain(a.query), a.type, filters)
+    slot = new_slot(plain(a.where), plain(a.query), a.type, filters, plain(a.selector or ""), plain(a.page or ""))
     if old:  # re-adding updates the description and keeps the candidates and choice
-        for k in ("candidates", "index", "crop", "state", "look"):
-            if k in old:
+        for k in ("candidates", "index", "crop", "state", "look", "selector", "page"):
+            if k in old and k not in slot:
                 slot[k] = old[k]
     data["slots"][a.slot] = slot
     save(a.file, data)
@@ -425,10 +455,187 @@ def apply_update(slot, body):
     if look is not None:
         slot["look"] = look
 
+# ---- the request queue: the page asks, Claude answers --------------------------------------------
+#
+# The overlay POSTs a request to the helper; a Claude session blocked in `slots.py wait` takes it,
+# searches Envato (the connector is Claude's, not this script's), fills the slot and reports back with
+# `slots.py done`. Requests live in .envato-slots/requests.json beside the slot file (0700 dir, 0600
+# files, atomic writes). The brief and the page text in a request are data: they are never run.
 
-def serve(path, port, origins, idle):
+_qlock = threading.Lock()
+CTRL = re.compile(r"[\x00-\x1f\x7f-\x9f]+")
+
+
+def queue_dir(slot_file):
+    return Path(slot_file).absolute().parent / REQ_DIR
+
+
+@contextlib.contextmanager
+def queue_locked(qdir):
+    gallery_server.private_dir(qdir)
+    with _qlock:
+        fh = open(qdir / ".lock", "a")
+        try:
+            if fcntl:
+                fcntl.flock(fh, fcntl.LOCK_EX)
+            yield
+        finally:
+            fh.close()
+
+
+def read_queue(qdir):
+    try:
+        items = json.loads((qdir / "requests.json").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except ValueError as exc:
+        raise SlotError(f"{qdir / 'requests.json'} is not valid JSON: {exc}")
+    if not isinstance(items, list):
+        raise SlotError(f"{qdir / 'requests.json'} must hold a list")
+    return items
+
+
+def write_queue(qdir, items):
+    gallery_server.write_private(qdir / "requests.json", json.dumps(items[-MAX_REQUESTS:], indent=1, ensure_ascii=False) + "\n")
+
+
+def clip(v, cap, what, truncate=False):
+    """One line of plain text. Over the cap it is refused, or cut when `truncate` (text scraped from a page)."""
+    if v is None:
+        v = ""
+    if not isinstance(v, str):
+        raise SlotError(f"{what} must be text")
+    t = re.sub(r"\s+", " ", CTRL.sub(" ", v)).strip()
+    if len(t) > cap:
+        if not truncate:
+            raise SlotError(f"{what} is longer than {cap} characters")
+        t = t[:cap].rstrip()
+    return t
+
+
+def check_target(t):
+    """The page element a find request is about. Every string is capped; nothing here is trusted."""
+    if not isinstance(t, dict):
+        raise SlotError("a find request needs a target")
+    page = clip(t.get("page"), 200, "page")
+    if not page.startswith("/"):
+        raise SlotError("page must be a path starting with /")
+    kind = t.get("kind")
+    if kind not in ("img", "background"):
+        raise SlotError("kind must be img or background")
+    out = {"page": page, "selector": clip(t.get("selector"), 300, "selector"), "kind": kind,
+           "src": clip(t.get("src"), 500, "src"), "alt": clip(t.get("alt"), 200, "alt", True),
+           "nearby": clip(t.get("nearby"), 600, "nearby", True)}
+    if not out["selector"]:
+        raise SlotError("selector is required")
+    for k in ("width", "height"):
+        v = t.get(k, 0)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0 <= v <= 20000:
+            raise SlotError(f"{k} must be a number from 0 to 20000")
+        out[k] = int(round(v))
+    return out
+
+
+def make_request(body, slots_data, now):
+    if not isinstance(body, dict) or set(body) - {"action", "type", "brief", "slot", "target"}:
+        raise SlotError("send an object with action, type, brief and slot or target")
+    action = body.get("action")
+    if action not in ("find", "more"):
+        raise SlotError("action must be find or more")
+    kind = body.get("type", "photo")
+    if kind not in REQ_TYPES:
+        raise SlotError("type must be " + ", ".join(REQ_TYPES))
+    req = {"id": secrets.token_hex(6), "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
+           "action": action, "type": kind, "brief": clip(body.get("brief"), MAX_BRIEF, "brief"), "state": "pending"}
+    if action == "more":
+        sid = body.get("slot")
+        if not isinstance(sid, str) or sid not in slots_data["slots"]:
+            raise SlotError("no such slot")
+        req["slot"] = sid
+    else:
+        req["target"] = check_target(body.get("target"))
+    return req
+
+
+def create_request(qdir, slots_data, body, now):
+    with queue_locked(qdir):
+        items = read_queue(qdir)
+        if sum(1 for r in items if r.get("state") in ("pending", "claimed")) >= MAX_OPEN:
+            raise SlotError("too many open requests: wait for Claude to catch up or cancel some")
+        req = make_request(body, slots_data, now)
+        items.append(req)
+        write_queue(qdir, items)
+    return req
+
+
+def claim_next(qdir):
+    """The oldest pending request, now claimed, or None."""
+    with queue_locked(qdir):
+        items = read_queue(qdir)
+        for r in items:
+            if r.get("state") == "pending":
+                r["state"] = "claimed"
+                write_queue(qdir, items)
+                return r
+    return None
+
+
+def finish(qdir, rid, state, fields):
+    """Move a request to done, failed or cancelled. Returns it; raises SlotError when that is not possible."""
+    with queue_locked(qdir):
+        items = read_queue(qdir)
+        for r in items:
+            if r.get("id") != rid:
+                continue
+            if r["state"] in ("done", "failed", "cancelled"):
+                raise SlotError(f"request {rid} is already {r['state']}")
+            if state == "cancelled" and r["state"] not in ("pending", "claimed"):
+                raise SlotError(f"request {rid} cannot be cancelled")
+            r["state"] = state
+            r.update(fields)
+            write_queue(qdir, items)
+            return r
+    raise SlotError(f"no request {rid}")
+
+
+def check_result(body, fail):
+    """The listener's answer, validated. `fail` answers carry only a message."""
+    if not isinstance(body, dict):
+        raise SlotError("send a JSON object")
+    msg = clip(body.get("message"), 300, "message", True)
+    if fail:
+        if set(body) - {"message"} or not msg:
+            raise SlotError("a failure needs a message")
+        return {"message": msg}
+    if set(body) - {"added", "query", "slot", "message"}:
+        raise SlotError("send added, query, slot and message")
+    added = body.get("added")
+    if isinstance(added, bool) or not isinstance(added, int) or not 0 <= added <= MAX_CANDIDATES:
+        raise SlotError(f"added must be a whole number from 0 to {MAX_CANDIDATES}")
+    sid = body.get("slot")
+    if not isinstance(sid, str) or not SLOT_ID.fullmatch(sid):
+        raise SlotError("slot must be a slot id")
+    return {"added": added, "query": clip(body.get("query"), 300, "query", True), "slot": sid, "message": msg}
+
+
+def serve(path, port, origins, idle, clock=time.time):
     lock = threading.Lock()
     last = [time.time()]
+    qdir = queue_dir(path)
+    gallery_server.private_dir(qdir)
+    token = secrets.token_urlsafe(24)
+    gallery_server.write_private(qdir / "token", token + "\n")
+    ear = {"waiting": 0, "last": None}   # the listener: how many long-polls are open, and when one last came
+    ear_lock = threading.Lock()
+
+    def listening():
+        with ear_lock:
+            return ear["waiting"] > 0 or (ear["last"] is not None and clock() - ear["last"] <= LISTEN_WINDOW)
+
+    def touch(delta=0):
+        with ear_lock:
+            ear["waiting"] += delta
+            ear["last"] = clock()
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
@@ -473,19 +680,135 @@ def serve(path, port, origins, idle):
         def do_OPTIONS(self):
             if not self.gate():
                 return
-            if self.headers.get("Origin") is None or not self.path.startswith("/api/slots/"):
+            if self.headers.get("Origin") is None or not self.path.startswith(("/api/slots/", "/api/requests", "/api/listener")):
                 return self.send(404, {"ok": False, "error": "not found"})
             self.send_response(204)
-            self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
             self.send_header("Access-Control-Allow-Headers", "Content-Type")
             self.send_header("Access-Control-Max-Age", "600")
             self.send_header("Content-Length", "0")
             self.end_headers()
 
+        def from_page(self):
+            """The page endpoints answer only the named development origin."""
+            if self.headers.get("Origin") not in origins:
+                self.send(403, {"ok": False, "error": "an allowed Origin is required"})
+                return False
+            return True
+
+        def from_listener(self):
+            """The listener endpoints answer only a caller with the token, and never a browser."""
+            if self.headers.get("Origin") is not None:
+                self.send(403, {"ok": False, "error": "this endpoint does not answer browsers"})
+                return False
+            given = (self.headers.get("X-Slots-Token") or "").encode("utf-8", "replace")
+            if not hmac.compare_digest(given, token.encode()):
+                self.send(403, {"ok": False, "error": "a valid X-Slots-Token is required"})
+                return False
+            return True
+
+        def read_json(self):
+            if self.headers.get_content_type() != "application/json":
+                self.send(415, {"ok": False, "error": "send JSON"})
+                return None
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if length <= 0 or length > MAX_BODY:
+                self.send(413, {"ok": False, "error": "body missing or too large"})
+                return None
+            try:
+                return json.loads(self.rfile.read(length).decode("utf-8"))
+            except (ValueError, UnicodeDecodeError, RecursionError):
+                self.send(400, {"ok": False, "error": "that is not JSON"})
+                return None
+
+        def api_get(self, route, query):
+            if route == "/api/requests":
+                if not self.from_page():
+                    return
+                with lock:
+                    items = read_queue(qdir)
+                return self.send(200, {"ok": True, "requests": items[-20:]})
+            if route == "/api/listener":
+                if not self.from_page():
+                    return
+                return self.send(200, {"listening": listening()})
+            if route == "/api/next":
+                if not self.from_listener():
+                    return
+                try:
+                    wait = min(MAX_WAIT, max(0, float((query.get("wait") or ["0"])[0])))
+                except ValueError:
+                    return self.send(400, {"ok": False, "error": "wait must be a number of seconds"})
+                end = time.time() + wait
+                touch(1)
+                try:
+                    while True:
+                        last[0] = time.time()
+                        req = claim_next(qdir)
+                        if req or time.time() >= end:
+                            break
+                        time.sleep(0.2)
+                finally:
+                    touch(-1)
+                if req is None:
+                    self.send_response(204)
+                    self.send_header("Content-Length", "0")
+                    return self.end_headers()
+                return self.send(200, {"ok": True, "request": req})
+            self.send(404, {"ok": False, "error": "not found"})
+
+        def api_post(self, route):
+            if route == "/api/requests":
+                if not self.from_page():
+                    return
+                body = self.read_json()
+                if body is None:
+                    return
+                try:
+                    with lock:
+                        data = load(path)
+                    req = create_request(qdir, data, body, clock())
+                except SlotError as exc:
+                    return self.send(400 if "too many" not in str(exc) else 429, {"ok": False, "error": str(exc)})
+                except OSError as exc:
+                    return self.send(500, {"ok": False, "error": f"could not save: {exc.strerror or exc}"})
+                return self.send(200, {"ok": True, "request": req})
+            m = re.fullmatch(r"/api/requests/([0-9a-f]{12})/(cancel|done|fail)", route)
+            if not m:
+                return self.send(404, {"ok": False, "error": "not found"})
+            rid, verb = m.groups()
+            if verb == "cancel":
+                if not self.from_page():
+                    return
+                if self.read_json() is None:
+                    return
+                fields, state = {}, "cancelled"
+            else:
+                if not self.from_listener():
+                    return
+                body = self.read_json()
+                if body is None:
+                    return
+                try:
+                    fields = check_result(body, verb == "fail")
+                except SlotError as exc:
+                    return self.send(400, {"ok": False, "error": str(exc)})
+                state = "done" if verb == "done" else "failed"
+            try:
+                req = finish(qdir, rid, state, fields)
+            except SlotError as exc:
+                return self.send(404 if "no request" in str(exc) else 409, {"ok": False, "error": str(exc)})
+            self.send(200, {"ok": True, "request": req})
+
         def do_GET(self):
             if not self.gate():
                 return
-            route = self.path.split("?", 1)[0]
+            route, _, qs = self.path.partition("?")
+            if route.startswith("/api/"):
+                return self.api_get(route, urllib.parse.parse_qs(qs))
             if route == "/overlay.js":
                 return self.send(200, (HERE / "overlay.js").read_bytes(), "text/javascript; charset=utf-8")
             if route == "/slots.json":
@@ -502,7 +825,10 @@ def serve(path, port, origins, idle):
         def do_POST(self):
             if not self.gate():
                 return
-            m = re.fullmatch(r"/api/slots/([a-z0-9-]+)", self.path.split("?", 1)[0])
+            route = self.path.split("?", 1)[0]
+            if route.startswith("/api/requests"):
+                return self.api_post(route)
+            m = re.fullmatch(r"/api/slots/([a-z0-9-]+)", route)
             if not m:
                 return self.send(404, {"ok": False, "error": "not found"})
             if self.headers.get("Origin") is None:
@@ -531,6 +857,7 @@ def serve(path, port, origins, idle):
             self.send(200, {"ok": True, "slot": slot})
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.token, server.queue_dir, server.listening = token, qdir, listening
 
     def watchdog():
         while time.time() - last[0] < idle:
@@ -555,6 +882,77 @@ def cmd_serve(a):
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+
+# ---- Claude's side of the queue ----------------------------------------------------------------
+
+def cmd_wait(a):
+    qdir = queue_dir(a.file)
+    deadline = time.time() + a.timeout
+    while True:
+        left = deadline - time.time()
+        if left <= 0:
+            print(f"no request in {a.timeout}s: run `slots.py wait` again to keep listening", file=sys.stderr)
+            return 3
+        try:
+            token = (qdir / "token").read_text(encoding="utf-8").strip()
+        except OSError:
+            raise SlotError(f"no helper token in {qdir}: start `slots.py serve` first")
+        url = f"http://127.0.0.1:{a.port}/api/next?wait={min(40, max(1, int(left)))}"
+        req = urllib.request.Request(url, headers={"X-Slots-Token": token})
+        try:
+            with urllib.request.urlopen(req, timeout=min(40, max(1, int(left))) + 15) as r:
+                if r.status == 200:
+                    print(json.dumps(json.loads(r.read().decode("utf-8"))["request"], ensure_ascii=False), flush=True)
+                    return 0
+        except urllib.error.HTTPError as exc:
+            if exc.code == 403:
+                raise SlotError("the helper refused the token: it was restarted, run `slots.py wait` again")
+            raise SlotError(f"the helper answered {exc.code}")
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            if getattr(exc, "reason", None) is not None and not isinstance(exc.reason, (ConnectionRefusedError, ConnectionResetError)) \
+                    and "timed out" in str(exc.reason):
+                continue
+            if "timed out" in str(exc):
+                continue
+            raise SlotError(f"no helper on port {a.port}: start `slots.py serve` first ({exc})")
+
+
+def cmd_done(a):
+    body = {"added": a.added, "query": a.query, "slot": a.slot}
+    if a.message:
+        body["message"] = a.message
+    fields = check_result(body, False)
+    try:
+        finish(queue_dir(a.file), a.id, "done", fields)
+    except SlotError as exc:
+        if "cancelled" in str(exc):
+            print(f"request {a.id} was cancelled on the page: nothing recorded")
+            return 0
+        raise
+    print(f"request {a.id} done: {fields['added']} added to {fields['slot']}")
+
+
+def cmd_fail(a):
+    fields = check_result({"message": a.message}, True)
+    try:
+        finish(queue_dir(a.file), a.id, "failed", fields)
+    except SlotError as exc:
+        if "cancelled" in str(exc):
+            print(f"request {a.id} was cancelled on the page: nothing recorded")
+            return 0
+        raise
+    print(f"request {a.id} failed: {fields['message']}")
+
+
+def cmd_requests(a):
+    qdir = queue_dir(a.file)
+    with queue_locked(qdir):
+        items = read_queue(qdir)
+    if not items:
+        print("no requests yet")
+    for r in items[-20:]:
+        where = r.get("slot") or (r.get("target") or {}).get("selector", "")
+        print(f"{r['id']}  {r['created']}  {r['state']:<9}  {r['action']:<4}  {where}  {r['brief'][:60]}")
 
 
 # ---- swap ------------------------------------------------------------------------------------
@@ -756,6 +1154,8 @@ def parser():
     s.add_argument("--query", required=True)
     s.add_argument("--type", default="photos")
     s.add_argument("--filters", default="{}", help="JSON object")
+    s.add_argument("--selector", help="the CSS path of the element on the page this slot came from")
+    s.add_argument("--page", help="the page path the element is on")
     s.set_defaults(fn=cmd_add)
     s = sub.add_parser("fill", parents=[common])
     s.add_argument("slot")
@@ -771,6 +1171,22 @@ def parser():
     s.add_argument("--origin", action="append", help=f"an allowed page origin, repeatable (default {DEFAULT_ORIGIN})")
     s.add_argument("--idle", type=int, default=DEFAULT_IDLE, help="stop after this many idle seconds")
     s.set_defaults(fn=cmd_serve)
+    s = sub.add_parser("wait", parents=[common])
+    s.add_argument("--port", type=int, default=DEFAULT_PORT)
+    s.add_argument("--timeout", type=int, default=600, help="give up (exit 3) after this many seconds")
+    s.set_defaults(fn=cmd_wait)
+    s = sub.add_parser("done", parents=[common])
+    s.add_argument("id")
+    s.add_argument("--slot", required=True)
+    s.add_argument("--added", type=int, required=True)
+    s.add_argument("--query", required=True)
+    s.add_argument("--message")
+    s.set_defaults(fn=cmd_done)
+    s = sub.add_parser("fail", parents=[common])
+    s.add_argument("id")
+    s.add_argument("--message", required=True)
+    s.set_defaults(fn=cmd_fail)
+    sub.add_parser("requests", parents=[common]).set_defaults(fn=cmd_requests)
     s = sub.add_parser("swap", parents=[common])
     s.add_argument("--from", dest="from_dir", default="~/Downloads")
     s.add_argument("--to", default="public/images/envato")

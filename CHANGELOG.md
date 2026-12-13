@@ -7,6 +7,22 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## Unreleased
+
+### Added: asset slots, find options and a live link to Claude (#81)
+
+- Any image or CSS background image that is not a slot gets a "Find options" chip on hover in
+  development. It opens a compact strip: say what the image should show, choose Photo, Video cover or
+  Illustration, and Send. Claude creates the slot and marks the image in the site's code.
+- In a slot's Images drawer, once every fetched candidate is shown, the More tile becomes "Find more".
+- Requests go to the local helper and wake a Claude session listening with `slots.py wait`, which answers
+  with `slots.py done` or `fail`. The strip shows Sent, Searching and N added, can cancel, and shows
+  "Claude searched: <query>". A "N new" badge, a connection dot and an activity log in the slots pill
+  follow along. With no listener, Send copies a plain request instead.
+- The helper keeps requests in `.envato-slots/` (private folder and files), takes them only from the
+  named development origin, and gives the listener endpoints a token.
+- `slots.py add` takes `--selector` and `--page` to record where a slot came from.
+
 ## 0.11.0 (2026-12-14)
 
 This release adds a second way to use Envato's search: asset slots, which put the previews straight

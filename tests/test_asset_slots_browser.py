@@ -4,7 +4,9 @@ A small fixture page is served on one local port and the helper on another, so t
 cross-origin calls are the real thing. Previews are made-up envatousercontent.com URLs: the test reads
 attributes and never needs the images to load. The browser session is named strip-* and closed.
 """
+import contextlib
 import functools
+import io
 import http.server
 import json
 import os
@@ -14,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 import unittest
 from pathlib import Path
 
@@ -201,13 +204,15 @@ class StripInBrowser(unittest.TestCase):
         self.js("T.act('more'); '1'"); self.wait(0.3)
         self.assertEqual(count(), [12, "2 more"])
         self.js("T.act('more'); '1'"); self.wait(0.3)
-        self.assertEqual(count(), [14, "More"])
-        self.js("T.act('more'); '1'"); self.wait(0.3)
-        r = self.js("JSON.stringify({c: window.__copied, cap: T.q('#asp-root .asp-capt').textContent})")
-        self.assertEqual(r, {"c": "More candidates for slot one", "cap": "Ask Claude for more: copied"})
+        self.assertEqual(count(), [14, "Find"])           # every fetched image is shown: the tile becomes Find more
+        self.js("T.act('more'); '1'"); self.wait(0.5)
+        self.assertEqual(self.js("JSON.stringify([!!T.q('#asp-root .asp-fld .asp-in'), T.q('#asp-root .asp-more').getAttribute('aria-expanded')])"), [True, "true"])
+        self.js("T.q('#asp-root .asp-in').value = 'warmer'; T.q('#asp-root .asp-in').dispatchEvent(new Event('input', {bubbles: true})); T.act('send'); '1'")
+        self.wait(0.8)                                    # no Claude session is listening: Send copies the request instead
+        r = self.js("JSON.stringify({c: window.__copied, st: T.q('#asp-root .asp-stx').textContent, dot: document.getElementById('asp-root').dataset.conn})")
+        self.assertEqual(r, {"c": "More candidates for slot one (photo): warmer", "st": "Copied: paste it into Claude", "dot": "off"})
         # hover caption: title and author
         self.js("T.q('#asp-root .asp-th[data-pick=\"2\"]').dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'})); '1'")
-        self.wait(2.8)
         self.js("T.q('#asp-root .asp-th[data-pick=\"2\"]').dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'})); '1'")
         self.assertIn("Photo number 3 by Author3", self.js("JSON.stringify(T.q('#asp-root .asp-capt').textContent)"))
         # pick, then next
@@ -377,6 +382,233 @@ class StripInBrowser(unittest.TestCase):
     def test_11_overlay_refuses_non_localhost(self):
         js = (ROOT / "skills" / "asset-slots" / "scripts" / "overlay.js").read_text()
         self.assertIn("host !== 'localhost' && host !== '127.0.0.1'", js)
+
+
+LIVE_PAGE = """<!doctype html><meta charset=utf-8><title>live fixture</title>
+<style>body{margin:0;font-family:sans-serif}.sec{margin:40px}#plain{display:block;width:400px;height:240px;background:#789}
+#icon{width:100px;height:100px}#tiny,#icon{margin-left:600px}.box{width:400px;height:300px;margin:40px;position:relative}</style>
+<section class=sec><h2>Our team</h2><p>We help regulated teams keep their data private.</p><img id=plain src="/plain.jpg" alt="Team at a desk"></section>
+<img id=tiny src="/plain.jpg" width=30 height=30><img id=icon src="/icon.svg">
+<div class=box><img id=a data-envato-slot="one" src="/plain.jpg" style="width:100%;height:100%"></div>
+<div style="height:1200px"></div>
+<script src="http://127.0.0.1:HELPER/overlay.js" defer></script>"""
+
+
+class Claude(threading.Thread):
+    """A stand-in for a Claude session: listens through the helper's endpoints, answers each request."""
+
+    def __init__(self, port, file, token, hold=2.4):
+        super().__init__(daemon=True)
+        self.port, self.file, self.token, self.hold = port, file, token, hold
+        self.stop, self.paused, self.seen = threading.Event(), threading.Event(), []
+
+    def poll(self):
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/api/next?wait=1", headers={"X-Slots-Token": self.token})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            return json.loads(r.read())["request"] if r.status == 200 else None
+
+    def cli(self, *args):
+        with contextlib.redirect_stdout(io.StringIO()):
+            assert slots.main([*args, "--slots-file", str(self.file)]) == 0, args
+
+    def run(self):
+        d = self.file.parent
+        while not self.stop.is_set():
+            if self.paused.is_set():
+                time.sleep(0.1)
+                continue
+            try:
+                req = self.poll()
+            except OSError:
+                time.sleep(0.2)
+                continue
+            if not req:
+                continue
+            self.seen.append(req)
+            time.sleep(self.hold)                      # "searching Envato"
+            if req["action"] == "find":
+                t, sid, items = req["target"], "plain-img", [make(i) for i in range(1, 5)]
+                (d / "f.json").write_text(json.dumps(items))
+                self.cli("add", sid, "--where", t["nearby"][:60], "--query", "calm office team", "--selector", t["selector"], "--page", t["page"])
+                self.cli("fill", sid, str(d / "f.json"))
+                self.cli("done", req["id"], "--slot", sid, "--added", "4", "--query", "calm office team")
+            else:
+                (d / "m.json").write_text(json.dumps([make(i) for i in range(20, 28)]))
+                self.cli("fill", req["slot"], str(d / "m.json"), "--append")
+                self.cli("done", req["id"], "--slot", req["slot"], "--added", "8", "--query", "warmer team photos")
+
+
+@unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
+class LiveInBrowser(unittest.TestCase):
+    """Issue 81: Find options on any image, Find more on a slot, the live link to a listening Claude."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        cls.file = d / "envato-slots.json"
+        site = d / "site"
+        site.mkdir()
+        slots.save(cls.file, {"version": 1, "slots": {}})
+        data = slots.load(cls.file)
+        s = slots.new_slot("fixture one", "q", "photos", {})
+        s["candidates"] = [dict(make(i), id=slots.item_id(make(i)["link"])) for i in range(1, 5)]
+        data["slots"]["one"] = s
+        slots.save(cls.file, data)
+        cls.page_port, cls.helper_port = StripInBrowser._free(), StripInBrowser._free()
+        cls.helper = slots.serve(cls.file, cls.helper_port, {f"http://127.0.0.1:{cls.page_port}"}, 3600)
+        threading.Thread(target=cls.helper.serve_forever, daemon=True).start()
+        (site / "index.html").write_text(LIVE_PAGE.replace("HELPER", str(cls.helper_port)))
+        (site / "plain.jpg").write_bytes(b"GIF89a")
+        cls.web = http.server.ThreadingHTTPServer(("127.0.0.1", cls.page_port), functools.partial(Quiet, directory=str(site)))
+        threading.Thread(target=cls.web.serve_forever, daemon=True).start()
+        cls.claude = Claude(cls.helper_port, cls.file, cls.helper.token)
+        cls.env = {**os.environ, "AGENT_BROWSER_SESSION": f"live-test-{os.getpid()}"}
+        cls.run_browser("open", f"http://127.0.0.1:{cls.page_port}/index.html")
+        time.sleep(2)
+        cls.run_browser("eval", HELPERS)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.claude.stop.set()
+        subprocess.run([BROWSER, "close"], capture_output=True, env=cls.env, timeout=30)
+        cls.web.shutdown(); cls.web.server_close()
+        cls.helper.shutdown(); cls.helper.server_close()
+        cls.tmp.cleanup()
+
+    run_browser = classmethod(StripInBrowser.run_browser.__func__)
+    js = StripInBrowser.js
+    wait = StripInBrowser.wait
+
+    def hover(self, el_id):
+        self.js(f"var r = document.getElementById('{el_id}').getBoundingClientRect(); document.dispatchEvent(new PointerEvent('pointermove', {{bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, pointerType: 'mouse'}})); '1'")
+        self.wait(0.4)
+
+    def chip(self):
+        return self.js("JSON.stringify(!T.q('#asp-root .asp-fchip').hidden)")
+
+    def until(self, expr, secs=12):
+        end = time.time() + secs
+        while time.time() < end:
+            if self.js(f"JSON.stringify(!!({expr}))"):
+                return True
+            time.sleep(0.3)
+        self.fail(f"never became true: {expr}")
+
+    def test_01_chip_only_on_images_that_are_not_slots(self):
+        self.js("window.scrollTo(0, 0); '1'")
+        self.hover("plain")
+        self.assertTrue(self.chip())
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-fchip').textContent)"), "Find options")
+        self.assertEqual(self.js("JSON.stringify(!T.q('#asp-root .asp-fbox').hidden)"), True)   # the dashed outline
+        for el_id in ("tiny", "icon", "a"):                                  # under 64 px, an SVG, and a slot
+            self.hover("plain"); self.hover(el_id)
+            self.wait(0.4)
+            self.assertFalse(self.chip(), el_id)
+        self.assertEqual(self.js("JSON.stringify(document.getElementById('plain').className + '|' + document.getElementById('plain').getAttribute('style'))"), "|null")   # the page is untouched
+
+    def test_02_without_a_listener_send_copies_the_request(self):
+        self.hover("plain")
+        self.js("T.q('#asp-root .asp-fchip').click(); '1'")
+        self.wait(0.4)
+        r = self.js("JSON.stringify({mode: T.q('#asp-root .asp-strip').dataset.mode, label: T.q('#asp-root .asp-flb').textContent, ph: T.q('#asp-root .asp-in').placeholder, "
+                    "types: T.qa('#asp-root [data-type]').map(function (b) { return b.textContent; }), conn: document.getElementById('asp-root').dataset.conn})")
+        self.assertEqual((r["mode"], r["label"], r["ph"], r["conn"]), ("find", "What should this image show?", 'For "Our team"', "off"))
+        self.assertEqual(r["types"], ["Photo", "Video cover", "Illustration"])
+        self.js("T.q('#asp-root .asp-in').value = 'a calm office'; T.q('#asp-root .asp-in').dispatchEvent(new Event('input', {bubbles: true})); T.q('#asp-root [data-type=\"video\"]').click(); T.act('send'); '1'")
+        self.wait(0.8)
+        r = self.js("JSON.stringify({c: window.__copied, st: T.q('#asp-root .asp-stx').textContent})")
+        self.assertEqual(r["st"], "Copied: paste it into Claude")
+        for part in ("Asset slots request", "Page: /index.html", "Type: video", "Brief: a calm office", "Text nearby: Our team | We help regulated teams", "(img, 400x240)"):
+            self.assertIn(part, r["c"])
+        self.js("T.esc(); '1'"); self.wait(0.4)
+        self.assertEqual(self.js("JSON.stringify(T.strip().hidden)"), True)
+
+    def test_03_find_options_end_to_end_with_a_listening_claude(self):
+        self.claude.start()
+        end = time.time() + 8
+        while time.time() < end and not self.helper.listening():
+            time.sleep(0.1)
+        self.assertTrue(self.helper.listening())
+        time.sleep(5.3)                                                         # the copied note from the last test has gone
+        self.js("window.__seen = []; new MutationObserver(function () { var e = document.querySelector('#asp-root .asp-stx'); if (e && window.__seen[window.__seen.length - 1] !== e.textContent) window.__seen.push(e.textContent); }).observe(document.getElementById('asp-root'), {childList: true, subtree: true, characterData: true}); '1'")
+        self.hover("plain")
+        self.js("T.q('#asp-root .asp-fchip').click(); '1'"); self.wait(0.4)
+        self.until("document.getElementById('asp-root').dataset.conn === 'on'")      # the dot follows the listener
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-in').value)"), "a calm office")      # the draft was kept
+        self.js("T.act('send'); '1'")
+        self.until("window.__seen.indexOf('Sent to Claude') >= 0")
+        self.until("window.__seen.indexOf('4 added') >= 0", 20)
+        seen = self.js("JSON.stringify(window.__seen)")
+        self.assertEqual(seen[0], "Sent to Claude")
+        self.assertLess(seen.index("Searching Envato"), seen.index("4 added"))
+        req = self.claude.seen[0]
+        self.assertEqual((req["action"], req["type"], req["brief"], req["target"]["page"], req["target"]["kind"]), ("find", "video", "a calm office", "/index.html", "img"))
+        # the slot exists in the file, with where it came from; the page marks the image (a hot reload would)
+        sl = json.loads(self.file.read_text())["slots"]["plain-img"]
+        self.assertEqual((sl["page"], len(sl["candidates"])), ("/index.html", 4))
+        self.assertEqual(self.js("JSON.stringify(document.querySelectorAll(%s).length)" % json.dumps(sl["selector"])), 1)
+        self.js("document.getElementById('plain').setAttribute('data-envato-slot', 'plain-img'); '1'")
+        self.until("T.strip().state === 'open' && T.q('#asp-root .asp-strip').dataset.mode === 'slot'", 15)
+        r = self.js("JSON.stringify({thumbs: T.qa('#asp-root .asp-th').length, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent, pill: T.q('#asp-root .asp-pn').textContent, tile: T.q('#asp-root .asp-more').textContent})")
+        self.assertEqual((r["thumbs"], r["pill"], r["tile"]), (4, "2 slots", "Find"))
+        self.assertEqual(r["note"], "Claude searched: calm office team")
+
+    def test_04_find_more_badge_label_and_height(self):
+        more = lambda: self.js("JSON.stringify({w: T.q('#asp-root .asp-more span').scrollWidth <= T.q('#asp-root .asp-more span').clientWidth, t: T.q('#asp-root .asp-more').textContent})")
+        self.assertEqual(more(), {"w": True, "t": "Find"})                      # the label is not clipped
+        # open the field: the drawer eases to its new height without a step at the end
+        self.js("T.act('more'); '1'"); self.wait(0.6)                           # the note gives way to the field (same height)
+        self.js("T.act('more'); '1'"); self.wait(0.6)                           # field closed: the row goes
+        self.js("T.trace(900); T.act('more'); '1'"); self.wait(1.2)
+        samples = self.js("JSON.stringify(window.__trace)")
+        final = self.js("JSON.stringify(T.q('#asp-root .asp-exp-in').getBoundingClientRect().height)")
+        self.assertAlmostEqual(samples[-1], final, delta=0.6)
+        n = next(i for i, v in enumerate(samples) if abs(v - final) < 0.01)
+        steps = [abs(samples[i] - samples[i - 1]) for i in range(1, n + 1)]
+        self.assertGreater(len(steps), 4)
+        self.assertLessEqual(steps[-1], steps[-2] + 0.75, f"a step at the very end ({steps[-4:]})")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-exp').style.height)"), "auto")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-in').placeholder)"), "More like 3, warmer, with people")
+        # send while Position is open, so the badge counts the new images
+        self.js("T.q('#asp-root .asp-in').value = 'warmer'; T.q('#asp-root .asp-in').dispatchEvent(new Event('input', {bubbles: true})); T.act('send'); '1'")
+        self.until("T.q('#asp-root .asp-stx') && /Sent|Searching/.test(T.q('#asp-root .asp-stx').textContent)")
+        self.js("T.tool('position'); '1'"); self.wait(0.5)
+        self.until("T.q('#asp-root [data-tool=\"images\"] .asp-badge') && !T.q('#asp-root [data-tool=\"images\"] .asp-badge').hidden", 20)
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-tool=\"images\"] .asp-badge').textContent)"), "8 new")
+        self.js("T.tool('images'); '1'"); self.wait(0.7)
+        self.until("T.q('#asp-root .asp-qn')", 6)                                 # "8 added" gives way to the note
+        r = self.js("JSON.stringify({badge: T.q('#asp-root [data-tool=\"images\"] .asp-badge').hidden, tile: T.q('#asp-root .asp-more').textContent, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent})")
+        self.assertEqual(r["badge"], True)
+        self.assertRegex(r["tile"], r"\d more")
+        self.assertEqual(r["note"], "Claude searched: warmer team photos")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-more span').scrollWidth <= T.q('#asp-root .asp-more span').clientWidth)"), True)
+
+    def test_05_cancel_a_pending_request(self):
+        self.claude.paused.set()
+        time.sleep(1.5)                                                          # the last long-poll finishes
+        self.js("T.act('more'); '1'"); self.wait(0.3)
+        n = self.js("JSON.stringify(T.qa('#asp-root .asp-th').length)")
+        self.js("var m = T.q('#asp-root .asp-more'); if (!/Find/.test(m.textContent)) { for (var i = 0; i < 4; i++) { T.act('more'); } } '1'")
+        self.wait(0.4)
+        self.js("if (!T.q('#asp-root .asp-fld')) { T.act('more'); } T.q('#asp-root .asp-in').value = 'to cancel'; T.q('#asp-root .asp-in').dispatchEvent(new Event('input', {bubbles: true})); T.act('send'); '1'")
+        self.until("T.q('#asp-root .asp-stx') && T.q('#asp-root .asp-stx').textContent === 'Sent to Claude'")
+        self.js("T.act('cancel'); '1'")
+        self.until("T.q('#asp-root .asp-fld')")
+        q = json.loads((Path(self.tmp.name) / ".envato-slots" / "requests.json").read_text())
+        self.assertEqual([r["state"] for r in q if r["brief"] == "to cancel"], ["cancelled"])
+        self.claude.paused.clear()
+
+    def test_06_activity_log_and_connection_dot(self):
+        self.js("T.esc(); T.esc(); T.esc(); '1'"); self.wait(0.5)
+        self.js("T.q('#asp-root .asp-pill').click(); T.q('#asp-root .asp-acth').click(); '1'"); self.wait(0.5)
+        items = self.js("JSON.stringify(T.qa('#asp-root .asp-log li').map(function (li) { return li.textContent; }))")
+        text = " | ".join(items)
+        for part in ("a calm office", "4 added", "warmer", "8 added", "to cancel", "Cancelled", "Copied"):
+            self.assertIn(part, text)
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-cnt').textContent)"), str(len(items)))
+        tip = self.js("JSON.stringify(T.q('#asp-root .asp-connb').title)")
+        self.assertEqual(tip, "Connected to your Claude session")
 
 
 if __name__ == "__main__":

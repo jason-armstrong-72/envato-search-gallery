@@ -20,6 +20,8 @@
 - `id` is the item code at the end of the link slug (6 to 8 uppercase letters or digits).
 - Links must be `https://elements.envato.com/` item links; previews must be https on `envatousercontent.com`.
 - `crop.x` and `crop.y` are a focal point in percent (0 to 100); `crop.zoom` is 1 to 3.
+- `selector` and `page` (per slot, optional text of at most 300 characters): where on the site the slot
+  came from, set by `slots.py add --selector --page` when it was made from "Find options".
 - `palette` (top level, optional): up to 12 `#RRGGBB` colours the overlay offers as swatches for tint,
   shadows and highlights. Without it the overlay uses its own defaults.
 - `look` (per slot, optional, may be partial; a missing field means its default, shown above). Checked
@@ -61,3 +63,28 @@ whole. Files are written atomically with mode 0600.
 
 `slots.py fill <slot> <file|-> --append` adds candidates (deduped by item code, at most 60 per slot)
 without touching the choice, crop, look or state, so more result pages can be fetched up front.
+
+## The request queue (live link)
+
+Beside the slot file, `.envato-slots/` (mode 0700) holds `requests.json` (0600, written atomically, the
+last 200 requests) and `token` (0600, rewritten each time `serve` starts). Add `.envato-slots/` to the
+project's `.gitignore`. A request:
+
+```json
+{"id": "9f3c1a07b2de", "created": "2026-12-14T01:32:07Z", "action": "find", "type": "photo",
+ "brief": "a calm office", "state": "pending",
+ "target": {"page": "/", "selector": "main > section:nth-of-type(1) > img", "kind": "img",
+            "src": "/images/hero.jpg", "alt": "...", "nearby": "Heading | text near it", "width": 400, "height": 240}}
+```
+
+`action` is `find` (with `target`) or `more` (with `slot`); `type` is `photo`, `video` or `illustration`;
+`brief` is at most 300 characters; `state` is `pending`, `claimed`, `done`, `cancelled` or `failed`. A
+finished request also carries `added`, `query`, `slot` and `message`. Strings are capped and cleaned
+server-side (`alt` and `nearby` are cut, the rest refused when too long); at most 20 are open at once.
+
+Helper endpoints. The page (the named `--origin` only): `POST /api/requests`, `GET /api/requests` (the
+last 20), `POST /api/requests/<id>/cancel`, `GET /api/listener` (`{"listening": bool}`: true while a
+long-poll is open or one was answered in the last 75 seconds). The listener (header `X-Slots-Token`, no
+`Origin`; a wrong or missing token, or any browser origin, gets 403): `GET /api/next?wait=S` (long-poll up
+to 50 s: the oldest pending request, now claimed, or 204), `POST /api/requests/<id>/done` and `/fail`.
+The CLI wraps these: `slots.py wait`, `done`, `fail`, `requests`.

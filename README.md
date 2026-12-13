@@ -256,7 +256,11 @@ with the original and lock. The Envato button opens the item on
 Envato so you license and download it yourself (the look you set is saved in the slot file and is
 what the licensed file ships with); `slots.py swap` then copies your download in and
 marks the slot licensed, and `slots.py check` fails the build while any slot is not. Previews are
-hotlinked and never copied. See `skills/asset-slots/SKILL.md` (#78).
+hotlinked and never copied. In development, hover any other image for a "Find options" chip, or press
+Find more in a slot's Images drawer: the request goes to the local helper and to a Claude Code session
+listening with `slots.py wait`, which searches Envato, creates or fills the slot and reports back (the
+strip shows Sent, Searching, N added; a green dot says a session is listening, and with none the request is
+copied instead). See `skills/asset-slots/SKILL.md` (#78, #81).
 
 ## Envato's terms
 

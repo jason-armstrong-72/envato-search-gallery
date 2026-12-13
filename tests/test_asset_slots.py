@@ -479,5 +479,203 @@ class OverlaySource(unittest.TestCase):
         self.assertIn("textContent", js)
 
 
+class LiveLink(Helper):
+    """Issue 81: the request queue, the listener and the CLI Claude uses (wait, done, fail)."""
+
+    def setUp(self):
+        Base.setUp(self)
+        self.put()
+        self.now = [1000.0]
+        self.server = slots.serve(self.file, 0, {self.ORIGIN}, 3600, clock=lambda: self.now[0])
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.tok = {"X-Slots-Token": self.server.token}
+
+    TARGET = {"page": "/", "selector": "main > section:nth-of-type(1) img", "kind": "img", "src": "/a.jpg", "alt": "A desk",
+              "nearby": "Our team. We help.", "width": 400, "height": 300}
+
+    def req(self, **kw):
+        body = {"action": "find", "type": "photo", "brief": "a calm office", "target": dict(self.TARGET)}
+        body.update(kw)
+        r, data = self.call("POST", "/api/requests", body, {"Origin": self.ORIGIN})
+        return r.status, json.loads(data)
+
+    def test_create_and_list(self):
+        code, j = self.req()
+        self.assertEqual(code, 200)
+        r = j["request"]
+        self.assertEqual((r["state"], r["action"], r["brief"]), ("pending", "find", "a calm office"))
+        self.assertRegex(r["id"], r"^[0-9a-f]{12}$")
+        self.assertEqual(r["created"], "1970-01-01T00:16:40Z")
+        r2, data = self.call("GET", "/api/requests", headers={"Origin": self.ORIGIN})
+        self.assertEqual([x["id"] for x in json.loads(data)["requests"]][:1], [r["id"]])
+        q = self.dir / ".envato-slots"
+        self.assertEqual(oct(q.stat().st_mode & 0o777), "0o700")
+        self.assertEqual(oct((q / "requests.json").stat().st_mode & 0o777), "0o600")
+        self.assertEqual(oct((q / "token").stat().st_mode & 0o777), "0o600")
+
+    def test_more_needs_a_real_slot_and_find_a_target(self):
+        body = {"action": "more", "type": "photo", "brief": "warmer", "slot": "hero"}
+        r, data = self.call("POST", "/api/requests", body, {"Origin": self.ORIGIN})
+        self.assertEqual((r.status, json.loads(data)["request"]["slot"]), (200, "hero"))
+        for bad in ({"slot": "nope"}, {"slot": None}):
+            r, _ = self.call("POST", "/api/requests", dict(body, **bad), {"Origin": self.ORIGIN})
+            self.assertEqual(r.status, 400)
+        r, _ = self.call("POST", "/api/requests", {"action": "find", "type": "photo", "brief": "x"}, {"Origin": self.ORIGIN})
+        self.assertEqual(r.status, 400)
+
+    def test_validation_and_caps(self):
+        self.assertEqual(self.req(brief="x" * 300)[0], 200)
+        for bad in ({"brief": "x" * 301}, {"type": "gif"}, {"action": "delete"}, {"brief": 5}, {"extra": 1}):
+            self.assertEqual(self.req(**bad)[0], 400, bad)
+        for k, v in (("page", "x"), ("kind", "svg"), ("selector", "s" * 301), ("src", "s" * 501), ("width", -1), ("width", "9"), ("selector", "")):
+            t = dict(self.TARGET); t[k] = v
+            self.assertEqual(self.req(target=t)[0], 400, (k, v))
+        t = dict(self.TARGET, nearby="n" * 900, alt="a\u0000b\n" + "c" * 400)   # scraped text is cleaned and cut, not refused
+        code, j = self.req(target=t)
+        self.assertEqual(code, 200)
+        self.assertLessEqual(len(j["request"]["target"]["nearby"]), 600)
+        self.assertNotIn("\x00", j["request"]["target"]["alt"])
+        r, _ = self.call("POST", "/api/requests", b"x" * 9000, {"Origin": self.ORIGIN})
+        self.assertEqual(r.status, 413)
+        r, _ = self.call("POST", "/api/requests", b"{nope", {"Origin": self.ORIGIN})
+        self.assertEqual(r.status, 400)
+
+    def test_open_requests_are_limited(self):
+        for _ in range(slots.MAX_OPEN):
+            self.assertEqual(self.req()[0], 200)
+        self.assertEqual(self.req()[0], 429)
+
+    def test_page_endpoints_need_the_allowed_origin(self):
+        body = {"action": "find", "type": "photo", "brief": "x", "target": self.TARGET}
+        for origin in (None, "http://evil.example"):
+            h = {"Origin": origin} if origin else {}
+            self.assertEqual(self.call("POST", "/api/requests", body, h)[0].status, 403)
+            self.assertEqual(self.call("GET", "/api/requests", headers=h)[0].status, 403)
+            self.assertEqual(self.call("GET", "/api/listener", headers=h)[0].status, 403)
+
+    def test_cancel_and_claim_order(self):
+        a, b, c = (self.req(brief=n)[1]["request"]["id"] for n in "abc")
+        r, data = self.call("POST", f"/api/requests/{a}/cancel", {}, {"Origin": self.ORIGIN})
+        self.assertEqual((r.status, json.loads(data)["request"]["state"]), (200, "cancelled"))
+        r, data = self.call("GET", "/api/next?wait=0", headers=self.tok)
+        self.assertEqual(json.loads(data)["request"]["id"], b)       # the oldest pending one, not the cancelled one
+        self.assertEqual(json.loads(data)["request"]["state"], "claimed")
+        r, data = self.call("GET", "/api/next?wait=0", headers=self.tok)
+        self.assertEqual(json.loads(data)["request"]["id"], c)
+        r, data = self.call("GET", "/api/next?wait=0", headers=self.tok)
+        self.assertEqual((r.status, data), (204, b""))
+        r, _ = self.call("POST", f"/api/requests/{a}/cancel", {}, {"Origin": self.ORIGIN})
+        self.assertEqual(r.status, 409)
+        r, data = self.call("POST", f"/api/requests/{c}/cancel", {}, {"Origin": self.ORIGIN})   # a claimed one can be cancelled
+        self.assertEqual(json.loads(data)["request"]["state"], "cancelled")
+
+    def test_done_and_fail(self):
+        a = self.req()[1]["request"]["id"]
+        b = self.req()[1]["request"]["id"]
+        self.call("GET", "/api/next?wait=0", headers=self.tok)
+        r, data = self.call("POST", f"/api/requests/{a}/done", {"added": 14, "query": "calm office", "slot": "hero", "message": "ok"}, self.tok)
+        j = json.loads(data)["request"]
+        self.assertEqual((r.status, j["state"], j["added"], j["query"], j["slot"], j["message"]), (200, "done", 14, "calm office", "hero", "ok"))
+        r, _ = self.call("POST", f"/api/requests/{a}/done", {"added": 1, "query": "q", "slot": "hero"}, self.tok)
+        self.assertEqual(r.status, 409)
+        for bad in ({"added": -1, "query": "q", "slot": "hero"}, {"added": True, "query": "q", "slot": "hero"},
+                    {"added": 1, "query": "q", "slot": "Bad Slot"}, {"added": 1, "query": "q", "slot": "hero", "x": 1}):
+            r, _ = self.call("POST", f"/api/requests/{b}/done", bad, self.tok)
+            self.assertEqual(r.status, 400, bad)
+        r, data = self.call("POST", f"/api/requests/{b}/fail", {"message": "Envato search timed out"}, self.tok)
+        self.assertEqual((r.status, json.loads(data)["request"]["state"]), (200, "failed"))
+        r, _ = self.call("POST", "/api/requests/000000000000/fail", {"message": "x"}, self.tok)
+        self.assertEqual(r.status, 404)
+
+    def test_listener_endpoints_need_the_token_and_refuse_browsers(self):
+        a = self.req()[1]["request"]["id"]
+        calls = [("GET", "/api/next?wait=0", None), ("POST", f"/api/requests/{a}/done", {"added": 1, "query": "q", "slot": "hero"}),
+                 ("POST", f"/api/requests/{a}/fail", {"message": "x"})]
+        for method, path, body in calls:
+            self.assertEqual(self.call(method, path, body)[0].status, 403)                                   # no token
+            self.assertEqual(self.call(method, path, body, {"X-Slots-Token": "wrong"})[0].status, 403)      # wrong token
+            self.assertEqual(self.call(method, path, body, {"X-Slots-Token": self.server.token[:-1]})[0].status, 403)
+            self.assertEqual(self.call(method, path, body, dict(self.tok, Origin=self.ORIGIN))[0].status, 403)  # a browser, even with the token
+            self.assertEqual(self.call(method, path, body, dict(self.tok, Origin="http://evil.example"))[0].status, 403)
+        self.assertEqual(self.req()[0], 200)
+        data = json.loads((self.dir / ".envato-slots" / "requests.json").read_text())
+        self.assertEqual({r["state"] for r in data}, {"pending"})                                            # nothing was claimed or finished
+
+    def test_listener_flag_timing(self):
+        listening = lambda: json.loads(self.call("GET", "/api/listener", headers={"Origin": self.ORIGIN})[1])["listening"]
+        self.assertFalse(listening())
+        self.call("GET", "/api/next?wait=0", headers=self.tok)
+        self.assertTrue(listening())
+        self.now[0] += 74
+        self.assertTrue(listening())
+        self.now[0] += 2
+        self.assertFalse(listening())
+
+    def test_listening_while_a_long_poll_is_open(self):
+        out = []
+        t = threading.Thread(target=lambda: out.append(self.call("GET", "/api/next?wait=2", headers=self.tok)[0].status))
+        t.start()
+        for _ in range(40):
+            if self.server.listening():
+                break
+            threading.Event().wait(0.05)
+        self.now[0] += 500                      # far past the window: the open long-poll alone keeps it listening
+        self.assertTrue(self.server.listening())
+        self.req()                              # the long-poll hands it over without waiting for its timeout
+        t.join(5)
+        self.assertEqual(out, [200])
+
+    def test_wait_cli_returns_a_request_skips_cancelled_and_times_out(self):
+        a = self.req(brief="first")[1]["request"]["id"]
+        self.req(brief="second")
+        self.call("POST", f"/api/requests/{a}/cancel", {}, {"Origin": self.ORIGIN})
+        code, out, err = self.cli("wait", "--port", str(self.port), "--timeout", "5")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(out.strip().splitlines()), 1)
+        self.assertEqual(json.loads(out)["brief"], "second")
+        code, out, err = self.cli("wait", "--port", str(self.port), "--timeout", "1")
+        self.assertEqual((code, out), (3, ""))
+        self.assertIn("no request", err)
+
+    def test_wait_without_a_helper_is_an_error(self):
+        code, _, err = self.cli("wait", "--port", "1", "--timeout", "2")
+        self.assertEqual(code, 2)
+        self.assertIn("slots.py serve", err)
+
+    def test_done_fail_and_requests_cli(self):
+        a = self.req()[1]["request"]["id"]
+        b = self.req()[1]["request"]["id"]
+        code, out, err = self.cli("done", a, "--slot", "hero", "--added", "12", "--query", "calm office", "--message", "ok")
+        self.assertEqual(code, 0, err)
+        code, out, err = self.cli("fail", b, "--message", "no results")
+        self.assertEqual(code, 0, err)
+        q = json.loads((self.dir / ".envato-slots" / "requests.json").read_text())
+        self.assertEqual([(r["state"], r.get("added"), r.get("message")) for r in q], [("done", 12, "ok"), ("failed", None, "no results")])
+        code, out, _ = self.cli("requests")
+        self.assertIn(a, out)
+        self.assertEqual(self.cli("done", "ffffffffffff", "--slot", "hero", "--added", "1", "--query", "q")[0], 2)
+        self.assertEqual(self.cli("done", a, "--slot", "hero", "--added", "1", "--query", "q")[0], 2)          # already done
+        self.assertEqual(self.cli("done", b, "--slot", "Bad Id", "--added", "1", "--query", "q")[0], 2)
+        c = self.req()[1]["request"]["id"]
+        self.call("POST", f"/api/requests/{c}/cancel", {}, {"Origin": self.ORIGIN})
+        code, out, _ = self.cli("done", c, "--slot", "hero", "--added", "3", "--query", "q")
+        self.assertEqual(code, 0)                                                                              # cancelled on the page: told, not an error
+        self.assertIn("cancelled", out)
+
+    def test_preflight_covers_requests_and_add_records_where_it_came_from(self):
+        r, _ = self.call("OPTIONS", "/api/requests", headers={"Origin": self.ORIGIN})
+        self.assertEqual(r.status, 204)
+        self.assertIn("GET", r.getheader("Access-Control-Allow-Methods"))
+        code, _, err = self.cli("add", "hero-two", "--where", "Hero", "--query", "q", "--selector", "main img", "--page", "/about")
+        self.assertEqual(code, 0, err)
+        s = self.data()["slots"]["hero-two"]
+        self.assertEqual((s["selector"], s["page"]), ("main img", "/about"))
+        self.cli("add", "hero-two", "--where", "Hero again", "--query", "q")
+        self.assertEqual(self.data()["slots"]["hero-two"]["selector"], "main img")                            # kept on re-add
+
+
 if __name__ == "__main__":
     unittest.main()
