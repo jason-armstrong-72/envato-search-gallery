@@ -9,12 +9,15 @@ licensed files. Standard library only (Python 3.8+).
     slots.py context SLOT | --page P --selector S   search context for Claude: style, colours, tool, neighbours, words
     slots.py list                                   every slot, its state, chosen candidate and crop
     slots.py accept SLOT                            mark accepted and print the Envato link
-    slots.py serve [--port N] [--origin URL]        local helper the dev overlay talks to
+    slots.py serve [--port N] [--origin URL]        local helper the dev overlay talks to (--watch: swap in downloads while
+                                                    the License tab is open)
     slots.py wait [--timeout S]                     block until the page sends a request, print it as one JSON line
     slots.py done ID --slot S --added N --query Q   report a finished request back to the page
     slots.py fail ID --message TEXT                 report a request that could not be done
     slots.py requests                               the request queue (.envato-slots/requests.json)
     slots.py swap [--from DIR] [--to DIR]           copy the licensed downloads in, mark slots licensed
+    slots.py swap --watch                           keep watching the downloads folder and swap each file in as it lands
+    slots.py project [NAME] [--clear]               show or set the license project name Envato asks for
     slots.py check [--scan DIR ...]                 exit 1 while any slot is not licensed
 
 Envato's terms shape this tool. Previews are watermarked and for choosing only: they are hotlinked
@@ -36,6 +39,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.error
@@ -79,6 +83,14 @@ IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff")
 MAX_EXTRACT = 300 * 1024 * 1024
 MAX_ZIP_ENTRIES = 2000
 PREVIEW_MARK = b"envatousercontent.com"
+MAX_PROJECT = 80          # the license project name
+MAX_UPLOAD = 100 * 1024 * 1024   # a file picked in the page (Choose file)
+LICENSE_STATE = "license.json"   # in .envato-slots/: which rows were opened on Envato
+LOOK_WINDOW = 10          # seconds after the page last asked for the license status that the watcher keeps working
+WATCH_POLL = 1.0          # seconds between looks at the downloads folder
+SETTLE = 2.0              # seconds a file must stay unchanged (same size and time) before it is swapped in
+TEMP_EXT = (".crdownload", ".part", ".download", ".partial", ".tmp", ".opdownload")   # a browser's unfinished download
+MAX_OPEN_AT_ONCE = 60
 SECURITY_HEADERS = (
     ("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'"),
     ("X-Content-Type-Options", "nosniff"),
@@ -253,6 +265,32 @@ def check_style(st):
                 raise SlotError(f"each style.avoid entry must be text of 1 to {MAX_AVOID_LEN} characters")
 
 
+def check_project(name):
+    """The license project name Envato asks for on every download: plain text, one line, no control characters."""
+    if not isinstance(name, str) or not name.strip() or name != name.strip() or len(name) > MAX_PROJECT or CTRL.search(name):
+        raise SlotError(f"license_project must be one line of text of 1 to {MAX_PROJECT} characters, with no control characters")
+
+
+def readable(text):
+    t = re.sub(r"[-_.\s]+", " ", text).strip()
+    return (t[:1].upper() + t[1:])[:MAX_PROJECT].strip()
+
+
+def default_project(root):
+    """The site's name: the project's package.json name made readable, else the project folder's name."""
+    try:
+        pj = Path(root) / "package.json"
+        if pj.is_file() and pj.stat().st_size <= 1 << 20:
+            n = json.loads(pj.read_text(encoding="utf-8")).get("name")
+            if isinstance(n, str):
+                n = readable(n.split("/")[-1])
+                if n and not CTRL.search(n):
+                    return n
+    except (OSError, ValueError, AttributeError):
+        pass
+    return readable(Path(root).name) or "My site"
+
+
 def avoid_pattern(word):
     """Whole word or phrase, any case, with an optional plain plural: "clown" drops "Clown" and "clowns" but
     not "clowning" or "clownfish"; "security guard" drops "Security Guards"."""
@@ -324,6 +362,8 @@ def validate(data):
         check_palette(data["palette"])
     if "style" in data:
         check_style(data["style"])
+    if "license_project" in data:
+        check_project(data["license_project"])
     for sid, s in data["slots"].items():
         if not SLOT_ID.fullmatch(sid):
             raise SlotError(f"bad slot id {sid!r}: use lowercase letters, digits and hyphens")
@@ -888,7 +928,172 @@ def check_result(body, fail):
     return {"added": added, "query": clip(body.get("query"), 300, "query", True), "slot": sid, "message": msg}
 
 
-def serve(path, port, origins, idle, clock=time.time):
+# ---- the license list: statuses, the watcher and the files the page sends --------------------------
+#
+# A row is a slot that is locked or accepted (to license) or licensed (done). Its status is only ever
+# what really happened: ready (nothing yet), opened (the person pressed Open on Envato's page), downloaded
+# (a file with the item code is in the watched folder) or placed (the slot is licensed, so swap installed
+# the file). Nothing here fetches anything from Envato: it opens no pages and downloads no files.
+
+MAGIC = {".jpg": (b"\xff\xd8\xff",), ".jpeg": (b"\xff\xd8\xff",), ".png": (b"\x89PNG\r\n\x1a\n",),
+         ".tif": (b"II*\x00", b"MM\x00*"), ".tiff": (b"II*\x00", b"MM\x00*")}
+
+
+def magic_ok(ext, head):
+    if ext == ".webp":
+        return head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    return any(head.startswith(m) for m in MAGIC.get(ext, ()))
+
+
+def read_opened(qdir):
+    try:
+        d = json.loads((qdir / LICENSE_STATE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    d = d.get("opened") if isinstance(d, dict) else None
+    return {k: v for k, v in (d or {}).items() if isinstance(v, dict) and isinstance(v.get("item"), str) and isinstance(v.get("at"), (int, float))}
+
+
+def write_opened(qdir, opened):
+    gallery_server.write_private(qdir / LICENSE_STATE, json.dumps({"opened": opened}, indent=1) + "\n")
+
+
+def mark_opened(data, qdir, ids, now):
+    """Remember that these rows were opened on Envato. Only a locked or accepted slot with a chosen item has a row to open."""
+    if not isinstance(ids, list) or not ids or len(ids) > MAX_OPEN_AT_ONCE or not all(isinstance(i, str) for i in ids):
+        raise SlotError("send slots: a list of 1 to %d slot ids" % MAX_OPEN_AT_ONCE)
+    new = {}
+    for sid in ids:
+        s = data["slots"].get(sid)
+        if s is None:
+            raise SlotError(f"no slot {sid}")
+        if s["state"] not in ("locked", "accepted") or not chosen(s):
+            raise SlotError(f"slot {sid} is {s['state']}: only a locked or accepted slot is opened for licensing")
+        new[sid] = {"item": chosen(s)["id"], "at": now}
+    opened = read_opened(qdir)
+    opened.update(new)
+    write_opened(qdir, opened)
+    return sorted(new)
+
+
+def tilde(path):
+    home = str(Path.home())
+    t = str(path)
+    return "~" + t[len(home):] if t == home or t.startswith(home + os.sep) else t
+
+
+class Watcher:
+    """Looks in the downloads folder for the file of each locked or accepted slot and swaps it in.
+
+    The rules are swap's: the item code in the file name, then the name slug (find_matches). It acts only
+    when exactly one file matches, and only after that file has kept the same size and time for `settle`
+    seconds, so a download still being written is never used. Unfinished downloads (.crdownload, .part,
+    .download) and hidden files are ignored. A slot with no match, or with several, is left alone and
+    reported in `rows`. A slot that is not locked or accepted is never looked at."""
+
+    def __init__(self, path, folder, dest_dir, root, resize=False, lock=None, settle=SETTLE, clock=time.monotonic):
+        self.path, self.folder, self.dest_dir, self.root, self.resize = Path(path), Path(folder), Path(dest_dir), Path(root).resolve(), resize
+        self.lock, self.settle, self.clock = lock or threading.Lock(), settle, clock
+        self.seen, self.failed, self.rows, self.error = {}, {}, {}, ""
+
+    def matches(self, slot):
+        return [f for f in find_matches(slot, self.folder) if not f.name.startswith(".") and not f.name.lower().endswith(TEMP_EXT)]
+
+    def scan_once(self):
+        """One look. Returns [(slot id, message)] for what was swapped in or could not be."""
+        events, rows = [], {}
+        with self.lock:
+            data = load(self.path)
+        pending = {k: v for k, v in data["slots"].items() if v["state"] in ("locked", "accepted") and v["candidates"]}
+        if not self.folder.is_dir():
+            self.error, self.rows = f"{tilde(self.folder)} is not a folder", {}
+            return events
+        self.error = ""
+        for sid, s in pending.items():
+            try:
+                found = self.matches(s)
+            except OSError as exc:
+                self.error = f"could not read {tilde(self.folder)}: {exc.strerror or exc}"
+                continue
+            if len(found) > 1:
+                names = [f.name for f in found][:5]
+                rows[sid] = {"file": None, "files": names, "problem": f"{len(found)} files match this item. Choose the right one."}
+                self.seen.pop(sid, None)
+                continue
+            if not found:
+                self.seen.pop(sid, None)
+                self.failed.pop(sid, None)
+                continue
+            f = found[0]
+            try:
+                st = f.stat()
+            except OSError:
+                continue
+            key = (f.name, st.st_size, st.st_mtime_ns)
+            now = self.clock()
+            row = rows[sid] = {"file": f.name, "files": [f.name], "problem": None}
+            prev = self.seen.get(sid)
+            if not prev or prev[0] != key:
+                self.seen[sid] = (key, now)
+                continue
+            if self.failed.get(sid) == key:
+                row["problem"] = "This file could not be used. Choose it again or pick another."
+                continue
+            if st.st_size == 0 or now - prev[1] < self.settle:
+                continue
+            try:
+                with self.lock:
+                    fresh = load(self.path)
+                    slot = fresh["slots"].get(sid)
+                    if not slot or slot["state"] not in ("locked", "accepted") or not slot["candidates"] or chosen(slot)["id"] != chosen(s)["id"]:
+                        continue
+                    dest = install(sid, slot, f, self.dest_dir, self.resize, False)
+                    licence(slot, dest, f, self.root)
+                    save(self.path, fresh)
+            except (SlotError, OSError, zipfile.BadZipFile) as exc:
+                self.failed[sid] = key
+                row["problem"] = f"{f.name}: {exc}"[:200]
+                events.append((sid, f"{f.name}: {exc}"))
+                continue
+            rows.pop(sid)
+            self.seen.pop(sid, None)
+            events.append((sid, f"{f.name} -> {rel(dest, self.root)}"))
+        self.rows = rows
+        return events
+
+
+def license_status(data, opened, watcher, root, now, watching):
+    """The rows of the license list and the project name, as the page's License tab shows them."""
+    wrows = watcher.rows if watcher else {}
+    rows = []
+    for sid, s in data["slots"].items():
+        if s["state"] not in ("locked", "accepted", "licensed"):
+            continue
+        c = chosen(s)
+        row = {"slot": sid, "item": c["id"] if c else "", "state": "ready", "opened_ago": None, "file": None, "problem": None, "files": []}
+        o = opened.get(sid)
+        if o and c and o["item"] == c["id"]:
+            row["state"], row["opened_ago"] = "opened", max(0, round(now - o["at"], 1))
+        if s["state"] == "licensed":
+            row.update(state="placed", file=s.get("file"))
+        elif sid in wrows:
+            w = wrows[sid]
+            row["problem"], row["files"] = w.get("problem"), w.get("files") or []
+            if w.get("file"):
+                row.update(state="downloaded", file=w["file"])
+        rows.append(row)
+    return {"ok": True, "project": data.get("license_project") or default_project(root), "custom": "license_project" in data,
+            "folder": tilde(watcher.folder) if watcher else "", "watching": bool(watching), "problem": watcher.error if watcher else "",
+            "now": now, "rows": rows, "all_done": bool(rows) and all(r["state"] == "placed" for r in rows)}
+
+
+def swap_paths(a):
+    root = project_root(a)
+    dest_dir = Path(a.to).expanduser()
+    return root, dest_dir if dest_dir.is_absolute() else root / dest_dir
+
+
+def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, poll=WATCH_POLL, settle=SETTLE):
     lock = threading.Lock()
     last = [time.time()]
     qdir = queue_dir(path)
@@ -897,6 +1102,15 @@ def serve(path, port, origins, idle, clock=time.time):
     gallery_server.write_private(qdir / "token", token + "\n")
     ear = {"waiting": 0, "last": None}   # the listener: how many long-polls are open, and when one last came
     ear_lock = threading.Lock()
+    cfg = dict(swap or {})
+    root = Path(cfg.get("root") or ".").resolve()
+    folder = Path(cfg.get("from") or "~/Downloads").expanduser()
+    dest_dir = Path(cfg.get("to") or "public/images/envato")
+    dest_dir = dest_dir if dest_dir.is_absolute() else root / dest_dir
+    resize = bool(cfg.get("resize"))
+    watcher = Watcher(path, folder, dest_dir, root, resize, lock, settle)   # always built: it holds the status; it only looks when `watch`
+    looked = [None]      # when the page last asked for the license status: the watcher works only while the list is open
+    stop = threading.Event()
 
     def listening():
         with ear_lock:
@@ -950,7 +1164,7 @@ def serve(path, port, origins, idle, clock=time.time):
         def do_OPTIONS(self):
             if not self.gate():
                 return
-            if self.headers.get("Origin") is None or not self.path.startswith(("/api/slots/", "/api/requests", "/api/listener")):
+            if self.headers.get("Origin") is None or not self.path.startswith(("/api/slots/", "/api/requests", "/api/listener", "/api/license")):
                 return self.send(404, {"ok": False, "error": "not found"})
             self.send_response(204)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -1005,6 +1219,16 @@ def serve(path, port, origins, idle, clock=time.time):
                 if not self.from_page():
                     return
                 return self.send(200, {"listening": listening()})
+            if route == "/api/license":
+                if not self.from_page():
+                    return
+                looked[0] = clock()
+                try:
+                    with lock:
+                        data = load(path)
+                    return self.send(200, license_status(data, read_opened(qdir), watcher, root, clock(), watch))
+                except SlotError as exc:
+                    return self.send(500, {"ok": False, "error": str(exc)})
             if route == "/api/next":
                 if not self.from_listener():
                     return
@@ -1029,6 +1253,88 @@ def serve(path, port, origins, idle, clock=time.time):
                     return self.end_headers()
                 return self.send(200, {"ok": True, "request": req})
             self.send(404, {"ok": False, "error": "not found"})
+
+        def api_license(self, route):
+            """The License tab's writes: which rows were opened on Envato, and the project name."""
+            if not self.from_page():
+                return
+            body = self.read_json()
+            if body is None:
+                return
+            try:
+                with lock:
+                    data = load(path)
+                    if route == "/api/license/opened":
+                        if not isinstance(body, dict) or set(body) != {"slots"}:
+                            raise SlotError("send an object with slots")
+                        return self.send(200, {"ok": True, "opened": mark_opened(data, qdir, body["slots"], clock())})
+                    if route == "/api/license/project":
+                        if not isinstance(body, dict) or set(body) != {"name"}:
+                            raise SlotError("send an object with name")
+                        name = body["name"]
+                        if name is None or name == "":
+                            data.pop("license_project", None)
+                        else:
+                            check_project(name)
+                            data["license_project"] = name
+                        save(path, data)
+                        return self.send(200, {"ok": True, "project": data.get("license_project") or default_project(root), "custom": "license_project" in data})
+            except SlotError as exc:
+                return self.send(400, {"ok": False, "error": str(exc)})
+            except OSError as exc:
+                return self.send(500, {"ok": False, "error": f"could not save: {exc.strerror or exc}"})
+            self.send(404, {"ok": False, "error": "not found"})
+
+        def api_upload(self, slot_id, query):
+            """Choose file: the downloaded image the person picked in the page, installed as `swap --slot --file` would.
+            Images only (extension and first bytes), a size cap, a locked or accepted slot, written atomically."""
+            if not self.from_page():
+                return
+            raw = (query.get("name") or [""])[0]
+            base = re.sub(r"[^A-Za-z0-9._ ()-]", "_", Path(CTRL.sub(" ", raw).replace("\\", "/")).name).strip(" .")[:100]
+            ext = Path(base).suffix.lower()
+            if ext not in IMAGE_EXT:
+                return self.send(415, {"ok": False, "error": "choose a JPEG, PNG, WebP or TIFF image (unzip a zip first)"})
+            if self.headers.get_content_type() != "application/octet-stream":
+                return self.send(415, {"ok": False, "error": "send the file as application/octet-stream"})
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                length = -1
+            if length <= 0 or length > MAX_UPLOAD:
+                return self.send(413, {"ok": False, "error": f"the file is missing or over {MAX_UPLOAD // 2**20} MB"})
+            tmp = Path(tempfile.mkdtemp(prefix="up-", dir=qdir))
+            try:
+                src, got, head = tmp / base, 0, b""
+                with open(src, "wb") as fo:
+                    while got < length:
+                        chunk = self.rfile.read(min(1 << 20, length - got))
+                        if not chunk:
+                            break
+                        head = head or chunk[:16]
+                        fo.write(chunk)
+                        got += len(chunk)
+                if got != length:
+                    return self.send(400, {"ok": False, "error": "the file did not arrive whole"})
+                if not magic_ok(ext, head):
+                    return self.send(415, {"ok": False, "error": f"that is not a real {ext[1:].upper()} image"})
+                with lock:
+                    data = load(path)
+                    slot = data["slots"].get(slot_id)
+                    if slot is None:
+                        return self.send(404, {"ok": False, "error": "no such slot"})
+                    if slot["state"] not in ("locked", "accepted") or not chosen(slot):
+                        return self.send(409, {"ok": False, "error": f"this slot is {slot['state']}: only a locked or accepted slot takes a licensed file"})
+                    dest = install(slot_id, slot, src, dest_dir, resize, False)
+                    licence(slot, dest, src, root)
+                    save(path, data)
+                return self.send(200, {"ok": True, "slot": slot_id, "file": slot["file"]})
+            except SlotError as exc:
+                return self.send(400, {"ok": False, "error": str(exc)})
+            except OSError as exc:
+                return self.send(500, {"ok": False, "error": f"could not save: {exc.strerror or exc}"})
+            finally:
+                shutil.rmtree(tmp, ignore_errors=True)
 
         def api_post(self, route):
             if route == "/api/requests":
@@ -1098,6 +1404,11 @@ def serve(path, port, origins, idle, clock=time.time):
             route = self.path.split("?", 1)[0]
             if route.startswith("/api/requests"):
                 return self.api_post(route)
+            if route.startswith("/api/license/"):
+                return self.api_license(route)
+            up = re.fullmatch(r"/api/slots/([a-z0-9-]+)/file", route)
+            if up:
+                return self.api_upload(up.group(1), urllib.parse.parse_qs(self.path.partition("?")[2]))
             m = re.fullmatch(r"/api/slots/([a-z0-9-]+)", route)
             if not m:
                 return self.send(404, {"ok": False, "error": "not found"})
@@ -1129,7 +1440,21 @@ def serve(path, port, origins, idle, clock=time.time):
             self.send(200, {"ok": True, "slot": slot})
 
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
-    server.token, server.queue_dir, server.listening = token, qdir, listening
+    server.token, server.queue_dir, server.listening, server.watcher = token, qdir, listening, watcher
+
+    def watching():
+        while not stop.wait(poll):
+            if looked[0] is not None and clock() - looked[0] <= LOOK_WINDOW:
+                try:
+                    for sid, msg in watcher.scan_once():
+                        print(f"{sid}: {msg}", flush=True)
+                except (SlotError, OSError) as exc:
+                    watcher.error = str(exc)
+
+    if watch:
+        threading.Thread(target=watching, daemon=True).start()
+    shut = server.shutdown
+    server.shutdown = lambda: (stop.set(), shut())
 
     def watchdog():
         while time.time() - last[0] < idle:
@@ -1147,9 +1472,13 @@ def cmd_serve(a):
         p = urllib.parse.urlparse(o)
         if p.scheme not in ("http", "https") or not p.netloc or p.path not in ("", "/") or o.endswith("/"):
             raise SlotError(f"--origin must look like http://localhost:3000, got {o}")
-    server = serve(Path(a.file), a.port, set(origins), a.idle)
+    root, dest_dir = swap_paths(a)
+    swap = {"root": root, "to": dest_dir, "from": a.from_dir, "resize": a.resize}
+    server = serve(Path(a.file), a.port, set(origins), a.idle, swap=swap, watch=a.watch, poll=a.poll, settle=a.settle)
     print(f"slots helper on http://127.0.0.1:{server.server_address[1]} for {', '.join(origins)} "
           f"(file {a.file}, stops after {a.idle}s idle)", flush=True)
+    if a.watch:
+        print(f"swapping in downloads from {tilde(Path(a.from_dir).expanduser())} to {tilde(dest_dir)} while the License tab is open", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -1338,12 +1667,64 @@ def licence(slot, dest, src, root):
                  "licensed_at": datetime.date.today().isoformat()})
 
 
-def cmd_swap(a):
+def cmd_swap_watch(a, root, dest_dir):
+    """Keep looking in the downloads folder and swap each slot's file in as it lands. Stops when nothing is left to swap."""
+    if a.slot or a.file_path or a.dry_run:
+        raise SlotError("--watch cannot be combined with --slot, --file or --dry-run")
+    folder = Path(a.from_dir).expanduser()
+    if not folder.is_dir():
+        raise SlotError(f"{folder} is not a folder")
+    w = Watcher(a.file, folder, dest_dir, root, a.resize, settle=a.settle)
+    start, said = time.monotonic(), {}
+    try:
+        while True:
+            pending = [k for k, v in load(a.file)["slots"].items() if v["state"] in ("locked", "accepted")]
+            if not pending:
+                print("nothing left to swap: no locked or accepted slots")
+                return 0
+            if not said:
+                print(f"watching {tilde(folder)} for {len(pending)} slot(s): {', '.join(pending)} (Ctrl-C to stop)", flush=True)
+                said["start"] = True
+            for sid, msg in w.scan_once():
+                print(f"{sid}: {msg}", flush=True)
+            if w.error and said.get("error") != w.error:
+                print(f"{w.error}", flush=True)
+            said["error"] = w.error
+            for sid, row in w.rows.items():
+                if row["problem"] and said.get(sid) != row["problem"]:
+                    print(f"{sid}: {row['problem']}\n    pick one: slots.py swap --slot {sid} --file PATH", flush=True)
+                said[sid] = row["problem"]
+            if a.timeout and time.monotonic() - start >= a.timeout:
+                print(f"stopped after {a.timeout}s with {len(pending)} slot(s) not swapped in")
+                return 1
+            time.sleep(a.poll)
+    except KeyboardInterrupt:
+        print("stopped")
+        return 0
+
+
+def cmd_project(a):
     data = load(a.file)
     root = project_root(a)
-    dest_dir = Path(a.to).expanduser()
-    if not dest_dir.is_absolute():
-        dest_dir = root / dest_dir
+    if a.clear and a.name:
+        raise SlotError("give a name or --clear, not both")
+    if a.clear or a.name:
+        if a.clear:
+            data.pop("license_project", None)
+        else:
+            check_project(a.name)
+            data["license_project"] = a.name
+        save(a.file, data)
+    name = data.get("license_project")
+    print(name if name else f"{default_project(root)} (the default: set one with `slots.py project NAME`)")
+    return 0
+
+
+def cmd_swap(a):
+    data = load(a.file)
+    root, dest_dir = swap_paths(a)
+    if a.watch:
+        return cmd_swap_watch(a, root, dest_dir)
     if a.slot:
         s = data["slots"].get(a.slot)
         if s is None:
@@ -1468,6 +1849,12 @@ def parser():
     s.add_argument("--port", type=int, default=DEFAULT_PORT)
     s.add_argument("--origin", action="append", help=f"an allowed page origin, repeatable (default {DEFAULT_ORIGIN})")
     s.add_argument("--idle", type=int, default=DEFAULT_IDLE, help="stop after this many idle seconds")
+    s.add_argument("--watch", action="store_true", help="swap each locked or accepted slot's download in as it lands in --from, but only while the License tab is open")
+    s.add_argument("--from", dest="from_dir", default="~/Downloads", help="with --watch: the downloads folder to watch (default ~/Downloads)")
+    s.add_argument("--to", default="public/images/envato", help="where licensed files are copied (default public/images/envato)")
+    s.add_argument("--resize", action="store_true", help="shrink to 2400 px on the long edge with sips (macOS)")
+    s.add_argument("--poll", type=float, default=WATCH_POLL, help=argparse.SUPPRESS)
+    s.add_argument("--settle", type=float, default=SETTLE, help="with --watch: seconds a file must stay unchanged before it is swapped in")
     s.set_defaults(fn=cmd_serve)
     s = sub.add_parser("wait", parents=[common])
     s.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -1492,7 +1879,15 @@ def parser():
     s.add_argument("--resize", action="store_true", help="shrink to 2400 px on the long edge with sips (macOS)")
     s.add_argument("--slot")
     s.add_argument("--file", dest="file_path", help="with --slot: the downloaded file or zip to use")
+    s.add_argument("--watch", action="store_true", help="keep watching --from and swap each file in as it lands; stops when nothing is left")
+    s.add_argument("--timeout", type=int, default=0, help="with --watch: give up (exit 1) after this many seconds (default: no limit)")
+    s.add_argument("--settle", type=float, default=SETTLE, help="with --watch: seconds a file must stay unchanged before it is swapped in")
+    s.add_argument("--poll", type=float, default=WATCH_POLL, help=argparse.SUPPRESS)
     s.set_defaults(fn=cmd_swap)
+    s = sub.add_parser("project", parents=[common])
+    s.add_argument("name", nargs="?", help="the license project name Envato asks for (at most 80 characters)")
+    s.add_argument("--clear", action="store_true", help="go back to the default (the site's name)")
+    s.set_defaults(fn=cmd_project)
     s = sub.add_parser("check", parents=[common])
     s.add_argument("--scan", action="append", metavar="DIR", help="also fail if a file here names an Envato preview host")
     s.set_defaults(fn=cmd_check)

@@ -12,6 +12,10 @@
  * The slots panel: a slim tab on the left edge opens a 360 px drawer (Slots, Activity, License) that pushes the page right
  * by moving html's left margin, frame for frame with the drawer. See the comment above the panel's code. On a phone it is a
  * bottom sheet that does not push. Everything it changes on the page is put back when it closes or on asp-teardown.
+ *
+ * The License tab lists every locked, accepted or licensed slot with a status that is only ever what really happened (Ready, Opened,
+ * Downloaded, In place). Open only opens the item's Envato page in a new tab; the helper swaps in the file the person downloaded. This
+ * script never fetches anything from Envato.
  */
 (function () {
   'use strict';
@@ -381,7 +385,61 @@
     '#asp-root .asp-dempty{display:grid;justify-items:center;gap:10px;padding:32px 20px;color:var(--mute);text-align:center;line-height:1.5}',
     '#asp-root .asp-dempty svg{width:22px;height:22px;color:var(--ink2)}',
     '#asp-root .asp-dempty p{max-width:260px}',
+    '#asp-root .asp-lic{display:block}',
+    '#asp-root .asp-lproj{display:flex;align-items:center;gap:6px;margin:4px 4px 0;height:36px;padding:0 3px 0 10px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair)}',
+    '#asp-root .asp-lb{flex:none;color:var(--mute)}',
+    '#asp-root .asp-lnm{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink);font-weight:500}',
+    '#asp-root .asp-lin{flex:1;min-width:0;height:26px;padding:0 7px;border:0;border-radius:6px;background:rgba(0,0,0,.25);box-shadow:inset 0 0 0 1px rgba(125,184,255,.55);color:var(--ink);font-weight:500}',
+    '#asp-root .asp-lin:focus-visible{outline:none}',
+    '#asp-root .asp-lib{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border-radius:6px;color:var(--ink2);transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-lib svg{width:14px;height:14px}',
+    '#asp-root .asp-lib:active{transform:scale(.92)}',
+    '#asp-root .asp-lcopy{display:inline-flex;align-items:center;gap:5px;flex:none;height:28px;min-width:68px;padding:0 9px 0 8px;border-radius:6px;color:var(--ink2);font-weight:500;transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-lcopy svg{width:14px;height:14px}',
+    '#asp-root .asp-lcopy:active{transform:scale(.96)}',
+    '#asp-root .asp-lcopy[data-done="1"]{color:#8FD6B1}',
+    '#asp-root .asp-lib:disabled,#asp-root .asp-lcopy:disabled{opacity:.4;cursor:default}',
+    '#asp-root .asp-lhint{margin:6px 8px 0;color:var(--mute);font-size:11.5px;line-height:1.45}',
+    '#asp-root .asp-lwatch{display:flex;align-items:center;gap:8px;height:30px;margin-top:6px;padding:0 8px;color:var(--mute)}',
+    '#asp-root .asp-ldot{flex:none;width:6px;height:6px;border-radius:50%;background:#6FC49A;box-shadow:0 0 0 3px rgba(111,196,154,.14);animation:asp-pulse 1.6s ease-in-out infinite}',
+    '#asp-root .asp-lwatch[data-on="0"] .asp-ldot{background:var(--mute);box-shadow:none;animation:none}',
+    '#asp-root .asp-lwt{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
     '#asp-root .asp-lic-list{margin:0}',
+    '#asp-root .asp-lr{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:11px;padding:8px;border-radius:9px}',
+    '#asp-root .asp-lr + .asp-lr{box-shadow:0 -1px 0 var(--hair)}',
+    '#asp-root .asp-lth{position:relative;display:block;width:64px;aspect-ratio:3/2;border-radius:5px;overflow:hidden;background:#2A2E35;box-shadow:0 0 0 1px var(--hair)}',
+    '#asp-root .asp-lth img{display:block;width:100%;height:100%;object-fit:cover}',
+    '#asp-root .asp-lm{min-width:0;display:grid;gap:2px}',
+    '#asp-root .asp-lpl{color:var(--mute);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '#asp-root .asp-lti{color:var(--ink);font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '#asp-root .asp-lcd{display:flex;align-items:center;gap:6px;min-width:0;height:16px;font-size:11px;color:var(--mute)}',
+    '#asp-root .asp-lcd code{flex:none;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--ink2)}',
+    '#asp-root .asp-lx{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
+    '#asp-root .asp-lx[data-k="nf"]{color:#F0B08C}',
+    '#asp-root .asp-la{display:flex;flex-direction:column;align-items:flex-end;gap:6px}',
+    '#asp-root .asp-lchip{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 8px;border-radius:999px;font-size:11px;font-weight:500;white-space:nowrap;background:rgba(238,241,245,.08);color:var(--ink2);transition:background-color 200ms ease,color 200ms ease}',
+    '#asp-root .asp-lchip svg{width:12px;height:12px;stroke-width:2.25}',
+    '#asp-root .asp-lchip[data-st="opened"]{background:rgba(125,184,255,.14);color:#A9CEFF}',
+    '#asp-root .asp-lchip[data-st="downloaded"]{background:rgba(193,176,101,.17);color:#D8C987}',
+    '#asp-root .asp-lchip[data-st="placed"]{background:rgba(111,196,154,.16);color:#8FD6B1}',
+    '#asp-root .asp-lchip[data-st="notfound"]{background:rgba(230,140,90,.15);color:#F0B08C}',
+    '#asp-root .asp-lbtn{display:inline-flex;align-items:center;justify-content:center;gap:3px;height:24px;min-width:62px;padding:0 8px 0 9px;border-radius:6px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-weight:500;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease,box-shadow 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-lbtn svg{width:13px;height:13px;stroke-width:1.75}',
+    '#asp-root .asp-lbtn:active:not(:disabled){transform:scale(.96)}',
+    '#asp-root .asp-lbtn:disabled{opacity:.5;cursor:default}',
+    '#asp-root .asp-lr[data-st="placed"] .asp-lbtn{color:var(--ink2);box-shadow:inset 0 0 0 1px var(--hair);background:transparent}',
+    '#asp-root .asp-lnote{margin:6px 4px 0;padding:8px 10px;border-radius:8px;background:rgba(230,140,90,.09);box-shadow:inset 0 0 0 1px rgba(230,140,90,.24);color:#F2CDB4;font-size:12px;line-height:1.45}',
+    '#asp-root .asp-lft{position:sticky;bottom:0;z-index:1;display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:10px 0 0;padding:12px 4px 8px;border-top:1px solid var(--hair);background:var(--bg)}',
+    '#asp-root.asp-devgap .asp-lft{padding-bottom:56px}',
+    '#asp-root .asp-lmsg{flex:1;min-width:0;color:var(--ink2)}',
+    '#asp-root .asp-lbb{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;padding:0 13px;border-radius:8px;font-weight:600;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease,opacity 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-lbb svg{width:14px;height:14px;stroke-width:1.9}',
+    '#asp-root .asp-lbb:active:not(:disabled){transform:scale(.97)}',
+    '#asp-root .asp-lbb:disabled{opacity:.4;cursor:not-allowed}',
+    '#asp-root .asp-lsec{background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink)}',
+    '#asp-root .asp-lpri{background:var(--gold);color:#1B1E23}',
+    '#asp-root .asp-tn.asp-ok{background:rgba(111,196,154,.16);color:#8FD6B1}',
+    '#asp-root .asp-rail-l[data-done="1"]{background:rgba(111,196,154,.16);color:#8FD6B1}',
     '#asp-root .asp-dx:focus-visible,#asp-root .asp-tab:focus-visible,#asp-root .asp-srow:focus-visible{outline-offset:-2px}',
     '@media (hover:hover) and (pointer:fine){',
     '#asp-root .asp-rail:hover{background:#23272E;color:#fff}',
@@ -405,6 +463,26 @@
     '#asp-root .asp-dhd::before{content:"";position:absolute;left:50%;top:6px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:rgba(238,241,245,.18)}',
     '#asp-root .asp-dx{width:40px;height:40px}',
     '#asp-root .asp-tab{height:36px}',
+    '}',
+    '@media (hover:hover) and (pointer:fine){',
+    '#asp-root .asp-lib:hover:not(:disabled),#asp-root .asp-lcopy:hover:not(:disabled){background:var(--hov);color:#fff}',
+    '#asp-root .asp-lbtn:hover:not(:disabled){background:var(--hov);box-shadow:inset 0 0 0 1px rgba(238,241,245,.22)}',
+    '#asp-root .asp-lsec:hover:not(:disabled){background:var(--hov)}',
+    '#asp-root .asp-lpri:hover:not(:disabled){background:#CBBB72}',
+    '}',
+    '@media (prefers-reduced-motion:reduce){',
+    '#asp-root .asp-ldot{animation:none}',
+    '#asp-root .asp-lib:active,#asp-root .asp-lcopy:active,#asp-root .asp-lbtn:active,#asp-root .asp-lbb:active{transform:none!important}',
+    '}',
+    '@media (max-width:640px){',
+    '#asp-root .asp-lproj{height:40px}',
+    '#asp-root .asp-lin{height:30px}',
+    '#asp-root .asp-lib{width:32px;height:32px}',
+    '#asp-root .asp-lcopy{height:32px}',
+    '#asp-root .asp-lr{grid-template-columns:56px minmax(0,1fr) auto;gap:10px}',
+    '#asp-root .asp-lth{width:56px}',
+    '#asp-root .asp-lbtn{height:30px}',
+    '#asp-root .asp-lft .asp-lbb{flex:1;height:40px}',
     '}'
   ].join('\n');
 
@@ -445,7 +523,18 @@
     '<div class="asp-dsc"><div class="asp-panes">' +
     '<div class="asp-dpane" id="asp-p0" role="tabpanel" aria-labelledby="asp-t0"><div class="asp-pcap"><span>On this site</span><span class="asp-pcap-n"></span></div><ul class="asp-slist" aria-label="Slots"></ul></div>' +
     '<div class="asp-dpane" id="asp-p1" role="tabpanel" aria-labelledby="asp-t1" hidden><div class="asp-pcap"><span>Requests to Claude</span><span>Newest first</span></div><ol class="asp-alist" aria-label="Requests to Claude"></ol></div>' +
-    '<div class="asp-dpane" id="asp-p2" role="tabpanel" aria-labelledby="asp-t2" hidden><div class="asp-lic" id="asp-lic"><ol class="asp-lic-list" aria-label="Images to license" hidden></ol><div class="asp-dempty asp-lic-empty" data-r><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="5.5"/><path d="M9.25 14.25L8 20.5l4-2.25 4 2.25-1.25-6.25"/><path d="M9.75 9.5l1.5 1.5 3-3"/></svg><p>The images you lock will be listed here, ready to license on Envato. The list itself is coming soon.</p></div></div></div>' +
+    '<div class="asp-dpane" id="asp-p2" role="tabpanel" aria-labelledby="asp-t2" hidden><div class="asp-lic" id="asp-lic">' +
+    '<div class="asp-lproj" data-r hidden><span class="asp-lb">License project</span><span class="asp-lnm"></span>' +
+    '<input class="asp-lin" type="text" maxlength="80" spellcheck="false" autocomplete="off" aria-label="License project name" hidden>' +
+    '<button type="button" class="asp-lib" data-lact="edit" aria-label="Edit the project name" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5l4 4M5 19l.9-3.6L16.2 5.1a1.9 1.9 0 0 1 2.7 0l.1.1a1.9 1.9 0 0 1 0 2.7L8.6 18.1z"/></svg></button>' +
+    '<button type="button" class="asp-lcopy" data-lact="copy" aria-label="Copy the project name" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.25"/><path d="M15.5 8.5V6.75a2.25 2.25 0 0 0-2.25-2.25h-6.5A2.25 2.25 0 0 0 4.5 6.75v6.5a2.25 2.25 0 0 0 2.25 2.25H8.5"/></svg><span>Copy</span></button></div>' +
+    '<p class="asp-lhint" data-r hidden>Envato asks for a project name when you download. Use the same one each time.</p>' +
+    '<div class="asp-lwatch" data-r data-on="0" hidden><span class="asp-ldot" aria-hidden="true"></span><span class="asp-lwt"></span></div>' +
+    '<ol class="asp-lic-list" aria-label="Images to license" hidden></ol>' +
+    '<div class="asp-lnote" role="alert" hidden></div>' +
+    '<div class="asp-lft" hidden><span class="asp-lmsg" role="status" hidden></span><button type="button" class="asp-lbb asp-lsec" data-lact="all">Open all</button><button type="button" class="asp-lbb asp-lpri" data-lact="next">Open next<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 16.5l9-9M9 7.5h7.5V15"/></svg></button></div>' +
+    '<input type="file" class="asp-lfile" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff,image/jpeg,image/png,image/webp,image/tiff" tabindex="-1" aria-hidden="true" hidden>' +
+    '<div class="asp-dempty asp-lic-empty" data-r hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="5.5"/><path d="M9.25 14.25L8 20.5l4-2.25 4 2.25-1.25-6.25"/><path d="M9.75 9.5l1.5 1.5 3-3"/></svg><p>Lock a slot to add it here. Each locked image gets a row with a button that opens it on Envato.</p></div></div></div>' +
     '</div></div></div>' +
     '<button type="button" class="asp-fchip" hidden aria-label="Find options for this image"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>Find options</button>' +
     '<div class="asp-fbox" hidden></div>' +
@@ -484,7 +573,8 @@
     var e = E[id], s = slots[id], t = e.t, c = s.candidates[s.index];
     if (!c) return;
     var img = e.img, duo = t.tone === 'duo';
-    if (img.getAttribute('src') !== c.img) img.setAttribute('src', c.img);
+    var want = (s.state === 'licensed' && licUrl[id]) || c.img;   // a licensed file that loaded replaces the preview for good
+    if (img.getAttribute('src') !== want) img.setAttribute('src', want);
     img.alt = c.title;
     img.style.objectFit = t.fit;
     img.style.objectPosition = t.focus.x + '% ' + t.focus.y + '%';
@@ -1107,15 +1197,15 @@
   }
   function railLabel() {
     var n = Object.keys(slots).length, lic = toLicense();
-    rail.setAttribute('aria-label', 'Asset slots: ' + n + (n === 1 ? ' slot' : ' slots') + (lic ? ', ' + lic + ' to license' : '') + '. ' + (listening ? 'Claude is listening' : 'Not listening') + '. ' + (dOpen ? 'Close' : 'Open') + ' the panel');
+    rail.setAttribute('aria-label', 'Asset slots: ' + n + (n === 1 ? ' slot' : ' slots') + (licDone() ? ', all licensed' : lic ? ', ' + lic + ' to license' : '') + '. ' + (listening ? 'Claude is listening' : 'Not listening') + '. ' + (dOpen ? 'Close' : 'Open') + ' the panel');
   }
   function paintCounts() {
     var n = Object.keys(slots).length, lic = toLicense(), word = n + (n === 1 ? ' slot' : ' slots');
     q('.asp-rail-n').textContent = String(n);
-    var rl = q('.asp-rail-l'); rl.textContent = String(lic); rl.hidden = !lic;
+    var done = licDone(), rl = q('.asp-rail-l'); rl.textContent = done ? '\u2713' : String(lic); rl.hidden = !lic && !done; rl.dataset.done = done ? '1' : '0';
     q('[data-n="slots"]').textContent = String(n);
-    var ln = q('[data-n="lic"]'); ln.textContent = String(lic); ln.className = 'asp-tn' + (lic ? ' asp-gold' : '');
-    q('.asp-dct').textContent = word + (lic ? ', ' + lic + ' to license' : '');
+    var ln = q('[data-n="lic"]'); ln.textContent = done ? 'Done' : String(lic); ln.className = 'asp-tn' + (done ? ' asp-ok' : lic ? ' asp-gold' : '');
+    q('.asp-dct').textContent = word + (done ? ', all licensed' : lic ? ', ' + lic + ' to license' : '');
     q('.asp-pcap-n').textContent = word;
     railLabel();
   }
@@ -1133,7 +1223,8 @@
     var s = slots[id], c = s.candidates[s.index], b = li.firstChild, th = q('.asp-sth', li), img = th.firstChild, mt = q('.asp-smeta', li);
     if (c) {
       if (!img) { img = document.createElement('img'); img.referrerPolicy = 'no-referrer'; img.alt = ''; img.draggable = false; th.appendChild(img); }
-      if (img.getAttribute('src') !== c.img) img.setAttribute('src', c.img);
+      var want = (s.state === 'licensed' && licUrl[id]) || c.img;
+      if (img.getAttribute('src') !== want) img.setAttribute('src', want);
       var cr = s.crop || {}, o = pickv(cr.x, 50) + '% ' + pickv(cr.y, 50) + '%';
       img.style.objectPosition = o; img.style.transformOrigin = o; img.style.transform = 'scale(' + pickv(cr.zoom, 1) + ')';
     } else if (img) img.remove();
@@ -1162,11 +1253,290 @@
     });
     Object.keys(have).forEach(function (id) { have[id].remove(); });
   }
-  function renderList() { renderSlotRows(); paintCounts(); renderLog(); }
-  /* The License tab: its list goes into .asp-lic-list (issue 83). Until then only the empty state shows. */
+  function renderList() { renderSlotRows(); paintCounts(); renderLog(); renderLicense(); }
+  /* ---------- the License tab (issue 83) ----------
+     One row per slot that is locked or accepted (to license) or licensed (done). The statuses are only ever what
+     really happened, as the helper reports them: Ready (nothing yet), Opened (the person pressed Open, which opens the
+     item's Envato page in a new tab and nothing else), Downloaded (a file with the item code is in the watched folder)
+     and In place (the helper swapped the file in, so the slot is licensed). No click advances a row past Opened, and
+     nothing here fetches anything from Envato: the tool opens pages and reacts to files the person downloaded.
+     The list is polled once a second while the tab is showing, which is also what keeps the helper's watcher awake.
+     Height: every change that resizes the pane (rows, the note, the done message) eases .asp-panes, which has no padding,
+     border or margin of its own; all the space lives inside the pane, so the motion ends on the number auto settles at. */
+  var LCHIP = { ready: 'Ready', opened: 'Opened', downloaded: 'Downloaded', placed: 'In place', notfound: 'Not found' };
+  var NOTFOUND_AFTER = 60;     // seconds after Opened with no file in sight: offer Choose file
+  var MAX_PICK = 100 * 1024 * 1024;
+  var lic = { loaded: false, failed: false, rows: {}, project: '', custom: false, folder: '', watching: false, problem: '', fetched: 0,
+    noteText: '', editing: false, msg: {}, err: {}, busy: {}, sig: '' };
+  var licUrl = {}, licTry = {}, licRun = false, licT = 0, licGen = 0, licDeferT = 0, licCopyT = 0, licPickId = '', licFetching = false, licEls = null;
+  I.pencil = '<svg viewBox="0 0 24 24"><path d="M14.5 5.5l4 4M5 19l.9-3.6L16.2 5.1a1.9 1.9 0 0 1 2.7 0l.1.1a1.9 1.9 0 0 1 0 2.7L8.6 18.1z"/></svg>';
+  I.ext = '<svg viewBox="0 0 24 24"><path d="M7.5 16.5l9-9M9 7.5h7.5V15"/></svg>';
+  I.file = '<svg viewBox="0 0 24 24"><path d="M13.5 4.5H8A2.5 2.5 0 0 0 5.5 7v10A2.5 2.5 0 0 0 8 19.5h8a2.5 2.5 0 0 0 2.5-2.5V9.5z"/><path d="M13.5 4.5v5h5"/></svg>';
+
+  var licIds = function () { return Object.keys(slots).filter(function (id) { var st = slots[id].state; return st === 'locked' || st === 'accepted' || st === 'licensed'; }); };
+  function licDone() { var ids = licIds(); return ids.length > 0 && ids.every(function (id) { return slots[id].state === 'licensed'; }); }
+  var licVisible = function () { return !!dOpen && curTab === 2 && !document.hidden; };
+  var folderName = function () { return lic.folder ? lic.folder.replace(/\/+$/, '').split('/').pop() || lic.folder : 'the folder'; };
+  function licAge(r) { return r.at ? (Date.now() - r.at) / 1000 : (r.opened_ago || 0) + (Date.now() - lic.fetched) / 1000; }
+  /* what a row shows: its status and the line under the code */
+  function licView(id) {
+    var s = slots[id], r = lic.rows[id] || {}, st = s.state === 'licensed' ? 'placed' : (r.state || 'ready'), line = '', warn = false;
+    if (st === 'opened' && !r.file && licAge(r) >= NOTFOUND_AFTER) st = 'notfound';
+    if (lic.busy[id]) line = 'Sending the file';
+    else if (lic.err[id]) { line = lic.err[id]; warn = true; }
+    else if (st === 'placed') line = lic.msg[id] || 'Swapped in';
+    else if (r.problem) { line = r.problem; warn = true; }
+    else if (st === 'downloaded') line = 'Found in ' + folderName();
+    else if (st === 'notfound') { line = lic.watching ? 'Not found in ' + folderName() : 'Not swapped in yet'; warn = true; }
+    else if (st === 'opened') line = 'Waiting for the file';
+    var choose = !lic.busy[id] && st !== 'placed' && (st === 'notfound' || !!lic.err[id] || (!!r.problem && !r.file) || (!!r.problem && st === 'downloaded'));
+    return { st: st, line: line, warn: warn, choose: choose };
+  }
+
+  function buildLicRow(id) {
+    var li = mk('li', 'asp-lr'), th = mk('span', 'asp-lth'), m = mk('div', 'asp-lm'), cd = mk('span', 'asp-lcd'), a = mk('div', 'asp-la');
+    li.dataset.id = id; li.setAttribute('data-r', '');
+    cd.appendChild(mk('code')); cd.appendChild(mk('span', 'asp-lx'));
+    m.appendChild(mk('span', 'asp-lpl')); m.appendChild(mk('span', 'asp-lti')); m.appendChild(cd);
+    a.appendChild(mk('span', 'asp-lchip')); a.appendChild(mk('span', 'asp-lbw'));
+    li.appendChild(th); li.appendChild(m); li.appendChild(a);
+    return li;
+  }
+  function paintLicRow(li, id, animate) {
+    var s = slots[id], c = s.candidates[s.index], v = licView(id), th = q('.asp-lth', li), img = th.firstChild, chp = q('.asp-lchip', li), x = q('.asp-lx', li), bw = q('.asp-lbw', li);
+    if (c) {
+      if (!img) { img = document.createElement('img'); img.referrerPolicy = 'no-referrer'; img.alt = ''; img.draggable = false; th.appendChild(img); }
+      var want = (s.state === 'licensed' && licUrl[id]) || c.img;
+      if (img.getAttribute('src') !== want) img.setAttribute('src', want);
+      var cr = s.crop || {}, o = pickv(cr.x, 50) + '% ' + pickv(cr.y, 50) + '%';
+      img.style.objectPosition = o; img.style.transformOrigin = o; img.style.transform = 'scale(' + pickv(cr.zoom, 1) + ')';
+    } else if (img) img.remove();
+    q('.asp-lpl', li).textContent = s.where || id;
+    var ti = q('.asp-lti', li); ti.textContent = c ? c.title : 'No image chosen'; ti.title = c ? c.title : '';
+    q('code', li).textContent = c ? c.id : '';
+    var changed = chp.dataset.st !== v.st;
+    li.dataset.st = v.st; chp.dataset.st = v.st;
+    if (changed) {
+      chp.textContent = LCHIP[v.st];
+      if (v.st === 'placed') chp.insertBefore(h(I.check), chp.firstChild);
+    }
+    if (x.textContent !== v.line) x.textContent = v.line;
+    x.dataset.k = v.warn ? 'nf' : '';
+    var cur_ = q('.asp-lbtn', bw), kind = v.choose ? 'choose' : 'open', t = c ? c.title : id;
+    if (!cur_ || cur_.dataset.lact !== kind) {
+      var had = cur_ && cur_ === document.activeElement;
+      bw.textContent = '';
+      var b = mk('button', 'asp-lbtn'); b.type = 'button'; b.dataset.lact = kind;
+      if (kind === 'choose') { b.setAttribute('aria-label', 'Choose the downloaded file for ' + t); b.appendChild(h(I.file)); b.appendChild(document.createTextNode('Choose file')); }
+      else { b.setAttribute('aria-label', 'Open on Envato: ' + t + ' (new tab)'); b.appendChild(document.createTextNode('Open')); b.appendChild(h(I.ext)); }
+      bw.appendChild(b);
+      if (had) b.focus({ preventScroll: true });
+    }
+    q('.asp-lbtn', bw).disabled = !!lic.busy[id];
+    if (changed && animate && !reduce.matches) {
+      chp.animate([{ opacity: 0, filter: 'blur(2px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: 180, easing: EASE_OUT });
+      x.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+      if (v.st === 'placed') {
+        var pth = q('path', chp);
+        if (pth) { pth.style.strokeDasharray = 20; pth.animate([{ strokeDashoffset: 20 }, { strokeDashoffset: 0 }], { duration: 260, delay: 60, easing: EASE_OUT, fill: 'backwards' }); }
+      }
+    }
+    if (s.state === 'licensed' && !licTry[id]) probeLicensed(id, false);
+  }
+
+  function morphPane(mutate) {
+    if (!dOpen || reduce.matches || curTab !== 2) { mutate(); return; }
+    var my = ++hGen, from = pbox.getBoundingClientRect().height;
+    mutate();
+    easeHeight(from, dpanes[2].getBoundingClientRect().height, my, null);
+  }
   function renderLicense() {
-    var list = q('.asp-lic-list'), empty = q('.asp-lic-empty');
-    list.hidden = !list.children.length; empty.hidden = !!list.children.length;
+    if (!licEls) return;
+    var L = licEls, ids = licIds(), done = licDone(), show = lic.loaded && ids.length > 0;
+    var sig = [ids.length, done ? 1 : 0, lic.loaded ? 1 : 0, lic.noteText ? 1 : 0, lic.watching ? 1 : 0, lic.problem ? 1 : 0].join('.');
+    var structural = sig !== lic.sig;
+    if (structural && hAnim && hAnim.playState === 'running' && licVisible()) { clearTimeout(licDeferT); licDeferT = setTimeout(renderLicense, 60); return; }   // after the motion that is running
+    var run = function () {
+      lic.sig = sig;
+      L.empty.hidden = show || !(lic.loaded || lic.failed);
+      q('p', L.empty).textContent = lic.failed && !lic.loaded ? 'The helper did not answer, so the list cannot be read yet.' : 'Lock a slot to add it here. Each locked image gets a row with a button that opens it on Envato.';
+      L.proj.hidden = L.hint.hidden = L.list.hidden = !show;
+      L.watch.hidden = !show || done;
+      L.watch.dataset.on = lic.watching && !lic.problem ? '1' : '0';
+      L.wt.textContent = lic.problem ? lic.problem : lic.watching ? 'Watching ' + folderName() + ' for these files' : 'Not watching for downloads. Start the helper with --watch, or choose each file.';
+      L.note.hidden = !lic.noteText; if (lic.noteText) L.note.textContent = lic.noteText;
+      L.ft.hidden = !show;
+      L.msg.hidden = !done;
+      if (done) L.msg.textContent = 'All ' + ids.length + ' in place. The site can be built.';
+      L.all.hidden = L.next.hidden = done;
+      var ready = ids.filter(function (id) { return licView(id).st === 'ready'; }).length;
+      L.all.disabled = L.next.disabled = !ready;
+      L.next.setAttribute('aria-label', ready ? 'Open next on Envato (new tab), ' + ready + ' ready' : 'Nothing left to open');
+      if (!lic.editing) L.nm.textContent = lic.project;
+      L.nm.hidden = lic.editing; L.inp.hidden = !lic.editing;
+      L.edit.disabled = L.copy.disabled = !lic.loaded;
+      L.edit.setAttribute('aria-label', lic.editing ? 'Save the project name' : 'Edit the project name');
+      L.edit.textContent = ''; L.edit.appendChild(h(lic.editing ? I.check : I.pencil));
+      var have = {};
+      Array.prototype.forEach.call(L.list.children, function (li) { have[li.dataset.id] = li; });
+      ids.forEach(function (id, i) {
+        var li = have[id] || buildLicRow(id), fresh = !have[id];
+        paintLicRow(li, id, !fresh && lic.loaded);
+        if (L.list.children[i] !== li) L.list.insertBefore(li, L.list.children[i] || null);
+        delete have[id];
+      });
+      Object.keys(have).forEach(function (id) { have[id].remove(); });
+    };
+    var focused = L.root.contains(document.activeElement) ? document.activeElement : null;
+    if (structural && licVisible()) morphPane(run); else run();
+    if (focused && !focused.isConnected && licVisible()) (!L.next.hidden && !L.next.disabled ? L.next : L.edit).focus({ preventScroll: true });
+    paintCounts();
+  }
+
+  /* ---- reading the helper: once on opening the panel, then every second while the tab shows ---- */
+  function licApply(j) {
+    var rows = {}, placed = [];
+    (j.rows || []).forEach(function (r) { rows[r.slot] = r; if (r.state === 'placed' && slots[r.slot] && slots[r.slot].state !== 'licensed') placed.push(r.slot); });
+    lic.rows = rows; lic.loaded = true; lic.failed = false; lic.fetched = Date.now();
+    lic.custom = !!j.custom; lic.folder = j.folder || ''; lic.watching = !!j.watching; lic.problem = j.problem || '';
+    if (!lic.editing) lic.project = j.project || '';
+    Object.keys(lic.err).forEach(function (id) { if (rows[id] && rows[id].state === 'placed') delete lic.err[id]; });
+    if (placed.length) licPlaced(placed);
+    renderLicense();
+  }
+  function licPlaced(ids) {
+    if (licFetching) return;
+    licFetching = true;
+    fetch(BASE + '/slots.json').then(function (r) { return r.json(); }).then(function (data) {
+      var inc = data.slots || {};
+      ids.forEach(function (id) {
+        var n = inc[id]; if (!n || n.state !== 'licensed' || !slots[id]) return;
+        slots[id].state = 'licensed'; slots[id].file = n.file; slots[id].source = n.source; slots[id].licensed_at = n.licensed_at;
+        licTry[id] = ''; probeLicensed(id, true);
+      });
+      renderList(); renderLicense();
+    }).catch(function () { /* the next poll sees it again */ }).then(function () { licFetching = false; });
+  }
+  function licFetch() {
+    return api('GET', '/api/license').then(licApply, function () { if (!lic.loaded) { lic.failed = true; renderLicense(); } });
+  }
+  function licTick() {
+    var my = licGen;
+    licFetch().then(function () { if (my === licGen && licRun) licT = setTimeout(licTick, 1000); });
+  }
+  function licSync() {
+    if (licVisible()) { if (!licRun) { licRun = true; licTick(); } }
+    else { licRun = false; clearTimeout(licT); licGen++; }
+  }
+
+  /* ---- the slot on the page, once its licensed file is in ---- */
+  var licFileUrl = function (f) { f = String(f || '').replace(/^\/+/, ''); if (f.indexOf('public/') === 0) f = f.slice(7); return f ? '/' + f.split('/').map(encodeURIComponent).join('/') : ''; };
+  function probeLicensed(id, live) {
+    var s = slots[id], url = licFileUrl(s && s.file);
+    if (!url || licTry[id] === 'pending') return;
+    licTry[id] = 'pending';
+    var im = new Image();
+    im.onload = function () {
+      licTry[id] = 'ok'; licUrl[id] = url;
+      lic.msg[id] = E[id] || pageEl(id) ? 'Swapped in on the page' : 'Swapped in';
+      var e = E[id];
+      if (e) {
+        draw(id);
+        if (live && !reduce.matches) e.mbox.animate([{ filter: 'blur(3px)' }, { filter: 'blur(0)' }], { duration: 460, easing: EASE_OUT });
+      }
+      renderList(); renderLicense();
+    };
+    im.onerror = function () {
+      licTry[id] = 'no';
+      lic.msg[id] = E[id] || pageEl(id) ? 'Swapped in. The site will show it after a restart or reload.' : 'Swapped in';
+      renderLicense();
+    };
+    im.src = url;
+  }
+
+  /* ---- opening Envato pages: one tab per row, never more than the person pressed ---- */
+  var envUrl = function (id) { var s = slots[id], c = s && s.candidates[s.index]; return c && /^https:\/\/elements\.envato\.com\//.test(c.link) ? c.link : ''; };
+  function openTab(url) {
+    var w = null;
+    try { w = window.open(url, '_blank'); } catch (x) { w = null; }
+    if (!w || w.closed) return false;
+    try { w.opener = null; } catch (x) { /* cross-origin already */ }
+    return true;
+  }
+  function licMarkOpened(ids) {
+    if (!ids.length) return;
+    var now = Date.now();
+    ids.forEach(function (id) { lic.rows[id] = Object.assign({}, lic.rows[id], { slot: id, state: 'opened', at: now }); delete lic.err[id]; });
+    sr.textContent = ids.length === 1 ? 'Opened on Envato' : 'Opened ' + ids.length + ' on Envato';
+    renderLicense();
+    api('POST', '/api/license/opened', { slots: ids }).catch(function (err) { status('Not saved: ' + err.message, true); setTimeout(function () { status(''); }, 4000); });
+  }
+  var licReady = function () { return licIds().filter(function (id) { return licView(id).st === 'ready'; }); };
+  function licOpen(ids, all) {
+    var ok = [], blocked = 0;
+    ids.forEach(function (id) { var u = envUrl(id); if (u && openTab(u)) ok.push(id); else blocked++; });
+    lic.noteText = blocked ? (all ? 'Your browser blocked the extra tabs. Allow pop-ups for this site (the icon in the address bar), then press Open all again.' : 'Your browser blocked the new tab. Allow pop-ups for this site (the icon in the address bar), then press Open again.') : '';
+    if (blocked) sr.textContent = 'Your browser blocked ' + blocked + (blocked === 1 ? ' tab' : ' tabs');
+    licMarkOpened(ok);
+    if (!ok.length) renderLicense();
+  }
+
+  /* ---- the project name, Copy, and Choose file ---- */
+  function licSaveName() {
+    var v = licEls.inp.value.trim().replace(/\s+/g, ' ');
+    if (v === lic.project) { licEdit(false); return; }
+    api('POST', '/api/license/project', { name: v }).then(function (j) {
+      lic.project = j.project; lic.custom = !!j.custom; licEdit(false);
+    }, function (err) { status('Name not saved: ' + err.message, true); setTimeout(function () { status(''); }, 4000); licEls.inp.focus(); });
+  }
+  function licEdit(on) {
+    lic.editing = on;
+    renderLicense();
+    if (on) { licEls.inp.value = lic.project; licEls.inp.focus(); licEls.inp.select(); }
+    else if (licEls.root.contains(document.activeElement) || document.activeElement === document.body) licEls.edit.focus({ preventScroll: true });
+  }
+  function licCopy() {
+    var b = licEls.copy, lab = q('span', b);
+    copyText(lic.project);
+    b.dataset.done = '1'; lab.textContent = 'Copied';
+    if (!reduce.matches) lab.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
+    sr.textContent = 'Copied: ' + lic.project;
+    clearTimeout(licCopyT);
+    licCopyT = setTimeout(function () { b.dataset.done = '0'; lab.textContent = 'Copy'; }, 1600);
+  }
+  function licSend(id, file) {
+    var ext = (/\.[A-Za-z0-9]+$/.exec(file.name) || [''])[0].toLowerCase();
+    if (ext === '.zip') { lic.err[id] = 'That is a zip. Unzip it and choose the image inside.'; renderLicense(); return; }
+    if (['.jpg', '.jpeg', '.png', '.webp', '.tif', '.tiff'].indexOf(ext) < 0) { lic.err[id] = 'Choose a JPEG, PNG, WebP or TIFF image.'; renderLicense(); return; }
+    if (file.size > MAX_PICK) { lic.err[id] = 'That file is over ' + (MAX_PICK / 1048576) + ' MB.'; renderLicense(); return; }
+    delete lic.err[id]; lic.busy[id] = true; renderLicense();
+    fetch(BASE + '/api/slots/' + encodeURIComponent(id) + '/file?name=' + encodeURIComponent(file.name), { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { if (!r.ok) throw new Error(j.error || ('HTTP ' + r.status)); return j; }); })
+      .then(function () { delete lic.busy[id]; return licFetch(); }, function (err) { delete lic.busy[id]; lic.err[id] = err.message; renderLicense(); });
+  }
+
+  function buildLicense() {
+    var L = licEls = { root: q('#asp-lic') };
+    L.proj = q('.asp-lproj', L.root); L.nm = q('.asp-lnm', L.root); L.inp = q('.asp-lin', L.root); L.edit = q('[data-lact="edit"]', L.root); L.copy = q('[data-lact="copy"]', L.root);
+    L.hint = q('.asp-lhint', L.root); L.watch = q('.asp-lwatch', L.root); L.wt = q('.asp-lwt', L.root); L.list = q('.asp-lic-list', L.root); L.note = q('.asp-lnote', L.root);
+    L.ft = q('.asp-lft', L.root); L.msg = q('.asp-lmsg', L.root); L.all = q('[data-lact="all"]', L.root); L.next = q('[data-lact="next"]', L.root);
+    L.file = q('.asp-lfile', L.root); L.empty = q('.asp-lic-empty', L.root);
+    L.root.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-lact]'); if (!b || b.disabled) return;
+      var a = b.dataset.lact, li = b.closest('.asp-lr'), id = li && li.dataset.id;
+      if (a === 'open' && id) { licOpen([id], false); return; }
+      if (a === 'next') { var r = licReady()[0]; if (r) licOpen([r], false); return; }
+      if (a === 'all') { var all = licReady(); if (all.length) licOpen(all, true); return; }
+      if (a === 'choose' && id) { licPickId = id; L.file.value = ''; L.file.click(); return; }
+      if (a === 'copy') { licCopy(); return; }
+      if (a === 'edit') { if (lic.editing) licSaveName(); else licEdit(true); }
+    });
+    L.file.addEventListener('change', function () { var f = L.file.files && L.file.files[0], id = licPickId; licPickId = ''; if (f && id && slots[id]) licSend(id, f); });
+    L.inp.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); licSaveName(); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); licEdit(false); }
+    });
+    document.addEventListener('visibilitychange', licSync);
   }
 
   /* the Activity list: the request log, as rows */
@@ -1216,6 +1586,7 @@
     tind.style.transform = 'translateX(' + (i * 100) + '%)';
     if (focus) tabs[i].focus();
     curTab = i;
+    licSync();
     fades.forEach(function (f) { f.cancel(); }); fades = [];
     var my = ++hGen;
     if (!dOpen || reduce.matches) {
@@ -1341,6 +1712,8 @@
     }
     drwRipple();
     tabs[curTab].focus({ preventScroll: true });
+    root.classList.toggle('asp-devgap', !!document.querySelector('nextjs-portal'));
+    licFetch(); licSync();
   }
   function closeDrawer(returnFocus) {
     if (!dOpen) return;
@@ -1348,6 +1721,7 @@
     rail.setAttribute('aria-expanded', 'false'); railLabel();
     var hadFocus = drw.contains(document.activeElement);
     drw.inert = true;
+    licSync();
     drw.classList.remove('asp-on');
     html.classList.remove('asp-dwo');
     var done = function () { moving = false; if (!dOpen) { drw.classList.remove('asp-vis'); endPush(); } settled(); };
@@ -1576,6 +1950,8 @@
     clearTimeout(markT); clearTimeout(chipTimer); clearInterval(listenT); if (obs) obs.disconnect();
     if (styleEl) styleEl.remove();
     clearTimeout(dEndTimer); if (endFn) html.removeEventListener('transitionend', endFn);
+    licRun = false; licGen++; clearTimeout(licT); clearTimeout(licDeferT); clearTimeout(licCopyT); licEls = null;
+    document.removeEventListener('visibilitychange', licSync);
     html.classList.remove('asp-dw', 'asp-dwo'); html.style.removeProperty('--asp-ml'); if (!html.getAttribute('style')) html.removeAttribute('style');
     unmarkFixed(); pushed = dOpen = false;
     root.remove(); root = null; chipEl = kbEl = null; fctx = null;
@@ -1920,8 +2296,9 @@
     tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]')); dpanes = Array.prototype.slice.call(root.querySelectorAll('.asp-dpane')); slotUl = q('.asp-slist'); alertUl = q('.asp-alist');
     sr = q('.asp-sr');
     wire();
+    buildLicense();
     scan();
-    renderList(); renderLicense();
+    renderList();
     root.classList.toggle('asp-devgap', !!document.querySelector('nextjs-portal'));
     syncConn();
     refreshListener();

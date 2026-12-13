@@ -44,8 +44,7 @@ is `envato-slots.json` at the project root (`--slots-file` or `$ENVATO_SLOTS_FIL
    on 127.0.0.1 only, answers only the named origins, and saves the person's choices to the slot file.
 5. A slim tab on the left edge of the page (the slot and to-license counts, and the connection dot) opens a side
    panel that pushes the page to the right: Slots (every slot with its thumbnail, place, state and candidate
-   count; a click scrolls to the slot and opens its strip), Activity (the request log) and License (empty until
-   the licensing list arrives). On a phone it is a bottom sheet. The person clicks a slot in the browser to open its strip: Images (6 candidates at a time), Position
+   count; a click scrolls to the slot and opens its strip), Activity (the request log) and License (the licensing list). On a phone it is a bottom sheet. The person clicks a slot in the browser to open its strip: Images (6 candidates at a time), Position
    (focus puck, zoom, fill or fit, flip, corner radius), Colour, Scrim, Effects, Compare, Lock and the
    Envato button (opens the item in a new tab and marks the slot accepted). Each treatment drawer has its
    own Reset. Everything saves to the slot file, including the optional `look`. `slots.py list` shows
@@ -57,7 +56,18 @@ is `envato-slots.json` at the project root (`--slots-file` or `$ENVATO_SLOTS_FIL
    pages (or a variation of its query, and the brief after the colon), then
    `slots.py fill X <file> --append`. Tell them to open the Images drawer and press More. Never swap the
    candidates out from under a locked or accepted slot. With the live link below none of this is pasted.
-6. After they license and download: `slots.py swap --from ~/Downloads --to public/images/envato`
+6. **Licensing.** The person opens the panel's License tab: a row per locked image, the project name to copy
+   (Envato asks for it at each download), Open next or Open all (they only open Envato pages in new tabs).
+   Start the watcher so downloads swap in by themselves and no "downloads are in" message is needed:
+   run `slots.py serve --origin ... --watch` (add `--from DIR` if downloads go elsewhere, `--to DIR` for where
+   files are copied). It works only while the License tab is open and never touches a slot that is not locked or
+   accepted. Without `--watch`, or with no tab open, run `slots.py swap --watch` (it stops when nothing is left) or the
+   one-off swap below. A file still downloading, empty or growing is ignored; no match or several leave the slot alone.
+   What stays manual: licensing and downloading on Envato, and Choose file when no file matched (images only; unzip a
+   zip first). Rows are Ready, Opened, Downloaded or In place and move only on real events. `slots.py project` sets the
+   project name. Unverified with a paid account: that downloaded file names contain the item code (the swap falls back to
+   the name slug, then Choose file) and that Envato asks for a project name.
+   One-off: `slots.py swap --from ~/Downloads --to public/images/envato`
    (`--dry-run` first if unsure). It matches by item code, then link slug, takes the largest image
    from a zip safely, copies (never moves) into `--to`, and marks the slot licensed. A slot with no
    or several matches is left alone and the command prints `swap --slot X --file PATH`.

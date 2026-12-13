@@ -263,7 +263,7 @@ hotlinked and never copied. In development, hover any other image for a "Find op
 Find more in a slot's Images drawer: the request goes to the local helper and to a Claude Code session
 listening with `slots.py wait`, which searches Envato, creates or fills the slot and reports back (the
 strip shows Sent, Searching, N added; a green dot on the page's edge tab says a session is listening, and with none the request is
-copied instead). A slim tab on the left edge opens a side panel that pushes the page aside: every slot, the request log and (soon) the licensing list. See `skills/asset-slots/SKILL.md` (#78, #81).
+copied instead). A slim tab on the left edge opens a side panel that pushes the page aside: every slot, the request log and the License list (every locked image with its Envato item code, a project name to copy, Open next and Open all, and downloads that swap in by themselves when the helper runs with `--watch`). See `skills/asset-slots/SKILL.md` (#78, #81).
 
 ## Envato's terms
 

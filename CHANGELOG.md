@@ -9,6 +9,29 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: license every chosen image in one pass (#83)
+
+- The License tab now lists every locked or accepted slot, and every licensed one, with its picture and crop,
+  where it sits, its title, its Envato item code and a status: Ready, Opened, Downloaded or In place. When every
+  row is in place the tab says so and that the site can be built.
+- Statuses only follow real events. Open opens the item's Envato page in a new tab and marks the row Opened (kept
+  in `.envato-slots/`, so a reload keeps it). Downloaded means a file with the item code is in the watched folder;
+  In place means the helper swapped it in. There is no way to move a row on by hand.
+- The license project name Envato asks for sits at the top (default: the site's `package.json` name made readable,
+  else the folder name) with Copy and an edit pencil. It is saved in the slot file as `license_project`.
+- Open next opens one Ready row per click. Open all opens every Ready row; if the browser blocks the extra tabs the
+  list explains how to allow pop-ups and the blocked rows stay Ready.
+- `slots.py swap --watch` swaps each download in as it lands, and `slots.py serve --watch` does the same while the
+  License tab is open (off unless asked, so the helper never copies from Downloads unattended). Files still
+  downloading, empty or growing are left alone; no match or several matches leave the slot alone and say so.
+  `serve` also takes `--from`, `--to` and `--resize`. `slots.py project` shows or sets the project name.
+- A row with no file a minute after Opened (or with several matches) offers Choose file: pick the downloaded image
+  and the helper installs it like `swap --slot ID --file PATH`. Images only (unzip a zip first).
+- Once a row is in place the slot on the page shows the licensed file; if the page cannot load it the row says the
+  site will show it after a restart or reload.
+- Unverified with a paid account: that Envato's downloaded file names contain the item code, and that Envato asks
+  for a project name at download.
+
 ### Added: a side panel that pushes the page (#85)
 
 - The slots pill at the bottom left is gone. A slim tab on the left edge of the page shows the slot count, how

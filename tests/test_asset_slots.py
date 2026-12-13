@@ -10,7 +10,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
+import urllib.parse
 import zipfile
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -925,6 +927,450 @@ class StyleWait(LiveLink):
         self.assertEqual((c["slot"], c["tool"]), (None, "search_graphics"))
         self.assertEqual([n["slot"] for n in c["neighbours"]], ["hero"])
         self.assertTrue(c["reuse"])
+
+JPG = b"\xff\xd8\xff\xe0" + b"0" * 64
+PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
+
+
+class LicenseProject(Base):
+    """Issue 83: the license project name, saved in the slot file and checked strictly."""
+
+    def test_validation(self):
+        for good in ("Vaultia website", "A", "x" * 80, "Café & Co"):
+            slots.check_project(good)
+        for bad in ("", " ", " x", "x ", "x" * 81, "line\nbreak", "tab\there", "nul\x00", "del\x7f", "c1\x85x", None, 7, ["a"], {}):
+            with self.assertRaises(slots.SlotError, msg=repr(bad)):
+                slots.check_project(bad)
+
+    def test_saved_in_the_slot_file_and_refused_when_bad(self):
+        self.put()
+        code, out, _ = self.cli("project", "Vaultia website")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.data()["license_project"], "Vaultia website")
+        self.assertEqual(self.cli("project")[1].strip(), "Vaultia website")
+        code, _, err = self.cli("project", "x" * 81)
+        self.assertEqual(code, 2)
+        d = self.data(); d["license_project"] = "bad\nname"
+        self.file.write_text(json.dumps(d))
+        self.assertEqual(self.cli("list")[0], 2)                            # a hand-edited bad value is refused on load
+        d["license_project"] = "ok"; self.file.write_text(json.dumps(d))
+        self.assertEqual(self.cli("project", "--clear")[0], 0)
+        self.assertNotIn("license_project", self.data())
+
+    def test_default_is_the_sites_name(self):
+        site = self.dir / "my-cool_site"
+        site.mkdir()
+        self.assertEqual(slots.default_project(site), "My cool site")        # no package.json: the folder name, made readable
+        (site / "package.json").write_text(json.dumps({"name": "@acme/vaultia-website"}))
+        self.assertEqual(slots.default_project(site), "Vaultia website")
+        (site / "package.json").write_text("{not json")
+        self.assertEqual(slots.default_project(site), "My cool site")
+        (site / "package.json").write_text(json.dumps({"name": 5}))
+        self.assertEqual(slots.default_project(site), "My cool site")
+
+
+class LicenseHelper(Base):
+    """Issue 83: the status endpoint, Opened, the project name and Choose file."""
+    ORIGIN = Helper.ORIGIN
+    call = Helper.call
+
+    def setUp(self):
+        Base.setUp(self)
+        self.put(state="locked")
+        self.dl = self.dir / "dl"
+        self.dl.mkdir()
+        self.start()
+
+    def start(self, **kw):
+        self.server = slots.serve(self.file, 0, {self.ORIGIN}, 3600, swap={"root": self.dir, "from": self.dl, "to": "public/img"}, **kw)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def stop(self):
+        self.server.shutdown(); self.server.server_close()
+
+    O = {"Origin": Helper.ORIGIN}
+
+    def status(self):
+        r, data = self.call("GET", "/api/license", None, self.O)
+        self.assertEqual(r.status, 200, data)
+        return json.loads(data)
+
+    def test_status_and_its_origin_rule(self):
+        r, _ = self.call("GET", "/api/license")
+        self.assertEqual(r.status, 403)                                       # no Origin
+        r, _ = self.call("GET", "/api/license", None, {"Origin": "http://evil.example"})
+        self.assertEqual(r.status, 403)
+        r, _ = self.call("GET", "/api/license", None, self.O, host="evil.example")
+        self.assertEqual(r.status, 403)
+        j = self.status()
+        self.assertEqual([(x["slot"], x["item"], x["state"]) for x in j["rows"]], [("hero", "AB00001", "ready")])
+        self.assertFalse(j["watching"])
+        self.assertFalse(j["all_done"])
+        self.assertEqual(j["project"], slots.default_project(self.dir))
+        self.assertFalse(j["custom"])
+        r, _ = self.call("OPTIONS", "/api/license", None, {"Origin": self.ORIGIN})
+        self.assertEqual(r.status, 204)
+        self.assertNotIn("token", json.dumps(j))
+
+    def test_only_locked_accepted_and_licensed_slots_have_rows(self):
+        d = self.data()
+        d["slots"]["hero"]["state"] = "draft"
+        self.file.write_text(json.dumps(d))
+        self.assertEqual(self.status()["rows"], [])
+        d["slots"]["hero"].update(state="licensed", file="public/img/h.jpg", source="h.jpg", licensed_at="2026-01-01")
+        self.file.write_text(json.dumps(d))
+        j = self.status()
+        self.assertEqual([(x["state"], x["file"]) for x in j["rows"]], [("placed", "public/img/h.jpg")])
+        self.assertTrue(j["all_done"])
+
+    def test_opened_is_kept_beside_the_queue_and_survives_a_restart(self):
+        r, data = self.call("POST", "/api/license/opened", {"slots": ["hero"]}, self.O)
+        self.assertEqual((r.status, json.loads(data)["opened"]), (200, ["hero"]), data)
+        row = self.status()["rows"][0]
+        self.assertEqual(row["state"], "opened")
+        self.assertIsNotNone(row["opened_ago"])
+        f = self.dir / ".envato-slots" / "license.json"
+        self.assertEqual(oct(f.stat().st_mode & 0o777), "0o600")
+        self.stop()
+        self.start()
+        self.assertEqual(self.status()["rows"][0]["state"], "opened")           # a reload or a restart keeps it
+        d = self.data(); d["slots"]["hero"]["index"] = 1; self.file.write_text(json.dumps(d))
+        self.assertEqual(self.status()["rows"][0]["state"], "ready")            # another picture: opened no longer holds
+
+    def test_opened_refusals(self):
+        before = None
+        for body in ({}, {"slots": []}, {"slots": "hero"}, {"slots": [1]}, {"slots": ["nope"]}, {"slots": ["hero"], "x": 1}, {"slots": ["hero"] * 61}):
+            r, _ = self.call("POST", "/api/license/opened", body, self.O)
+            self.assertEqual(r.status, 400, body)
+        r, _ = self.call("POST", "/api/license/opened", {"slots": ["hero"]})
+        self.assertEqual(r.status, 403)
+        d = self.data(); d["slots"]["hero"]["state"] = "draft"; self.file.write_text(json.dumps(d))
+        r, _ = self.call("POST", "/api/license/opened", {"slots": ["hero"]}, self.O)
+        self.assertEqual(r.status, 400)                                          # a draft has no row to open
+        self.assertFalse((self.dir / ".envato-slots" / "license.json").exists())
+
+    def test_project_name_set_clear_and_refused(self):
+        r, data = self.call("POST", "/api/license/project", {"name": "Vaultia website"}, self.O)
+        self.assertEqual((r.status, json.loads(data)["project"], json.loads(data)["custom"]), (200, "Vaultia website", True))
+        self.assertEqual(self.data()["license_project"], "Vaultia website")
+        self.assertEqual(self.status()["project"], "Vaultia website")
+        for bad in ({"name": "x" * 81}, {"name": "a\nb"}, {"name": 5}, {"name": " pad"}, {}, {"name": "ok", "extra": 1}):
+            r, _ = self.call("POST", "/api/license/project", bad, self.O)
+            self.assertEqual(r.status, 400, bad)
+        self.assertEqual(self.data()["license_project"], "Vaultia website")
+        r, _ = self.call("POST", "/api/license/project", {"name": "Other"})
+        self.assertEqual(r.status, 403)
+        r, data = self.call("POST", "/api/license/project", {"name": ""}, self.O)
+        self.assertEqual((r.status, json.loads(data)["custom"]), (200, False))
+        self.assertNotIn("license_project", self.data())
+
+    def upload(self, body, name="photo.jpg", slot="hero", origin=Helper.ORIGIN, ctype="application/octet-stream", length=None):
+        h = {"Origin": origin} if origin else {}
+        h["Content-Type"] = ctype
+        if length is not None:
+            h["Content-Length"] = str(length)
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        h["Host"] = f"127.0.0.1:{self.port}"
+        c.request("POST", f"/api/slots/{slot}/file?name={urllib.parse.quote(name)}", body=body, headers=h)
+        r = c.getresponse(); data = r.read(); c.close()
+        return r.status, json.loads(data)
+
+    def test_choose_file_installs_like_swap(self):
+        code, j = self.upload(JPG, "Downloaded Photo (1).JPG")
+        self.assertEqual(code, 200, j)
+        s = self.data()["slots"]["hero"]
+        self.assertEqual((s["state"], s["file"], s["source"]), ("licensed", "public/img/hero-AB00001.jpg", "Downloaded Photo (1).JPG"))
+        self.assertEqual((self.dir / s["file"]).read_bytes(), JPG)
+        self.assertEqual(list((self.dir / ".envato-slots").glob("up-*")), [])    # no temp copy is left
+        self.assertEqual(oct((self.dir / s["file"]).stat().st_mode & 0o777)[-3:], oct((self.dir / s["file"]).stat().st_mode & 0o777)[-3:])
+        code, j = self.upload(PNG, "again.png")
+        self.assertEqual(code, 409, j)                                           # licensed now: swap alone settled it
+
+    def test_choose_file_refusals(self):
+        before = self.data()
+        cases = [("no origin", dict(origin=None), 403), ("other origin", dict(origin="http://evil.example"), 403),
+                 ("zip", dict(body=b"PK\x03\x04" + b"0" * 20, name="a.zip"), 415), ("svg", dict(body=b"<svg/>", name="a.svg"), 415),
+                 ("no extension", dict(name="photo"), 415), ("jpg that is not", dict(body=b"GIF89a" + b"0" * 20), 415),
+                 ("png named jpg", dict(body=PNG), 415), ("webp that is not", dict(body=JPG, name="a.webp"), 415),
+                 ("wrong type", dict(ctype="application/json"), 415), ("empty", dict(body=b""), 413),
+                 ("no slot", dict(slot="nope"), 404)]
+        for label, kw, want in cases:
+            kw = dict(dict(body=JPG), **kw)
+            self.assertEqual(self.upload(**kw)[0], want, label)
+        self.assertEqual(self.data(), before)
+        self.assertFalse((self.dir / "public").exists())
+        old = slots.MAX_UPLOAD
+        slots.MAX_UPLOAD = 100
+        try:
+            self.assertEqual(self.upload(JPG + b"1" * 100)[0], 413)
+        finally:
+            slots.MAX_UPLOAD = old
+        d = self.data(); d["slots"]["hero"]["state"] = "draft"; self.file.write_text(json.dumps(d))
+        self.assertEqual(self.upload(JPG)[0], 409)                               # a draft is not licensed from a picked file
+        self.assertFalse((self.dir / "public").exists())
+
+    def test_a_file_that_stops_arriving_is_refused_and_leaves_nothing(self):
+        import socket
+        sk = socket.create_connection(("127.0.0.1", self.port), timeout=5)
+        sk.sendall((f"POST /api/slots/hero/file?name=a.jpg HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nOrigin: {self.ORIGIN}\r\n"
+                    f"Content-Type: application/octet-stream\r\nContent-Length: {len(JPG) + 50}\r\n\r\n").encode() + JPG)
+        sk.shutdown(socket.SHUT_WR)
+        reply = sk.recv(4096).decode()
+        sk.close()
+        self.assertIn(" 400 ", reply.split("\r\n")[0])
+        self.assertEqual((self.data()["slots"]["hero"]["state"], list((self.dir / ".envato-slots").glob("up-*"))), ("locked", []))
+
+    def test_webp_and_tiff_pass_their_magic_bytes(self):
+        self.assertTrue(slots.magic_ok(".webp", b"RIFF\x10\x00\x00\x00WEBPVP8 "))
+        self.assertFalse(slots.magic_ok(".webp", b"RIFF\x10\x00\x00\x00WAVEfmt "))
+        self.assertTrue(slots.magic_ok(".tif", b"II*\x00" + b"0" * 12) and slots.magic_ok(".tiff", b"MM\x00*" + b"0" * 12))
+        self.assertFalse(slots.magic_ok(".png", JPG[:16]))
+
+    def test_without_watch_the_helper_never_looks_in_the_folder(self):
+        (self.dl / "photo-number-1-ab00001.jpg").write_bytes(JPG)
+        for _ in range(3):
+            j = self.status()
+            time.sleep(0.25)
+        self.assertEqual((j["rows"][0]["state"], self.data()["slots"]["hero"]["state"]), ("ready", "locked"))
+        self.assertFalse(j["watching"])
+
+
+class WatcherRules(Base):
+    """Issue 83: what the watcher swaps, what it leaves alone, and what it reports."""
+
+    def setUp(self):
+        super().setUp()
+        self.put(state="locked")
+        self.dl = self.dir / "dl"
+        self.dl.mkdir()
+        self.t = [0.0]
+        self.w = slots.Watcher(self.file, self.dl, self.dir / "public" / "img", self.dir, settle=2.0, clock=lambda: self.t[0])
+
+    def scan(self, advance=0.0):
+        self.t[0] += advance
+        return self.w.scan_once()
+
+    def settled(self):
+        self.scan(); return self.scan(3.0)
+
+    def test_one_match_swaps_once_it_has_settled_and_reports(self):
+        f = self.dl / "photo-number-1-ab00001-original.jpg"
+        f.write_bytes(JPG)
+        self.assertEqual(self.scan(), [])                                        # first sight: not yet
+        self.assertEqual(self.w.rows["hero"]["file"], f.name)                    # a real file: Downloaded
+        self.assertEqual(self.scan(1.0), [])                                     # same size, but not for long enough
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "locked")
+        ev = self.scan(2.0)
+        self.assertEqual([e[0] for e in ev], ["hero"])
+        self.assertIn("public/img/hero-AB00001.jpg", ev[0][1])
+        s = self.data()["slots"]["hero"]
+        self.assertEqual((s["state"], s["source"]), ("licensed", f.name))
+        self.assertEqual((self.dir / s["file"]).read_bytes(), JPG)
+        self.assertTrue(f.exists())                                              # the download stays
+        self.assertEqual(self.w.rows, {})
+        self.assertEqual(self.scan(5.0), [])                                     # nothing more to do
+
+    def test_crop_and_look_are_kept(self):
+        d = self.data(); d["slots"]["hero"].update(crop={"x": 20, "y": 30, "zoom": 2}, look={"radius": 12, "bw": True}); self.file.write_text(json.dumps(d))
+        (self.dl / "x-AB00001.png").write_bytes(PNG)
+        self.settled()
+        s = self.data()["slots"]["hero"]
+        self.assertEqual((s["state"], s["crop"], s["look"]), ("licensed", {"x": 20, "y": 30, "zoom": 2}, {"radius": 12, "bw": True}))
+
+    def test_none_leaves_the_slot_alone(self):
+        (self.dl / "unrelated.jpg").write_bytes(JPG)
+        self.assertEqual(self.settled(), [])
+        self.assertEqual((self.w.rows, self.data()["slots"]["hero"]["state"]), ({}, "locked"))
+
+    def test_several_matches_are_reported_not_swapped(self):
+        (self.dl / "a-AB00001.jpg").write_bytes(JPG)
+        (self.dl / "a-AB00001 (1).jpg").write_bytes(PNG)
+        self.assertEqual(self.settled(), [])
+        row = self.w.rows["hero"]
+        self.assertEqual((row["file"], sorted(row["files"])), (None, ["a-AB00001 (1).jpg", "a-AB00001.jpg"]))
+        self.assertIn("2 files", row["problem"])
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "locked")
+
+    def test_unfinished_downloads_and_hidden_files_are_ignored(self):
+        for n in ("a-AB00001.jpg.crdownload", "a-AB00001.jpg.part", "a-AB00001.download", ".a-AB00001.jpg", "a-AB00001.tmp"):
+            (self.dl / n).write_bytes(JPG)
+        (self.dl / "a-AB00001.download.jpg").mkdir()                              # a folder is never a file
+        self.assertEqual(self.settled(), [])
+        self.assertEqual((self.w.rows, self.data()["slots"]["hero"]["state"]), ({}, "locked"))
+        (self.dl / "a-AB00001.jpg.crdownload").rename(self.dl / "a-AB00001.jpg")  # the browser finishes and renames
+        self.assertEqual([e[0] for e in self.settled()], ["hero"])
+
+    def test_a_file_still_growing_is_not_swapped(self):
+        f = self.dl / "a-AB00001.jpg"
+        f.write_bytes(JPG)
+        self.scan()
+        for i in range(4):                                                        # it keeps changing size, for longer than the settle time
+            with open(f, "ab") as fh:
+                fh.write(b"1" * 10)
+            self.assertEqual(self.scan(1.5), [])
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "locked")
+        self.assertEqual(self.scan(1.0), [])
+        self.assertEqual([e[0] for e in self.scan(2.5)], ["hero"])
+        self.assertEqual((self.dir / self.data()["slots"]["hero"]["file"]).read_bytes(), JPG + b"1" * 40)
+
+    def test_an_empty_file_waits(self):
+        (self.dl / "a-AB00001.jpg").write_bytes(b"")
+        self.assertEqual(self.settled(), [])
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "locked")
+
+    def test_a_slot_that_is_not_pending_is_never_touched(self):
+        (self.dl / "a-AB00001.jpg").write_bytes(JPG)
+        for st in ("draft", "licensed"):
+            d = self.data()
+            d["slots"]["hero"].update(state=st)
+            if st == "licensed":
+                d["slots"]["hero"].update(file="public/old.jpg", source="old.jpg", licensed_at="2026-01-01")
+            self.file.write_text(json.dumps(d))
+            before = self.file.read_text()
+            self.assertEqual(self.settled(), [])
+            self.assertEqual((self.file.read_text(), self.w.rows), (before, {}), st)
+        self.assertFalse((self.dir / "public" / "img").exists())
+
+    def test_the_chosen_picture_changing_while_a_file_waits_swaps_nothing(self):
+        (self.dl / "a-AB00001.jpg").write_bytes(JPG)
+        self.scan()
+        d = self.data(); d["slots"]["hero"]["index"] = 1; self.file.write_text(json.dumps(d))
+        self.assertEqual(self.scan(3.0), [])                                      # the file is for item 1, the slot now wants item 2
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "locked")
+
+    def test_a_bad_zip_is_reported_once_and_left(self):
+        (self.dl / "a-AB00001.zip").write_bytes(b"not a zip at all")
+        self.scan()
+        ev = self.scan(3.0)
+        self.assertEqual([e[0] for e in ev], ["hero"])
+        self.assertIn("hero", self.w.rows)
+        self.assertEqual(self.scan(3.0), [])                                      # not tried again while the file is the same
+        self.assertTrue(self.w.rows["hero"]["problem"])
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "locked")
+
+    def test_a_missing_folder_is_reported(self):
+        self.w.folder = self.dir / "nowhere"
+        self.scan()
+        self.assertIn("not a folder", self.w.error)
+
+
+class WatchModes(Base):
+    """Issue 83: `swap --watch`, and the watcher inside `serve --watch`."""
+
+    def setUp(self):
+        super().setUp()
+        self.put(state="locked")
+        self.dl = self.dir / "dl"
+        self.dl.mkdir()
+
+    def test_swap_watch_swaps_a_dropped_file_and_exits_cleanly(self):
+        p = subprocess.Popen([sys.executable, str(SCRIPTS / "slots.py"), "swap", "--watch", "--from", str(self.dl), "--to", "public/img",
+                              "--poll", "0.1", "--settle", "0.3", "--timeout", "30"], cwd=self.dir, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        time.sleep(0.6)
+        self.assertIsNone(p.poll())                                               # still watching, nothing to swap yet
+        (self.dl / "a-AB00001.jpg").write_bytes(JPG)
+        out, err = p.communicate(timeout=20)
+        self.assertEqual((p.returncode, err), (0, ""), out)
+        self.assertIn("hero: a-AB00001.jpg -> public/img/hero-AB00001.jpg", out)
+        self.assertIn("nothing left to swap", out)
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "licensed")
+
+    def test_swap_watch_stops_on_interrupt_and_on_timeout(self):
+        code, out, err = self.cli("swap", "--watch", "--from", str(self.dl), "--poll", "0.1", "--timeout", "1")
+        self.assertEqual(code, 1, err)
+        self.assertIn("stopped after 1s", out)
+        p = subprocess.Popen([sys.executable, str(SCRIPTS / "slots.py"), "swap", "--watch", "--from", str(self.dl), "--poll", "0.1"], cwd=self.dir,
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.addCleanup(lambda: p.poll() is None and p.kill())
+        time.sleep(1.0)
+        p.send_signal(2)
+        out, err = p.communicate(timeout=10)
+        self.assertEqual(p.returncode, 0, err)
+        self.assertIn("stopped", out)
+
+    def test_swap_watch_with_nothing_to_swap_exits_at_once_and_refuses_other_modes(self):
+        d = self.data(); d["slots"]["hero"]["state"] = "draft"; self.file.write_text(json.dumps(d))
+        code, out, _ = self.cli("swap", "--watch", "--from", str(self.dl))
+        self.assertEqual(code, 0)
+        self.assertIn("nothing left", out)
+        for extra in (["--slot", "hero", "--file", "x.jpg"], ["--dry-run"]):
+            self.assertEqual(self.cli("swap", "--watch", "--from", str(self.dl), *extra)[0], 2)
+        self.assertEqual(self.cli("swap", "--watch", "--from", str(self.dir / "nowhere"))[0], 2)
+
+    def serve(self, **kw):
+        self.server = slots.serve(self.file, 0, {Helper.ORIGIN}, 3600, swap={"root": self.dir, "from": self.dl, "to": "public/img"}, poll=0.1, settle=0.3, **kw)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+
+    def status(self):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        c.request("GET", "/api/license", headers={"Origin": Helper.ORIGIN, "Host": f"127.0.0.1:{self.port}"})
+        r = c.getresponse(); data = r.read(); c.close()
+        return json.loads(data)
+
+    def wait_for(self, state, secs=8):
+        end = time.time() + secs
+        while time.time() < end:
+            j = self.status()
+            if j["rows"][0]["state"] == state:
+                return j
+            time.sleep(0.05)
+        self.fail(f"the row never reached {state}: {self.status()}")
+
+    def test_serve_watch_swaps_while_the_list_is_open_and_goes_ready_downloaded_placed(self):
+        self.serve(watch=True)
+        j = self.status()
+        self.assertEqual((j["watching"], j["rows"][0]["state"], j["folder"] != ""), (True, "ready", True))
+        (self.dl / "a-AB00001.jpg").write_bytes(JPG)
+        seen = []
+        end = time.time() + 8
+        while time.time() < end and (not seen or seen[-1] != "placed"):
+            st = self.status()["rows"][0]["state"]
+            if not seen or seen[-1] != st:
+                seen.append(st)
+            time.sleep(0.03)
+        self.assertEqual(seen, ["ready", "downloaded", "placed"])
+        self.assertTrue(self.status()["all_done"])
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "licensed")
+
+    def test_serve_watch_does_nothing_while_no_page_is_looking(self):
+        self.serve(watch=True)
+        (self.dl / "a-AB00001.jpg").write_bytes(JPG)
+        time.sleep(1.0)
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "locked")         # the list was never opened
+        self.status()
+        self.wait_for("placed")
+
+    def test_serve_without_watch_never_swaps(self):
+        self.serve()
+        (self.dl / "a-AB00001.jpg").write_bytes(JPG)
+        for _ in range(8):
+            self.status(); time.sleep(0.15)
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "locked")
+
+    def test_serve_watch_reports_several_matches(self):
+        self.serve(watch=True)
+        (self.dl / "a-AB00001.jpg").write_bytes(JPG)
+        (self.dl / "b-AB00001.jpg").write_bytes(JPG)
+        end = time.time() + 5
+        row = {}
+        while time.time() < end and not row.get("problem"):
+            row = self.status()["rows"][0]
+            time.sleep(0.05)
+        self.assertEqual((row["state"], row["file"], len(row["files"])), ("ready", None, 2))
+        self.assertIn("2 files", row["problem"])
+        self.assertEqual(self.data()["slots"]["hero"]["state"], "locked")
+
+    def test_serve_flags_exist(self):
+        out = subprocess.run([sys.executable, str(SCRIPTS / "slots.py"), "serve", "--help"], capture_output=True, text=True).stdout
+        for flag in ("--watch", "--from", "--to", "--resize"):
+            self.assertIn(flag, out)
 
 
 if __name__ == "__main__":

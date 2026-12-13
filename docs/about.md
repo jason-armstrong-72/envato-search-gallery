@@ -71,10 +71,15 @@ Envato candidates and you choose in the page, in the development server only.
   session directly. Claude reads your brief and the text around the image, runs the searches, fills
   the slot and reports what it searched, with no copying and pasting.
 - **A side panel** (issue #85): a drawer on the left edge that pushes the page aside, with tabs
-  for every slot, the activity log and licensing (the licensing list itself is issue #83). On a phone
+  for every slot, the activity log and licensing. On a phone
   it is a bottom sheet.
-- **License everything in one pass** (in progress, issue #83): a "Ready to license" list with the
-  project name to copy, Open next or Open all, and downloads that swap themselves in as they land.
+- **License everything in one pass** (issue #83): a License tab with one row per locked image, the
+  project name to copy, Open next or Open all, and downloads that swap themselves in as they land
+  (with `serve --watch`, while the tab is open). Rows only move on real events: Opened when you press
+  Open, Downloaded when a file with the item code appears, In place once it is swapped in. Choose file
+  is the manual fallback. Assumption not yet verified with a paid account: Envato's downloaded file
+  names contain the item code (otherwise the name slug, then Choose file) and Envato asks for a
+  project name at download.
 - **Smarter searches** (in progress): a style note per project (what to aim for and avoid), the
   site's colours as a filter, learning from the images you lock, matching a row of images, and
   illustrations for concept images.

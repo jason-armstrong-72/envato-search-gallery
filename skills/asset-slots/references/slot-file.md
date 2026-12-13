@@ -34,6 +34,10 @@
   sets and shows it. `slots.py fill` drops candidates whose title holds an avoid entry: the whole word or
   phrase, any case, with a plain plural (`clown` drops "Clown" and "Clowns", not "Clowning" or "Clownfish"),
   before the dedupe and the limit of 60, and prints how many and which. `--keep-avoided` keeps them.
+- `license_project` (top level, optional): the project name Envato asks for at each download. Text of 1 to 80
+  characters, one line, no control characters, no leading or trailing space; anything else is refused on every
+  write. Without it the overlay shows the site's `package.json` name made readable, else the folder name.
+  `slots.py project [NAME] [--clear]` sets and shows it.
 - `look` (per slot, optional, may be partial; a missing field means its default, shown above). Checked
   strictly on every write: unknown fields, wrong types, out-of-range numbers and any colour that is not
   `#RRGGBB` are refused.
@@ -126,3 +130,22 @@ long-poll is open or one was answered in the last 75 seconds). The listener (hea
 `Origin`; a wrong or missing token, or any browser origin, gets 403): `GET /api/next?wait=S` (long-poll up
 to 50 s: the oldest pending request, now claimed, or 204), `POST /api/requests/<id>/done` and `/fail`.
 The CLI wraps these: `slots.py wait`, `done`, `fail`, `requests`.
+
+## The License tab's endpoints and watch mode
+
+The page (the named `--origin` only; others get 403): `GET /api/license` returns `{project, custom, folder, watching,
+problem, now, rows: [{slot, item, state, opened_ago, file, files, problem}], all_done}`, where `state` is `ready`,
+`opened`, `downloaded` or `placed` (the slot is licensed). Asking also tells the watcher the list is open.
+`POST /api/license/opened` `{"slots": [ids]}` records that those rows were opened on Envato, in
+`.envato-slots/license.json` (0600); only a locked or accepted slot with a chosen item has a row, and the record
+holds only while that item is chosen. `POST /api/license/project` `{"name": text|""}` sets or clears
+`license_project`. `POST /api/slots/<id>/file?name=NAME` takes the raw bytes of a picked image
+(`application/octet-stream`, up to 100 MB, a JPEG, PNG, WebP or TIFF checked by extension and first bytes, never a zip)
+for a locked or accepted slot and installs it as `swap --slot --file` would. No listener token endpoint changed.
+
+Watch mode (`serve --watch`, or `swap --watch` on its own): each poll, for each locked or accepted slot, files in
+`--from` that match (item code in the name, then the name slug) are looked at; exactly one match whose size and time
+have not changed for `--settle` seconds (default 2) is installed with the slot's crop and look kept and the slot
+marked licensed. `.crdownload`, `.part`, `.download` and hidden files are ignored; none or several matches leave the
+slot alone and are reported. Inside `serve` it runs only while the page has asked for `/api/license` in the last
+10 seconds. Assumption not yet verified with a paid account: Envato's file names contain the item code.

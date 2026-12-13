@@ -985,14 +985,15 @@ class PanelInBrowser(unittest.TestCase):
         self.assertRegex(r["rows"][0], r"\d\d?:\d\d")                               # the time
         self.assertIn("Requests to Claude", r["cap"])
 
-    def test_06_license_tab_is_an_empty_state_with_the_count(self):
+    def test_06_license_tab_lists_the_locked_and_licensed_slots_with_the_count(self):
         self.key("#asp-root [role=tab][aria-selected=true]", "End")
-        r = self.js("""JSON.stringify({text: T.q('#asp-p2').textContent, list: T.q('#asp-root .asp-lic-list').hidden, empty: T.q('#asp-root .asp-lic-empty').hidden,
+        self.wait(0.8)
+        r = self.js("""JSON.stringify({rows: T.qa('#asp-root .asp-lr').map(function (r) { return [r.dataset.st, r.querySelector('.asp-lchip').textContent]; }),
+            list: T.q('#asp-root .asp-lic-list').hidden, empty: T.q('#asp-root .asp-lic-empty').hidden,
             n: T.q('#asp-root [data-n=lic]').textContent, gold: T.q('#asp-root [data-n=lic]').classList.contains('asp-gold'), hdr: T.q('#asp-root .asp-dct').textContent,
             conn: T.q('#asp-root .asp-dconn').textContent, all: T.q('#asp-root .asp-drw').textContent + T.q('#asp-root .asp-rail').getAttribute('aria-label')})""")
-        self.assertIn("lock", r["text"])
-        self.assertIn("coming soon", r["text"])
-        self.assertEqual((r["list"], r["empty"], r["n"], r["gold"]), (True, False, "1", True))   # the one locked slot is not yet licensed
+        self.assertEqual(r["rows"], [["ready", "Ready"], ["placed", "In place"]])        # the locked slot, then the licensed one
+        self.assertEqual((r["list"], r["empty"], r["n"], r["gold"]), (False, True, "1", True))   # the one locked slot is not yet licensed
         self.assertEqual(r["hdr"], "3 slots, 1 to license")
         self.assertEqual(r["conn"], "Not listening: requests are copied")
         self.assertNotRegex(r["all"], "[\u2013\u2014]")                             # no em or en dashes in visible text
@@ -1056,6 +1057,337 @@ class PanelInBrowser(unittest.TestCase):
             marks: document.querySelectorAll('[data-asp-fx],[data-asp-fw]').length, nav: document.getElementById('fixednav').getAttribute('style'), left: document.getElementById('fixednav').getBoundingClientRect().left,
             hl: document.documentElement.getBoundingClientRect().left, ml: getComputedStyle(document.documentElement).marginLeft, ox: getComputedStyle(document.documentElement).overflowX})""")
         self.assertEqual((r["root"], r["cls"], r["st"], r["marks"], r["nav"], r["left"], r["hl"], r["ml"], r["ox"]), (False, "", None, 0, None, 0, 0, "0px", "visible"))
+
+
+# ---- Issue 83: the License tab ----
+
+PNG1 = bytes.fromhex("89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d4944415478da63f8cfc0f01f0005000201a5f645400000000049454e44ae426082")
+
+LICENSE_PAGE = """<!doctype html><meta charset=utf-8><title>license fixture</title>
+<script>
+window.__first = null; window.__loadAt = null;
+addEventListener('load', function () { window.__loadAt = performance.now(); });
+new MutationObserver(function (ms, ob) {
+  if (document.querySelector('#asp-root,.asp-slot,.asp-mbox')) { window.__first = performance.now(); ob.disconnect(); }
+}).observe(document, {childList: true, subtree: true, attributes: true});
+</script>
+<style>body{margin:0;font-family:sans-serif}.box{width:min(400px,calc(100% - 120px));height:200px;margin:30px 60px;position:relative;background:#ccc}</style>
+<div class=box><img id=a data-envato-slot="alpha" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:100%;height:100%"></div>
+<div class=box><img id=b data-envato-slot="bravo" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:100%;height:100%"></div>
+<div class=box><img id=c data-envato-slot="charlie" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:100%;height:100%"></div>
+<div class=box><img id=d data-envato-slot="delta" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:100%;height:100%"></div>
+<div class=box><img id=e data-envato-slot="echo" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:100%;height:100%"></div>
+<div style="height:1200px"></div>
+<script src="http://127.0.0.1:HELPER/overlay.js" defer></script>"""
+
+LHELP = """window.R = {
+  rows: function () { return Array.prototype.map.call(document.querySelectorAll('#asp-root .asp-lr'), function (r) { return {id: r.dataset.id, st: r.dataset.st, chip: r.querySelector('.asp-lchip').textContent, line: r.querySelector('.asp-lx').textContent, btn: r.querySelector('.asp-lbtn').dataset.lact, code: r.querySelector('code').textContent}; }); },
+  opens: [], mode: 'allow',
+  q: function (s) { return document.querySelector('#asp-root ' + s); },
+  pick: function (id, name, bytes) { R.q('.asp-lr[data-id=' + id + '] .asp-lbtn').click(); var dt = new DataTransfer(); dt.items.add(new File([new Uint8Array(bytes)], name));
+    var inp = R.q('.asp-lfile'); inp.files = dt.files; inp.dispatchEvent(new Event('change', {bubbles: true})); }
+};
+window.open = function (u) { window.R.opens.push(u); return window.R.mode === 'allow' ? {closed: false} : null; };
+'1'"""
+
+
+class Dropper(http.server.SimpleHTTPRequestHandler):
+    """The fixture site: serves public/. A request for /img/delta-* is refused, as a site that cannot show a new file yet."""
+    def log_message(self, *a):
+        pass
+
+    def do_GET(self):
+        if self.path.startswith("/img/delta-"):
+            self.send_error(404)
+            return
+        super().do_GET()
+
+
+@unittest.skipUnless(BROWSER, "agent-browser is not installed: the license browser test is skipped")
+class LicenseInBrowser(unittest.TestCase):
+    """Issue 83: the License tab, in a real headless browser. The tests run in order and share the page."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = cls.d = Path(cls.tmp.name)
+        cls.file = d / "envato-slots.json"
+        cls.dl = d / "dl"
+        cls.dl.mkdir()
+        (d / "public").mkdir()
+        (d / "package.json").write_text(json.dumps({"name": "fixture-site"}))
+        slots.save(cls.file, {"version": 1, "slots": {}})
+        data = slots.load(cls.file)
+        for i, (sid, where) in enumerate((("alpha", "Home, hero"), ("bravo", "Home, step 2"), ("charlie", "Home, step 3"), ("delta", "Home, footer"), ("echo", "Home, a draft"))):
+            s = slots.new_slot(where, "q", "photos", {})
+            c = dict(make(i + 1), id=f"AB0000{i + 1}")
+            c["title"] = f"Picture {sid}"
+            s["candidates"] = [c]
+            s["state"] = "draft" if sid == "echo" else "locked"
+            s["crop"] = {"x": 30, "y": 70, "zoom": 1.5}
+            data["slots"][sid] = s
+        slots.save(cls.file, data)
+        cls.page_port, cls.helper_port = StripInBrowser._free(), StripInBrowser._free()
+        cls.helper = slots.serve(cls.file, cls.helper_port, {f"http://127.0.0.1:{cls.page_port}"}, 3600, watch=True, poll=0.15, settle=0.6,
+                                 swap={"root": d, "from": cls.dl, "to": "public/img"})
+        threading.Thread(target=cls.helper.serve_forever, daemon=True).start()
+        (d / "public" / "index.html").write_text(LICENSE_PAGE.replace("HELPER", str(cls.helper_port)))
+        cls.web = http.server.ThreadingHTTPServer(("127.0.0.1", cls.page_port), functools.partial(Dropper, directory=str(d / "public")))
+        threading.Thread(target=cls.web.serve_forever, daemon=True).start()
+        cls.env = {**os.environ, "AGENT_BROWSER_SESSION": f"license-test-{os.getpid()}"}
+        cls.run_browser("open", f"http://127.0.0.1:{cls.page_port}/index.html")
+        cls.run_browser("set", "viewport", "1440", "900")
+        time.sleep(2)
+        cls.run_browser("eval", HELPERS)
+        cls.run_browser("eval", LHELP)
+
+    @classmethod
+    def tearDownClass(cls):
+        subprocess.run([BROWSER, "close"], capture_output=True, env=cls.env, timeout=30)
+        cls.web.shutdown(); cls.web.server_close()
+        cls.helper.shutdown(); cls.helper.server_close()
+        cls.tmp.cleanup()
+
+    run_browser = classmethod(StripInBrowser.run_browser.__func__)
+    js = StripInBrowser.js
+    wait = StripInBrowser.wait
+
+    def rows(self):
+        return {r["id"]: r for r in self.js("JSON.stringify(R.rows())")}
+
+    def until(self, test, secs=10, what="the page"):
+        end = time.time() + secs
+        while time.time() < end:
+            v = test()
+            if v:
+                return v
+            time.sleep(0.15)
+        self.fail(f"timed out waiting for {what}: {self.js('JSON.stringify(R.rows())')}")
+
+    def open_license(self):
+        if not self.js("JSON.stringify(R.q('.asp-drw').classList.contains('asp-on'))"):
+            self.js("R.q('.asp-rail').click(); '1'")
+            self.wait(0.7)
+        self.js("T.qa('#asp-root [role=tab]')[2].click(); '1'")
+        self.wait(0.7)
+
+    def saved(self, sid):
+        return json.loads(self.file.read_text())["slots"][sid]
+
+    def age_opened(self, *ids):
+        """Make these rows look as if they were opened two minutes ago (the page has no clock of its own to move)."""
+        f = self.d / ".envato-slots" / "license.json"
+        j = json.loads(f.read_text())
+        for i in ids:
+            j["opened"][i]["at"] = time.time() - 120
+        f.write_text(json.dumps(j))
+
+    def test_01_the_list_has_a_row_per_locked_slot_and_the_header_counts(self):
+        self.open_license()
+        rows = self.until(lambda: len(self.rows()) == 4 and self.rows(), what="four rows")
+        self.assertEqual(list(rows), ["alpha", "bravo", "charlie", "delta"])        # the draft has no row
+        self.assertTrue(all(r["st"] == "ready" and r["chip"] == "Ready" and r["btn"] == "open" for r in rows.values()))
+        self.assertEqual([r["code"] for r in rows.values()], ["AB00001", "AB00002", "AB00003", "AB00004"])
+        r = self.js("""JSON.stringify({pl: T.q('#asp-root .asp-lpl').textContent, ti: T.q('#asp-root .asp-lti').textContent, th: T.q('#asp-root .asp-lth img').getAttribute('src'),
+            pos: T.q('#asp-root .asp-lth img').style.objectPosition, sc: T.q('#asp-root .asp-lth img').style.transform, rp: T.q('#asp-root .asp-lth img').referrerPolicy,
+            proj: T.q('#asp-root .asp-lnm').textContent, hint: T.q('#asp-root .asp-lhint').textContent, watch: T.q('#asp-root .asp-lwt').textContent,
+            tab: T.q('#asp-root [data-n=lic]').textContent, hdr: T.q('#asp-root .asp-dct').textContent, rail: T.q('#asp-root .asp-rail-l').textContent,
+            all: T.q('#asp-root .asp-lft').textContent, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth})""")
+        self.assertEqual((r["pl"], r["ti"]), ("Home, hero", "Picture alpha"))
+        self.assertIn("envatousercontent.com", r["th"])                               # hotlinked preview, never copied
+        self.assertEqual((r["pos"], r["sc"], r["rp"]), ("30% 70%", "scale(1.5)", "no-referrer"))   # the thumbnail keeps the crop
+        self.assertEqual(r["proj"], "Fixture site")                                   # the default: package.json name, made readable
+        self.assertEqual(r["hint"], "Envato asks for a project name when you download. Use the same one each time.")
+        self.assertEqual(r["watch"], "Watching dl for these files")
+        self.assertEqual((r["tab"], r["hdr"], r["rail"]), ("4", "5 slots, 4 to license", "4"))
+        self.assertIn("Open all", r["all"]); self.assertIn("Open next", r["all"])
+        self.assertLessEqual(r["sw"], r["cw"])
+
+    def test_02_no_simulate_or_mark_licensed_and_no_dashes_anywhere(self):
+        r = self.js("""JSON.stringify({html: document.getElementById('asp-root').outerHTML.toLowerCase(), text: T.q('.asp-drw').textContent})""")
+        for bad in ("simulate", "mark licensed", "mark as licensed", "mockup"):
+            self.assertNotIn(bad, r["html"])
+        self.assertNotRegex(r["text"] + r["html"], "[–—]")
+        src = (ROOT / "skills" / "asset-slots" / "scripts" / "overlay.js").read_text().lower()
+        self.assertNotIn("simulate", src); self.assertNotIn("mark licensed", src)
+
+    def test_03_open_marks_only_that_row_opened_and_it_survives_a_reload(self):
+        self.js("R.opens.length = 0; R.q('.asp-lr[data-id=alpha] .asp-lbtn').click(); '1'")
+        self.wait(0.5)
+        self.assertEqual(self.js("JSON.stringify(R.opens)"), ["https://elements.envato.com/photo-number-1-AB00001?utm_campaign=envato_mcp"])
+        rows = self.rows()
+        self.assertEqual([rows[i]["st"] for i in rows], ["opened", "ready", "ready", "ready"])
+        self.assertEqual(rows["alpha"]["line"], "Waiting for the file")
+        self.assertEqual(self.saved("alpha")["state"], "locked")                      # a click advances nothing but Opened
+        self.assertTrue((self.d / ".envato-slots" / "license.json").exists())
+        self.run_browser("reload"); time.sleep(2.5)
+        self.run_browser("eval", HELPERS); self.run_browser("eval", LHELP)
+        self.open_license()
+        self.until(lambda: self.rows().get("alpha", {}).get("st") == "opened", what="Opened after a reload")
+        self.assertEqual([r["st"] for r in self.rows().values()], ["opened", "ready", "ready", "ready"])
+
+    def test_04_open_next_opens_one_ready_row_per_click(self):
+        self.js("R.opens.length = 0; T.q('#asp-root [data-lact=next]').click(); '1'")
+        self.wait(0.4)
+        self.assertEqual(self.js("JSON.stringify(R.opens)"), ["https://elements.envato.com/photo-number-2-AB00002?utm_campaign=envato_mcp"])
+        self.assertEqual([r["st"] for r in self.rows().values()], ["opened", "opened", "ready", "ready"])
+
+    def test_05_open_all_with_blocked_popups_explains_and_leaves_rows_ready(self):
+        self.js("R.mode = 'block'; R.opens.length = 0; '1'")
+        self.js("""var pb = T.q('#asp-root .asp-panes'), out = []; window.__tr = out; var t0 = performance.now();
+            (function f() { out.push(+pb.getBoundingClientRect().height.toFixed(2)); if (performance.now() - t0 < 700) requestAnimationFrame(f); })();
+            T.q('#asp-root [data-lact=all]').click(); '1'""")
+        self.wait(1.2)
+        r = self.js("""JSON.stringify({note: T.q('#asp-root .asp-lnote').hidden, text: T.q('#asp-root .asp-lnote').textContent, opens: R.opens.length, tr: window.__tr,
+            nat: (function () { var pb = T.q('#asp-root .asp-panes'); pb.style.height = ''; return +pb.getBoundingClientRect().height.toFixed(2); })(), st: R.rows().map(function (x) { return x.st; })})""")
+        self.assertFalse(r["note"])
+        self.assertIn("Allow pop-ups for this site", r["text"])
+        self.assertEqual(r["opens"], 2)                                               # it tried both Ready rows
+        self.assertEqual(r["st"], ["opened", "opened", "ready", "ready"])             # only rows whose tab really opened become Opened
+        tr = [v for i, v in enumerate(r["tr"]) if i == 0 or v != r["tr"][i - 1]]
+        self.assertGreater(len(tr), 5, "the pane should grow over several frames")
+        self.assertTrue(all(tr[i] <= tr[i + 1] + 0.01 for i in range(len(tr) - 1)), "it should only grow")
+        self.assertAlmostEqual(tr[-1], r["nat"], delta=0.5)                            # it ends on the height auto settles at: no step after
+        self.assertLess(tr[-1] - tr[-2], 2.0)
+        self.assertEqual(self.js("JSON.stringify(window.__tr.slice(-1)[0] === window.__tr.slice(-5)[0])"), True)
+        h = self.js("""JSON.stringify(Array.prototype.map.call(document.querySelectorAll('#asp-root .asp-lr'), function (x) { return x.dataset.st; }))""")
+        self.assertEqual(h, ["opened", "opened", "ready", "ready"])
+        s = json.loads(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{self.helper_port}/api/license", headers={"Origin": f"http://127.0.0.1:{self.page_port}"})).read())
+        self.assertEqual([x["state"] for x in s["rows"]], ["opened", "opened", "ready", "ready"])
+
+    def test_06_open_all_when_allowed_opens_every_ready_row_and_clears_the_note(self):
+        self.js("R.mode = 'allow'; R.opens.length = 0; T.q('#asp-root [data-lact=all]').click(); '1'")
+        self.wait(0.8)
+        self.assertEqual(self.js("JSON.stringify(R.opens.length)"), 2)
+        self.assertEqual([r["st"] for r in self.rows().values()], ["opened"] * 4)
+        self.assertTrue(self.js("JSON.stringify(T.q('#asp-root .asp-lnote').hidden)"))
+        self.assertTrue(self.js("JSON.stringify(T.q('#asp-root [data-lact=all]').disabled && T.q('#asp-root [data-lact=next]').disabled)"))
+
+    def test_07_a_downloaded_file_moves_a_row_to_downloaded_then_in_place_without_a_click(self):
+        self.js("""window.__seq = []; new MutationObserver(function () { var r = R.rows().filter(function (x) { return x.id === 'alpha'; })[0]; if (r && window.__seq[window.__seq.length - 1] !== r.st) window.__seq.push(r.st); })
+            .observe(T.q('.asp-lic-list'), {subtree: true, attributes: true, childList: true, characterData: true}); window.__seq.push('opened'); '1'""")
+        (self.dl / "photo-number-1-AB00001-original.png.crdownload").write_bytes(PNG1)   # still downloading: ignored
+        time.sleep(1.2)
+        self.assertEqual(self.rows()["alpha"]["st"], "opened")
+        (self.dl / "photo-number-1-AB00001-original.png.crdownload").rename(self.dl / "photo-number-1-AB00001-original.png")
+        self.until(lambda: self.rows()["alpha"]["st"] == "placed", what="alpha in place")
+        self.assertEqual(self.js("JSON.stringify(window.__seq)"), ["opened", "downloaded", "placed"])
+        r = self.rows()["alpha"]
+        self.assertEqual((r["chip"], r["btn"]), ("In place", "open"))
+        s = self.saved("alpha")
+        self.assertEqual((s["state"], s["file"], s["crop"]), ("licensed", "public/img/alpha-AB00001.png", {"x": 30, "y": 70, "zoom": 1.5}))
+        self.until(lambda: self.rows()["alpha"]["line"] == "Swapped in on the page", what="the page to show the licensed file")
+        r = self.js("""JSON.stringify({srcs: T.qa('.asp-mbox > img').map(function (i) { return i.getAttribute('src'); }), th: T.q('#asp-root .asp-lr[data-id=alpha] .asp-lth img').getAttribute('src'),
+            tab: T.q('#asp-root [data-n=lic]').textContent})""")
+        self.assertIn("/img/alpha-AB00001.png", r["srcs"])                              # the licensed file, never the preview, in the slot
+        self.assertEqual(r["th"], "/img/alpha-AB00001.png")
+        self.assertEqual(r["tab"], "3")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-lr[data-id=bravo]').dataset.st)"), "opened")   # the others are untouched
+
+    def test_08_a_row_with_no_file_after_a_while_offers_choose_file_and_installs_the_picked_one(self):
+        self.age_opened("charlie", "delta")                                              # two minutes since Opened, no file
+        self.until(lambda: self.rows()["charlie"]["st"] == "notfound", what="Not found")
+        r = self.rows()["charlie"]
+        self.assertEqual((r["chip"], r["btn"], r["line"]), ("Not found", "choose", "Not found in dl"))
+        self.js(f"R.pick('charlie', 'Charlie download.png', {list(PNG1)}); '1'")
+        self.until(lambda: self.rows()["charlie"]["st"] == "placed", what="charlie in place")
+        s = self.saved("charlie")
+        self.assertEqual((s["state"], s["source"], s["file"]), ("licensed", "Charlie download.png", "public/img/charlie-AB00003.png"))
+
+    def test_09_choose_file_refuses_a_zip_and_the_wrong_kind_in_the_page(self):
+        # the page refuses before sending anything; the helper's own refusals are tested in test_asset_slots
+        self.js("""window.__sent = 0; var f0 = window.fetch; window.fetch = function (u) { if (String(u).indexOf('/file') > 0) window.__sent++; return f0.apply(this, arguments); }; '1'""")
+        self.until(lambda: self.rows()["delta"]["btn"] == "choose", what="Choose file on delta")
+        for name, line in (("a.zip", "That is a zip. Unzip it and choose the image inside."), ("a.svg", "Choose a JPEG, PNG, WebP or TIFF image.")):
+            self.js(f"R.pick('delta', '{name}', [1, 2, 3]); '1'")
+            self.wait(0.3)
+            self.assertEqual(self.rows()["delta"]["line"], line)
+        self.assertEqual(self.js("JSON.stringify(window.__sent)"), 0)
+        self.assertEqual(self.saved("delta")["state"], "locked")
+
+    def test_10_a_licensed_file_the_page_cannot_load_keeps_the_preview_and_says_so(self):
+        (self.dl / "delta-AB00004.png").write_bytes(PNG1)
+        self.until(lambda: self.rows()["delta"]["st"] == "placed", what="delta in place")
+        self.until(lambda: "restart or reload" in self.rows()["delta"]["line"], what="the restart message")
+        self.assertEqual(self.rows()["delta"]["line"], "Swapped in. The site will show it after a restart or reload.")
+        srcs = self.js("JSON.stringify(T.qa('.asp-mbox > img').map(function (i) { return i.getAttribute('src'); }))")
+        self.assertTrue(any("envatousercontent.com" in x for x in srcs), "the preview stays when the licensed file cannot load")
+
+    def test_11_when_every_row_is_in_place_the_tab_says_so_and_check_passes(self):
+        (self.dl / "bravo-AB00002.png").write_bytes(PNG1)                            # the last download lands
+        self.until(lambda: all(r["st"] == "placed" for r in self.rows().values()), what="all in place")
+        self.wait(0.6)
+        r = self.js("""JSON.stringify({msg: T.q('#asp-root .asp-lmsg').textContent, msgHidden: T.q('#asp-root .asp-lmsg').hidden, btns: T.q('#asp-root [data-lact=all]').hidden, watch: T.q('#asp-root .asp-lwatch').hidden,
+            tab: T.q('#asp-root [data-n=lic]').textContent, ok: T.q('#asp-root [data-n=lic]').classList.contains('asp-ok'), hdr: T.q('#asp-root .asp-dct').textContent, rail: T.q('#asp-root .asp-rail-l').textContent})""")
+        self.assertEqual((r["msgHidden"], r["btns"], r["watch"], r["ok"], r["tab"]), (False, True, True, True, "Done"))
+        self.assertEqual(r["msg"], "All 4 in place. The site can be built.")
+        self.assertEqual(r["hdr"], "5 slots, all licensed")
+        self.assertEqual(r["rail"], "✓")
+        data = slots.load(self.file)
+        data["slots"]["echo"].update(state="licensed", file="public/img/echo.png", source="e.png", licensed_at="2026-01-01")    # the draft would hold the build back
+        slots.save(self.file, data)
+        (self.d / "public" / "img" / "echo.png").write_bytes(PNG1)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(slots.main(["check", "--slots-file", str(self.file), "--root", str(self.d)]), 0)
+        self.assertIn("All 5 slots licensed", out.getvalue())
+
+    def test_12_project_name_copy_and_edit(self):
+        self.js("window.__copied = null; T.q('#asp-root [data-lact=copy]').click(); '1'")
+        self.assertEqual(self.js("JSON.stringify([window.__copied, T.q('#asp-root [data-lact=copy]').textContent])"), ["Fixture site", "Copied"])
+        self.js("T.q('#asp-root [data-lact=edit]').click(); '1'"); self.wait(0.3)
+        r = self.js("JSON.stringify({vis: !T.q('#asp-root .asp-lin').hidden, val: T.q('#asp-root .asp-lin').value, focus: document.activeElement === T.q('#asp-root .asp-lin'), nm: T.q('#asp-root .asp-lnm').hidden})")
+        self.assertEqual(r, {"vis": True, "val": "Fixture site", "focus": True, "nm": True})
+        self.js("""var i = T.q('#asp-root .asp-lin'); i.value = 'Cafe Site 2'; i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); '1'""")
+        self.wait(0.3)
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root .asp-lnm').textContent, T.q('#asp-root .asp-drw').classList.contains('asp-on')])"), ["Fixture site", True])   # Escape cancels the edit only
+        self.assertNotIn("license_project", json.loads(self.file.read_text()))
+        self.js("""T.q('#asp-root [data-lact=edit]').click(); var i = T.q('#asp-root .asp-lin'); i.value = 'x'.repeat(81); i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); '1'""")
+        self.wait(0.6)
+        self.assertNotIn("license_project", json.loads(self.file.read_text()))        # too long: refused, still editing
+        self.assertTrue(self.js("JSON.stringify(!T.q('#asp-root .asp-lin').hidden)"))
+        self.js("""var i = T.q('#asp-root .asp-lin'); i.value = 'Fixture Site, May'; i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); '1'""")
+        self.wait(0.8)
+        self.assertEqual(json.loads(self.file.read_text())["license_project"], "Fixture Site, May")
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root .asp-lnm').textContent, T.q('#asp-root .asp-lin').hidden])"), ["Fixture Site, May", True])
+        self.js("window.__copied = null; T.q('#asp-root [data-lact=copy]').click(); '1'")
+        self.assertEqual(self.js("JSON.stringify(window.__copied)"), "Fixture Site, May")
+
+    def test_13_phone_sheet_has_the_same_list_and_no_overflow(self):
+        self.run_browser("set", "viewport", "390", "844"); self.wait(1.0)
+        self.open_license()
+        r = self.js("""JSON.stringify({rows: T.qa('#asp-root .asp-lr').length, d: T.q('#asp-root .asp-drw').getBoundingClientRect().toJSON(), vh: innerHeight, vw: innerWidth,
+            sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, dsw: T.q('#asp-root .asp-dsc').scrollWidth, dcw: T.q('#asp-root .asp-dsc').clientWidth})""")
+        self.assertEqual(r["rows"], 5)
+        self.assertAlmostEqual(r["d"]["bottom"], r["vh"], delta=1)
+        self.assertLessEqual(r["sw"], r["cw"]); self.assertLessEqual(r["dsw"], r["dcw"])
+        self.js("R.q('.asp-dx').click(); '1'"); self.wait(0.6)
+        self.run_browser("set", "viewport", "1440", "900"); self.wait(0.8)
+
+    def test_14_foot_is_padded_clear_of_the_next_dev_badge(self):
+        self.js("var p = document.createElement('nextjs-portal'); document.body.appendChild(p); R.q('.asp-rail').click(); '1'")
+        self.wait(0.8)
+        self.open_license()
+        self.assertTrue(self.js("JSON.stringify(T.q('#asp-root').classList.contains('asp-devgap'))"))
+        self.assertGreaterEqual(self.js("JSON.stringify(parseFloat(getComputedStyle(T.q('#asp-root .asp-lft')).paddingBottom))"), 56)
+        self.js("T.q('nextjs-portal').remove(); '1'")
+
+    def test_15_reduced_motion_is_instant(self):
+        self.run_browser("set", "media", "light", "reduced-motion"); self.wait(0.4)
+        self.js("R.q('.asp-dx').click(); '1'"); self.wait(0.5)
+        r = self.js("""R.q('.asp-rail').click(); T.qa('#asp-root [role=tab]')[2].click(); JSON.stringify({anim: T.q('#asp-root .asp-panes').classList.contains('asp-anim'), h: T.q('#asp-root .asp-panes').style.height})""")
+        self.assertEqual((r["anim"], r["h"]), (False, ""))
+        self.run_browser("set", "media", "light"); self.wait(0.3)
+
+
+class LicenseSource(unittest.TestCase):
+    def test_overlay_has_no_simulate_control_and_the_license_code_has_no_dashes(self):
+        src = (ROOT / "skills" / "asset-slots" / "scripts" / "overlay.js").read_text()
+        for bad in ("simulate", "mark licensed", "innerHTML", "–", "—"):
+            self.assertNotIn(bad, src.lower() if bad.isascii() else src)
+        for f in (ROOT / "skills" / "asset-slots" / "scripts" / "slots.py", ROOT / "skills" / "asset-slots" / "SKILL.md",
+                  ROOT / "skills" / "asset-slots" / "references" / "slot-file.md"):
+            self.assertNotRegex(f.read_text(), "[–—]", f.name)
 
 
 if __name__ == "__main__":
