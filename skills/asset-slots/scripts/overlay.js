@@ -33,7 +33,7 @@
     '.' + P + 'bar button:disabled{opacity:.4;cursor:default}' +
     '.' + P + 'bar input[type=range]{width:120px;min-height:32px}' +
     '.' + P + 'label{font-weight:600}.' + P + 'meta{opacity:.9;overflow-wrap:anywhere}.' + P + 'note{margin-left:auto;opacity:.9}' +
-    '.' + P + 'panel{position:fixed;left:8px;bottom:8px;z-index:2147483645;max-width:260px;padding:6px 8px;border-radius:8px;background:rgba(17,20,24,.88);color:#fff}' +
+    '.' + P + 'panel{position:fixed;left:8px;bottom:64px;z-index:2147483645;max-width:260px;padding:6px 8px;border-radius:8px;background:rgba(17,20,24,.88);color:#fff}' +
     '.' + P + 'panel ul{margin:6px 0 0;padding:0;list-style:none}.' + P + 'panel li{display:flex;gap:6px;align-items:center;justify-content:space-between;margin-top:4px}' +
     '.' + P + 'dot{position:fixed;z-index:2147483645;width:18px;height:18px;margin:-9px 0 0 -9px;border:2px solid #ffd54a;border-radius:50%;background:rgba(0,0,0,.35);pointer-events:none}' +
     '.' + P + 'ring{outline:2px dashed #ffd54a !important;outline-offset:-2px}';

@@ -320,7 +320,6 @@ def apply_update(slot, body):
 def serve(path, port, origins, idle):
     lock = threading.Lock()
     last = [time.time()]
-    overlay = (HERE / "overlay.js").read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 10
@@ -379,7 +378,7 @@ def serve(path, port, origins, idle):
                 return
             route = self.path.split("?", 1)[0]
             if route == "/overlay.js":
-                return self.send(200, overlay, "text/javascript; charset=utf-8")
+                return self.send(200, (HERE / "overlay.js").read_bytes(), "text/javascript; charset=utf-8")
             if route == "/slots.json":
                 try:
                     with lock:
