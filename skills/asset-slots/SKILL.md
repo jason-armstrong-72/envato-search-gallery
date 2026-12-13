@@ -61,6 +61,10 @@ is `envato-slots.json` at the project root (`--slots-file` or `$ENVATO_SLOTS_FIL
    and `crop` changes for them, never `index` or `state`. Add
    `slots.py check` as the build's first step (and `check --scan out` after it) so nothing ships early.
 
+Lock means locked: the overlay disables every drawer control for a locked or accepted slot ("Locked. Unlock
+to edit."), and the helper refuses changes to its index, crop or look with 409 unless the same request
+unlocks it (state `draft`). Never change a locked slot's candidates or look without the person unlocking it.
+
 ## Live link: find options for any image, and requests sent straight to Claude
 
 In development the person can point at **any image that is not a slot** (a hover chip, "Find options"),

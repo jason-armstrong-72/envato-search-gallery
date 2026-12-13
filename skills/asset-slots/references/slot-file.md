@@ -22,6 +22,10 @@
 - `crop.x` and `crop.y` are a focal point in percent (0 to 100); `crop.zoom` is 1 to 3.
 - `selector` and `page` (per slot, optional text of at most 300 characters): where on the site the slot
   came from, set by `slots.py add --selector --page` when it was made from "Find options".
+- Lock freezes the whole slot, enforced by the helper: `POST /api/slots/<id>` on a slot in state `locked` or
+  `accepted` answers 409 for any change to `index`, `crop` or `look`, unless the same body sets `state` to
+  `draft` (the unlock is applied first, then the other fields). A body that changes only `state` is fine.
+  Licensed slots keep their own rule (crop and look only). The overlay disables every control while locked.
 - `palette` (top level, optional): up to 12 `#RRGGBB` colours the overlay offers as swatches for tint,
   shadows and highlights. Without it the overlay uses its own defaults.
 - `look` (per slot, optional, may be partial; a missing field means its default, shown above). Checked

@@ -90,6 +90,10 @@ class SlotError(ValueError):
     pass
 
 
+class SlotLocked(SlotError):
+    """A change to a locked or accepted slot: answered 409."""
+
+
 # ---- ids, links, validation ------------------------------------------------------------------
 
 def item_id(link):
@@ -435,6 +439,8 @@ def apply_update(slot, body):
         raise SlotError("send an object with any of index, crop, state, look")
     if slot["state"] == "licensed" and set(body) & {"index", "state"}:
         raise SlotError("this slot is licensed: only its crop and look can change here")
+    if slot["state"] in ("locked", "accepted") and body.get("state") != "draft" and set(body) & {"index", "crop", "look"}:
+        raise SlotLocked(f"this slot is {slot['state']}: unlock it (send state draft, alone or with the change) to change its image, position or look")
     if "index" in body:
         i = body["index"]
         if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(slot["candidates"]):
@@ -446,6 +452,8 @@ def apply_update(slot, body):
     if "state" in body and body["state"] not in SETTABLE:
         raise SlotError("state must be draft, locked or accepted: licensed is set only by swap")
     look = merge_look(slot.get("look"), body["look"]) if "look" in body else None
+    if "state" in body:   # an unlock in the same request is applied first
+        slot["state"] = body["state"]
     if "index" in body:
         slot["index"] = body["index"]
     if "crop" in body:
@@ -850,6 +858,8 @@ def serve(path, port, origins, idle, clock=time.time):
                         return self.send(404, {"ok": False, "error": "no such slot"})
                     apply_update(slot, body)
                     save(path, data)
+            except SlotLocked as exc:
+                return self.send(409, {"ok": False, "error": str(exc)})
             except (ValueError, UnicodeDecodeError, RecursionError) as exc:
                 return self.send(400, {"ok": False, "error": str(exc) or "bad request"})
             except OSError as exc:

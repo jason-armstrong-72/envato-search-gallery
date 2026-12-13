@@ -178,6 +178,33 @@ class Helper(Base):
         h = {"Origin": origin} if origin else {}
         return self.call("POST", "/api/slots/hero", body, h, **kw)
 
+    def set_state(self, st):
+        d = self.data(); d["slots"]["hero"]["state"] = st; self.file.write_text(json.dumps(d))
+
+    def test_locked_and_accepted_slots_refuse_changes_with_409(self):
+        for st in ("locked", "accepted"):
+            self.set_state(st)
+            before = self.data()
+            for body in ({"index": 1}, {"crop": {"x": 10, "y": 10, "zoom": 1}}, {"look": {"radius": 4}}, {"index": 1, "state": st}):
+                r, data = self.post(body)
+                self.assertEqual(r.status, 409, (st, body))
+                self.assertIn(st, json.loads(data)["error"])
+            self.assertEqual(self.data(), before)                       # nothing was written
+            r, _ = self.post({"state": "locked"})                        # a state change alone is fine
+            self.assertEqual(r.status, 200)
+
+    def test_unlock_in_the_same_request_is_applied_first(self):
+        for st in ("locked", "accepted"):
+            self.set_state(st)
+            r, data = self.post({"state": "draft", "index": 2, "look": {"radius": 6}})
+            self.assertEqual(r.status, 200, data)
+            s = self.data()["slots"]["hero"]
+            self.assertEqual((s["state"], s["index"], s["look"]["radius"]), ("draft", 2, 6))
+
+    def test_a_draft_slot_still_changes_freely(self):
+        r, _ = self.post({"index": 1})
+        self.assertEqual(r.status, 200)
+
     def test_reads_and_security_headers(self):
         r, data = self.call("GET", "/slots.json", headers={"Origin": self.ORIGIN})
         self.assertEqual(r.status, 200)
@@ -246,7 +273,7 @@ class Helper(Base):
                  "effects": {"opacity": 14, "blur": 20, "vignette": 100}}
 
     def test_look_is_saved_merged_and_fits_the_body_cap(self):
-        full = {"crop": {"x": 10, "y": 20, "zoom": 2}, "look": self.FULL_LOOK, "index": 1, "state": "locked"}
+        full = {"crop": {"x": 10, "y": 20, "zoom": 2}, "look": self.FULL_LOOK, "index": 1, "state": "draft"}
         self.assertLess(len(json.dumps(full)), slots.MAX_BODY)
         r, data = self.post(full)
         self.assertEqual(r.status, 200, data)

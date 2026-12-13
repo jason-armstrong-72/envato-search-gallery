@@ -390,7 +390,8 @@ LIVE_PAGE = """<!doctype html><meta charset=utf-8><title>live fixture</title>
 <section class=sec><h2>Our team</h2><p>We help regulated teams keep their data private.</p><img id=plain src="/plain.jpg" alt="Team at a desk"></section>
 <img id=tiny src="/plain.jpg" width=30 height=30><img id=icon src="/icon.svg">
 <div class=box><img id=a data-envato-slot="one" src="/plain.jpg" style="width:100%;height:100%"></div>
-<div style="height:1200px"></div>
+<div class=box style="height:1200px;width:400px"><img id=big data-envato-slot="two" src="/plain.jpg" style="width:100%;height:100%"></div>
+<div style="height:600px"></div>
 <script src="http://127.0.0.1:HELPER/overlay.js" defer></script>"""
 
 
@@ -454,6 +455,7 @@ class LiveInBrowser(unittest.TestCase):
         s = slots.new_slot("fixture one", "q", "photos", {})
         s["candidates"] = [dict(make(i), id=slots.item_id(make(i)["link"])) for i in range(1, 5)]
         data["slots"]["one"] = s
+        data["slots"]["two"] = json.loads(json.dumps(s))
         slots.save(cls.file, data)
         cls.page_port, cls.helper_port = StripInBrowser._free(), StripInBrowser._free()
         cls.helper = slots.serve(cls.file, cls.helper_port, {f"http://127.0.0.1:{cls.page_port}"}, 3600)
@@ -551,7 +553,7 @@ class LiveInBrowser(unittest.TestCase):
         self.js("document.getElementById('plain').setAttribute('data-envato-slot', 'plain-img'); '1'")
         self.until("T.strip().state === 'open' && T.q('#asp-root .asp-strip').dataset.mode === 'slot'", 15)
         r = self.js("JSON.stringify({thumbs: T.qa('#asp-root .asp-th').length, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent, pill: T.q('#asp-root .asp-pn').textContent, tile: T.q('#asp-root .asp-more').textContent})")
-        self.assertEqual((r["thumbs"], r["pill"], r["tile"]), (4, "2 slots", "Find"))
+        self.assertEqual((r["thumbs"], r["pill"], r["tile"]), (4, "3 slots", "Find"))
         self.assertEqual(r["note"], "Claude searched: calm office team")
 
     def test_04_find_more_badge_label_and_height(self):
@@ -598,6 +600,52 @@ class LiveInBrowser(unittest.TestCase):
         q = json.loads((Path(self.tmp.name) / ".envato-slots" / "requests.json").read_text())
         self.assertEqual([r["state"] for r in q if r["brief"] == "to cancel"], ["cancelled"])
         self.claude.paused.clear()
+
+    def test_07_lock_freezes_everything_and_unlock_restores_it(self):
+        self.js("T.esc(); T.esc(); T.esc(); document.getElementById('a').click(); '1'"); self.wait(0.6)
+        self.js("T.tool('position'); '1'"); self.wait(0.6)
+        state = lambda: self.js("JSON.stringify({zoomOff: T.q('#asp-root input[data-k=\"zoom\"]').disabled, resetOff: T.q('#asp-root [data-act=\"reset\"]').disabled, "
+                                "line: !T.q('#asp-root .asp-lockn').hidden, puck: !!T.q('.asp-hud.asp-pos'), cmp: T.q('#asp-root [data-act=\"compare\"]').disabled})")
+        self.assertEqual(state(), {"zoomOff": False, "resetOff": False, "line": False, "puck": True, "cmp": False})
+        self.js("T.act('lock'); '1'"); self.wait(0.7)
+        self.assertEqual(state(), {"zoomOff": True, "resetOff": True, "line": True, "puck": False, "cmp": False})   # Compare stays usable
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-lockn').textContent)"), "Locked. Unlock to edit.")
+        self.js("T.set('zoom', 200); T.ptr(T.q('#a'), 'pointerdown', 0.2, 0.2); T.ptr(T.q('#a'), 'pointerup', 0.2, 0.2); '1'"); self.wait(1.0)
+        s = json.loads(self.file.read_text())["slots"]["one"]
+        self.assertEqual((s["state"], s["crop"]), ("locked", {"x": 50, "y": 50, "zoom": 1}))                          # a dispatched input changed nothing
+        self.js("T.tool('images'); '1'"); self.wait(0.6)
+        self.assertEqual(self.js("JSON.stringify([T.qa('#asp-root .asp-th').every(function (b) { return b.disabled; }), T.q('#asp-root .asp-more').disabled, T.q('#asp-root [data-act=\"next\"]').disabled])"), [True, True, True])
+        self.js("T.act('lock'); '1'"); self.wait(0.7)                                                                  # unlock, no reload
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root .asp-lockn').hidden, T.q('#asp-root .asp-more').disabled])"), [True, False])
+        self.js("T.tool('position'); '1'"); self.wait(0.6)
+        self.js("T.set('zoom', 200); '1'"); self.wait(1.0)
+        self.assertEqual(json.loads(self.file.read_text())["slots"]["one"]["crop"]["zoom"], 2)
+
+    def test_08_strip_is_always_below_the_image(self):
+        self.run_browser("set", "viewport", "1440", "900"); self.wait(1.0)
+        geo = lambda el: self.js("JSON.stringify({i: [T.q('#%s').getBoundingClientRect().top, T.q('#%s').getBoundingClientRect().bottom], "
+                                 "s: [T.q('#asp-root .asp-strip').getBoundingClientRect().top, T.q('#asp-root .asp-strip').getBoundingClientRect().bottom], h: innerHeight})" % (el, el))
+        try:
+            for what, move in (("half off the bottom", "r.top - (innerHeight - 150)"), ("half off the top", "r.bottom - 150")):
+                self.js("T.esc(); T.esc(); T.esc(); var r = T.q('#a').getBoundingClientRect(); window.scrollBy(0, %s); '1'" % move); self.wait(0.6)
+                self.js("T.q('#a').click(); '1'"); self.wait(1.4)
+                g = geo("a")
+                self.assertGreaterEqual(g["s"][0], g["i"][1] - 1, what)
+                self.assertLessEqual(g["s"][1], g["h"], what)
+                self.assertGreaterEqual(g["i"][0], 0, what)                     # the whole image is visible too
+            self.js("T.esc(); T.esc(); T.esc(); var r = T.q('#big').getBoundingClientRect(); window.scrollBy(0, r.top - 100); '1'"); self.wait(0.6)
+            self.js("T.q('#big').click(); '1'"); self.wait(1.6)
+            g = geo("big")
+            self.assertGreaterEqual(g["s"][0], g["i"][1] - 1)
+            self.assertAlmostEqual(g["s"][1], g["h"] - 16, delta=2)             # a tall image: the strip's bottom 16 px above the window's
+            self.assertLess(g["i"][0], 0)
+            self.js("T.tool('colour'); '1'"); self.wait(1.2)                    # a drawer that grows keeps its bottom in view
+            g = geo("big")
+            self.assertGreaterEqual(g["s"][0], g["i"][1] - 1)
+            self.assertLessEqual(g["s"][1], g["h"])
+        finally:
+            self.js("T.esc(); T.esc(); T.esc(); '1'")
+            self.run_browser("set", "viewport", "1280", "633"); self.wait(0.8)
 
     def test_06_activity_log_and_connection_dot(self):
         self.js("T.esc(); T.esc(); T.esc(); '1'"); self.wait(0.5)

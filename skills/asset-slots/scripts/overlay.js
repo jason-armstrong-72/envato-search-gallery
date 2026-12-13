@@ -248,6 +248,9 @@
     '#asp-root .asp-foot{justify-content:flex-end}',
     '#asp-root .asp-corner{right:8px;top:8px}',
     '}',
+    '#asp-root .asp-lockn{margin:0 0 8px;color:var(--mute)}',
+    '#asp-root .asp-pane :disabled{cursor:not-allowed}',
+    '#asp-root .asp-pane .asp-ib:disabled,#asp-root .asp-pane .asp-tx:disabled,#asp-root .asp-pane .asp-swi:disabled,#asp-root .asp-pane .asp-seg button:disabled,#asp-root .asp-pane .asp-sws button:disabled,#asp-root .asp-pane .asp-more:disabled{opacity:.4}',
     '#asp-root .asp-frow{display:flex;align-items:center;gap:8px;height:40px;padding:5px 5px 5px 11px}',
     '#asp-root .asp-frow > svg{width:16px;height:16px;color:var(--ink2)}',
     '#asp-root .asp-ft{color:var(--ink);font-weight:600}',
@@ -429,7 +432,7 @@
     e.scrim.style.background = scrimBg(t);
     e.vig.style.background = t.vignette ? 'radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,' + (t.vignette / 100) + ') 100%)' : 'none';
     e.puck.style.left = t.focus.x + '%'; e.puck.style.top = t.focus.y + '%';
-    var pos = active === id && tool === 'position' && !compare;
+    var pos = active === id && tool === 'position' && !compare && s.state === 'draft';
     e.el.classList.toggle('asp-locked', s.state !== 'draft');
     e.el.classList.toggle('asp-pos', pos); e.hud.classList.toggle('asp-pos', pos);
   }
@@ -468,9 +471,20 @@
     var r = anchor.getBoundingClientRect(), o = root.getBoundingClientRect();
     var vw = document.documentElement.clientWidth, w = strip.offsetWidth, rowH = (active ? row : frow).offsetHeight || 44;
     var left = Math.max(12, Math.min(r.left, vw - w - 12));
-    var top = Math.max(8, Math.min(r.bottom + 8, innerHeight - rowH - 12));
+    var top = r.bottom + 8;   // always below the image: the page scrolls to make room (reveal), the strip never moves over it
     strip.style.left = (left - o.left) + 'px';
     strip.style.top = (top - o.top) + 'px';
+  }
+
+  /* Keep the strip (and its default drawer) in view below the image. Fits with the whole image: show both with
+     16 px of margin. Does not fit: the strip's bottom sits 16 px above the window's bottom and the image's top is cut. */
+  function reveal(el) {
+    if (isPhone() || !el) return;
+    var r = el.getBoundingClientRect(), ih = window.innerHeight, bottom = r.bottom + 8 + strip.offsetHeight, d = 0;
+    var fits = bottom - r.top + 32 <= ih;
+    if (fits && r.top < 16) d = r.top - 16;
+    else if (bottom > ih - 16) d = bottom - (ih - 16);
+    if (d) window.scrollBy({ top: d, behavior: reduce.matches ? 'auto' : 'smooth' });
   }
 
   /* ---------- drawers ---------- */
@@ -545,8 +559,12 @@
       n.textContent = (s.index + 1) + ' of ' + s.candidates.length;
       p.querySelectorAll('[data-act="prev"],[data-act="next"]').forEach(function (b) { b.disabled = !draft || s.candidates.length < 2; });
     }
+    var locked = !draft;
+    p.querySelectorAll('input[data-k],[data-set],[data-act="reset"],[data-act="scrimoff"],.asp-more').forEach(function (b) { b.disabled = locked; });
+    var ln = q('.asp-lockn', p); if (ln) ln.hidden = !locked;
     var dial = q('.asp-dial', p);
     if (dial) {
+      dial.setAttribute('aria-disabled', String(locked)); dial.tabIndex = locked ? -1 : 0; dial.style.opacity = locked ? '.4' : ''; dial.style.cursor = locked ? 'not-allowed' : '';
       dial.setAttribute('aria-valuenow', t.scrimAngle);
       dial.setAttribute('aria-valuetext', t.scrimAngle + ' degrees');
       q('.asp-hand', dial).style.transform = 'rotate(' + t.scrimAngle + 'deg)';
@@ -564,7 +582,7 @@
   var pane = function () { return expIn.firstElementChild; };
   function renderPane(name) {
     expIn.textContent = '';
-    var p = h('<div class="asp-pane" data-pane="' + name + '">' + PANES[name]() + '</div>');
+    var p = h('<div class="asp-pane" data-pane="' + name + '"><p class="asp-lockn" hidden>Locked. Unlock to edit.</p>' + PANES[name]() + '</div>');
     expIn.appendChild(p);
     exp.setAttribute('aria-label', TOOL_NAMES[name]);
     if (name === 'images') buildThumbs();
@@ -742,6 +760,7 @@
     try { navigator.clipboard.writeText(text).catch(fallback); } catch (x) { fallback(); }
   }
   function more() {
+    if (slots[active].state !== 'draft') return;
     var e = E[active], s = slots[active], box = q('.asp-thumbs', expIn), tile = q('.asp-more', box);
     if (e.shown < s.candidates.length) {
       var start = e.shown, added = [];
@@ -780,6 +799,7 @@
     renderStrip();
     void strip.offsetWidth;
     strip.dataset.state = 'open';
+    reveal(E[id].el);
     if (isPhone()) {
       root.classList.toggle('asp-devgap', !!document.querySelector('nextjs-portal'));
       document.body.classList.add('asp-sheet-open');
@@ -832,6 +852,7 @@
 
   /* ---------- state changes ---------- */
   function setVal(k, raw) {
+    if (slots[active].state !== 'draft') return;
     var t = cur().t;
     if (raw === 'toggle') t[k] = !t[k];
     else if (typeof DEF[k] === 'number') t[k] = +raw;
@@ -855,7 +876,8 @@
   }
   function setState(st) {
     slots[active].state = st;
-    draw(active); renderStrip(); syncPane(); renderList();
+    draw(active); renderStrip(); renderList();
+    if (expIn.firstElementChild) reflow(syncPane); else syncPane();
     queue(active, { state: st });
   }
   function act(a) {
@@ -867,8 +889,9 @@
       case 'compare': compare = !compare; setCompare(E[active], compare); draw(active); renderStrip(); break;
       case 'lock': setState(s.state === 'draft' ? 'locked' : 'draft'); break;
       case 'download': setState('accepted'); break;
-      case 'scrimoff': cur().t.scrimOn = !cur().t.scrimOn; draw(active); saveLook(active); syncPane(); break;
+      case 'scrimoff': if (s.state !== 'draft') break; cur().t.scrimOn = !cur().t.scrimOn; draw(active); saveLook(active); syncPane(); break;
       case 'reset': {
+        if (s.state !== 'draft') break;
         var t = cur().t, toneBefore = t.tone;
         (KEYS[tool] || []).forEach(function (k) { t[k] = clone(DEF[k]); });
         draw(active); saveLook(active);
@@ -914,11 +937,11 @@
     expIn.addEventListener('pointerout', function (ev) { if (ev.target.closest('.asp-th') && !(ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest('.asp-th'))) hideCap(); });
     expIn.addEventListener('focusin', function (ev) { var th = ev.target.closest('.asp-th'); if (th && th.matches(':focus-visible')) showCap(th); });
     expIn.addEventListener('focusout', function (ev) { if (ev.target.closest('.asp-th')) hideCap(); });
-    expIn.addEventListener('pointerdown', function (ev) { var d = ev.target.closest('.asp-dial'); if (!d) return; ev.preventDefault(); d.focus({ preventScroll: true }); dialDrag = true; try { d.setPointerCapture(ev.pointerId); } catch (x) { /* synthetic */ } setVal('scrimAngle', dialAt(d, ev)); });
+    expIn.addEventListener('pointerdown', function (ev) { var d = ev.target.closest('.asp-dial'); if (!d || slots[active].state !== 'draft') return; ev.preventDefault(); d.focus({ preventScroll: true }); dialDrag = true; try { d.setPointerCapture(ev.pointerId); } catch (x) { /* synthetic */ } setVal('scrimAngle', dialAt(d, ev)); });
     expIn.addEventListener('pointermove', function (ev) { if (!dialDrag) return; var d = ev.target.closest('.asp-dial'); if (d) setVal('scrimAngle', dialAt(d, ev)); });
     ['pointerup', 'pointercancel'].forEach(function (n) { expIn.addEventListener(n, function () { dialDrag = false; }); });
     expIn.addEventListener('keydown', function (ev) {
-      if (!ev.target.classList.contains('asp-dial')) return;
+      if (!ev.target.classList.contains('asp-dial') || slots[active].state !== 'draft') return;
       var a = cur().t.scrimAngle, st = ev.shiftKey ? 15 : 5;
       var m = { ArrowRight: a + st, ArrowUp: a + st, ArrowLeft: a - st, ArrowDown: a - st, Home: 0, End: 270, PageUp: a + 45, PageDown: a - 45 }[ev.key];
       if (m === undefined) return;
@@ -983,7 +1006,7 @@
     pop.addEventListener('click', function (ev) {
       var b = ev.target.closest('[data-open]'); if (!b || b.disabled) return;
       closePop();
-      E[b.dataset.open].el.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' });
+      E[b.dataset.open].el.scrollIntoView({ block: 'center', behavior: 'auto' });
       open(b.dataset.open, ev.detail === 0);
       setTimeout(place, reduce.matches ? 0 : 450);
     });
@@ -1177,7 +1200,12 @@
     var inp = q('.asp-in', box); if (inp) fitPh(inp);
     syncConn();
   }
-  function findPlaceholder(c) { return c.heading ? 'For "' + c.heading.slice(0, 24) + '"' : 'Describe the image you want'; }
+  function findPlaceholder(c) {
+    var hd = c.heading;
+    if (!hd) return 'Describe the image you want';
+    if (hd.length > 26) { hd = hd.slice(0, 26); hd = (hd.lastIndexOf(' ') > 10 ? hd.slice(0, hd.lastIndexOf(' ')) : hd) + '…'; }
+    return 'For "' + hd + '"';
+  }
   function renderFindPane() {
     if (!fctx) return;
     var c = fctx.c, idle = c.fr === 'field';
@@ -1202,6 +1230,7 @@
     var my = ++gen;
     freeze();
     fn();
+    keepInView(expIn.getBoundingClientRect().height);
     animateHeight(expIn.getBoundingClientRect().height, DUR.resize, EASE_DRAWER, my, settle);
   }
   function refreshView(c) {
@@ -1228,6 +1257,7 @@
     place();
     void strip.offsetWidth;
     strip.dataset.state = 'open';
+    reveal(el);
     if (isPhone()) {
       root.classList.toggle('asp-devgap', !!document.querySelector('nextjs-portal'));
       document.body.classList.add('asp-sheet-open');
@@ -1427,6 +1457,7 @@
     });
     var dragging = false;
     function setF(ev) {
+      if (slots[id].state !== 'draft') return;
       var r = el.getBoundingClientRect();
       e.t.focus = { x: Math.round(Math.min(100, Math.max(0, (ev.clientX - r.left) / r.width * 100))), y: Math.round(Math.min(100, Math.max(0, (ev.clientY - r.top) / r.height * 100))) };
       draw(id); saveLook(id);
