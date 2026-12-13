@@ -92,6 +92,9 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
   every control and the helper refuses changes to a locked or accepted slot (unless the request unlocks it).
 - A new slot named from a heading with an apostrophe no longer gets a stray hyphen ("wasn't" gives `wasnt`,
   not `wasn-t`), and the hint under the license project name lines up with the box above it (#96).
+- A long slot name now ends on a whole word ("Asset managers and investment firms" gives
+  `asset-managers-and-investment`), and the search guide says that illustrations have no colour filter, so
+  colour goes in the search words (#99).
 
 ## 0.11.0 (2026-12-14)
 

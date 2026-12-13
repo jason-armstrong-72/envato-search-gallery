@@ -1823,7 +1823,7 @@
   /* a new slot's name: the closest heading above the image, else its alt text, slugged, never a bare tag, and not one a slot already has.
      slots.py makes the same name on its side (suggest) and also holds back names that open requests have taken. */
   var BARE = /^(a|article|aside|body|button|div|figure|footer|header|image|img|li|main|nav|p|picture|section|span|ul)$/;
-  function slugOf(t) { return squash(t).toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, ''); }
+  function slugOf(t) { var s = squash(t).toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, ''), c; if (s.length > 32) { c = s.slice(0, 33).lastIndexOf('-'); s = c >= 12 ? s.slice(0, c) : s.slice(0, 32); } return s.replace(/-+$/, ''); }
   function headingFor(el) {
     var n = el.parentElement, i, hs, pick;
     for (i = 0; i < 10 && n && n !== document.documentElement; i++, n = n.parentElement) {

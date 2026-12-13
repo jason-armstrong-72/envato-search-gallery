@@ -820,7 +820,11 @@ BARE_NAMES = {"a", "article", "aside", "body", "button", "div", "figure", "foote
 
 
 def slot_slug(text):
-    return re.sub(r"[^a-z0-9]+", "-", re.sub(r"['\u2019]", "", str(text or "").lower())).strip("-")[:32].strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", re.sub(r"['\u2019]", "", str(text or "").lower())).strip("-")
+    if len(slug) > 32:  # end on the last whole word that fits, unless that leaves too little
+        cut = slug[:33].rfind("-")
+        slug = slug[:cut] if cut >= 12 else slug[:32]
+    return slug.strip("-")
 
 
 def suggest_slot_id(target, taken):
