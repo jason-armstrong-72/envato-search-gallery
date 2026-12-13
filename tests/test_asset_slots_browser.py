@@ -392,7 +392,7 @@ LIVE_PAGE = """<!doctype html><meta charset=utf-8><title>live fixture</title>
 <div class=box><img id=a data-envato-slot="one" src="/plain.jpg" style="width:100%;height:100%"></div>
 <div class=box style="height:1200px;width:400px"><img id=big data-envato-slot="two" src="/plain.jpg" style="width:100%;height:100%"></div>
 <div style="height:600px"></div>
-<section class=sec><h2>Pricing plans</h2><img id=kb src="/plain.jpg" alt="x" style="display:block;width:300px;height:200px"></section>
+<main tabindex=-1><section class=sec><h2>Pricing plans</h2><img id=kb src="/plain.jpg" alt="x" style="display:block;width:300px;height:200px"></section></main>
 <section class=sec><a id=lnk href="#linked"><img id=linked src="/plain.jpg" alt="" style="display:block;width:300px;height:200px"></a></section>
 <section class=sec><h2>Banner</h2><div id=bgd style="width:300px;height:200px;background-image:url(/plain.jpg)"></div></section>
 <section class=sec><h2>One</h2><img id=dup src="/plain.jpg" alt="Another" style="display:block;width:300px;height:200px"></section>

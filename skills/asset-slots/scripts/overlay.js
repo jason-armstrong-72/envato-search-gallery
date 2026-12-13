@@ -1180,7 +1180,7 @@
   /* keyboard: an image that is not already focusable gets tabindex 0 (and data-asp-fk, so it can be taken off again). One inside a link,
      button or other focusable element, or already given a tabindex, is left alone: its own element takes the focus and Tab then
      reaches the chip. Focus shows the chip; Enter or Space on a marked image opens it. */
-  var FOCUSY = 'a[href],button,input,select,textarea,summary,label,iframe,[tabindex],[contenteditable],[role="button"],[role="link"]';
+  var FOCUSY = 'a[href],button,input,select,textarea,summary,label,iframe,[tabindex]:not([tabindex="-1"]),[contenteditable],[role="button"],[role="link"]';
   var markAt = 0, markT = 0;
   function markFocusable() {
     if (!root) return;
