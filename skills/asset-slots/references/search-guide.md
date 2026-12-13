@@ -42,6 +42,9 @@ and put the unwanted word in the style note's `avoid` list so `fill` drops it.
 - The style `aim` added to each query, kept inside 60 characters: shorten the scene words, not the aim.
 - The `colors` filter on **one** of the wordings, with the context's `colorFilter` (the non-neutral brand
   colours, one value or a few). On every wording it narrows results too far.
+- `colors` exists on photo search only. `search_graphics` and `search_3d` have no colour filter, so for an
+  illustration put the colour in the words of one wording ("warm gold", "yellow"), and say in the `done`
+  message that colour came from the wording.
 - `orientation` from the slot's shape (landscape, portrait, square). `number_of_people` when the brief says
   none ("no people") or one.
 - Weed by title: drop anything that names the wrong world, a costume or a style the site does not want.

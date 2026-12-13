@@ -713,6 +713,9 @@ class LiveLink(Helper):
         self.assertEqual(name(nearby="", alt="", name="Pricing plans"), "pricing-plans")
         self.assertEqual(slots.slot_slug("Public AI wasn't built"), "public-ai-wasnt-built")   # no hyphen for an apostrophe
         self.assertEqual(slots.slot_slug("Your team\u2019s data"), "your-teams-data")
+        self.assertEqual(slots.slot_slug("Asset managers and investment firms"), "asset-managers-and-investment")   # whole words
+        self.assertEqual(slots.slot_slug("Research and innovation teams ok"), "research-and-innovation-teams-ok")   # 32 fits
+        self.assertEqual(slots.slot_slug("short " + "y" * 40), "short-" + "y" * 26)   # one long word is still cut
         self.assertEqual(name(nearby="", alt="div"), "image-1")                # never a bare tag name
         self.assertEqual(name(nearby="", alt=""), "image-2")
         self.assertEqual(name(nearby="x" * 80), "x" * 32)                      # a sensible length
