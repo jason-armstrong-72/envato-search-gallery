@@ -7,20 +7,29 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
-## Unreleased
+## 0.11.0 (2026-12-14)
 
-### Added
+This release adds a second way to use Envato's search: asset slots, which put the previews straight
+into a page you are building so you choose them in place. It also fixes an empty box in the gallery.
 
-- New skill `asset-slots` (#78): try Envato previews in place on a page under construction with a
-  development-only overlay (a strip of tools under the image: candidates, position, colour, scrim,
-  effects, compare, lock and an Envato button), a slot "look" saved beside the crop, a local helper that saves the choices, `swap`
-  to bring in the licensed downloads, and `check` to block a production build while any slot is not
-  licensed. Previews are only hotlinked, never copied.
+### Added: asset slots (#78)
+
+- A new skill, `asset-slots`. Claude fills each image spot on a page under construction (a "slot")
+  with Envato candidates, and you choose in the page itself, in the development server only.
+- Click a slot for a strip of tools under the image: step through the candidates (More shows the
+  next six), set the focal point and zoom, and treat the image with CSS only (black and white,
+  colour, tint or two-colour duotone, a text scrim at any angle, opacity, blur, vignette, corner
+  radius). Compare shows the original; Lock keeps your choice.
+- The Envato button opens the item so you can license and download it there. `slots.py swap` then
+  finds your download by its Envato item code, puts it in the slot and keeps your crop and look.
+- `slots.py check` fails a production build while any slot still shows a preview, so watermarked
+  previews never reach a live site. Previews are only linked from Envato, never copied.
+- See `skills/asset-slots/SKILL.md` and the README.
 
 ### Fixed
 
-- The picks bar no longer shows an empty text box on every page. The box only appears when there is
-  text to copy (#75).
+- The gallery's picks bar no longer shows an empty text box on every page. The box only appears
+  when there is text to copy (#75).
 
 ## 0.10.0 (2026-12-13)
 

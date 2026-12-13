@@ -1,7 +1,7 @@
 {
   "name": "stock-asset-gallery",
-  "description": "Search Envato through its MCP server and review the results as a gallery of previews. Unofficial, not affiliated with Envato.",
-  "version": "0.10.0",
+  "description": "Search Envato through its MCP server and review the results as a gallery of previews, or try them in place on a page you are building with asset slots. Unofficial, not affiliated with Envato.",
+  "version": "0.11.0",
   "author": {
     "name": "Jason Armstrong"
   },
