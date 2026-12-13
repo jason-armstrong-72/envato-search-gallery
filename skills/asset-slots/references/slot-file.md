@@ -30,7 +30,14 @@
   shadows and highlights. Without it the overlay uses its own defaults.
 - `style` (top level, optional): the site's style note, `{"aim": "calm, warm, candid", "avoid": ["halloween",
   "polygraph"]}`. Checked strictly on every write: only `aim` (text, 1 to 120 characters) and `avoid` (at most 30
-  words or short phrases of 1 to 40 characters) are allowed. `slots.py style [--aim T] [--avoid a,b] [--clear]`
+  words or short phrases of 1 to 40 characters) and `looks` are allowed. `looks` is optional, keyed by `photo` and
+  `illustration`, each `{"medium": text (40 characters), "words": [up to 6 words of 20 characters], "filters":
+  {...}}` (at least one key). Filters must be ones that type's search takes: photo `orientation`, `colors`,
+  `number_of_people`; illustration `categories`, `is_vector`, `is_layered`, `part_of_pack`, `is_tileable`,
+  `is_animated`, `graphics_file_types`, `graphics_applications_supported` (no colour filter). Values are
+  true/false, a number 0 to 100, text, or a list of up to 10. `slots.py style --look TYPE [--medium T] [--words a,b]
+  [--filter K=V] [--unfilter K]` sets, `--clear-look TYPE` removes. Files without `looks` load as before.
+  `slots.py query "SCENE" --type T` prints 2 or 3 wordings within 60 characters with their filters. `slots.py style [--aim T] [--avoid a,b] [--clear]`
   sets and shows it. `slots.py fill` drops candidates whose title holds an avoid entry: the whole word or
   phrase, any case, with a plain plural (`clown` drops "Clown" and "Clowns", not "Clowning" or "Clownfish"),
   before the dedupe and the limit of 60, and prints how many and which. `--keep-avoided` keeps them.
@@ -63,6 +70,16 @@
 - "Project-relative" means relative to the project root: `--root`, else `$ENVATO_SLOTS_ROOT`, else the
   current folder. `swap` writes and records files from it and `check` looks for them there, so a slot
   file kept outside the project still agrees with itself.
+
+## Candidate `why`
+
+A candidate may carry `why`: `author` (same author as a locked image of that type), `series` (title shares a
+locked author's two-word-or-longer prefix or suffix) or `terms` (shares a style term such as flat, isometric,
+candid). Anything else is refused; it is absent when nothing matched. `fill` sets it and orders by it: author
+(most locked first), series, terms, then the rest, each group in arrival order. The slot's own choice is left
+out of the lock so a refill never moves it, `--append` ranks only the new results, and `--no-rank` skips it.
+The context's `lock` key: `authors` (with counts), `medium`, `mediumFrom`, `terms`, `series`, `packWords`,
+`source`, `filters`, `suffix`.
 
 ## The search context
 

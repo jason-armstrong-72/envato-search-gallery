@@ -9,6 +9,18 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: keep one visual style across a site (#102)
+
+- The style note can hold a look for photos and one for illustrations: a medium (flat vector, isometric), a few
+  words and the search filters to use. Set it with `slots.py style --look`.
+- `slots.py query "scene" --type illustration` gives 2 or 3 wordings within the 60 character search limit, with
+  the look and filters added.
+- Once you lock an image, results by the same author, or with the same style words in the title, come first for
+  the other slots of that type, and each is marked with why. `fill` says how many are by a locked author;
+  `--no-rank` turns it off. The context names locked authors, series and style words.
+- Still no looking at the images: style comes from titles, authors, filters and your choices only. The search
+  guide explains the method, its limits and Envato's terms.
+
 ### Added: license every chosen image in one pass (#83)
 
 - The License tab now lists every locked or accepted slot, and every licensed one, with its picture and crop,

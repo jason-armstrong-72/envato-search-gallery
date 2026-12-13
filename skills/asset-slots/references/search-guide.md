@@ -67,10 +67,39 @@ three cards does not mix an office, a street and a studio. Reuse nouns and setti
 
 ## What Claude does not do: look at the images
 
-Claude never looks at the images. Envato's Acceptable Use Policy bans using assets to develop or enhance AI,
-and the previews are for the person to choose from. So "match this style" can only come from titles, the
-settings they name and the person's locked choices. When asked to match a look, say so in one line: "I match
-from titles and what you locked, not from the pictures", and then do that.
+Claude never looks at the images. Envato's terms do not address a model viewing a preview, and this tool takes
+the strict reading: it never looks. The Acceptable Use Policy bans "the use of Envato Sites or Assets to train,
+develop, or enhance artificial intelligence models or machine learning algorithms, whether directly or
+indirectly", and the User Terms say "Preview files are made available as part of an Item to allow you to evaluate
+the suitability of an Item for your project. No rights or license is are granted under these User Terms to use
+preview files for any other purposes" (the typo is Envato's). Read 14 December 2026. So style comes from titles,
+authors, link slugs, search filters and what the person locked. When asked to match a look, say so in one line:
+"I match from titles, authors and what you locked, not from the pictures", and then do that.
+
+## Holding one style across a site
+
+One artist tends to publish a series in one style, and titles say so ("Flat Illustration", "Isometric", "Line
+Art", "3D", "Vector", "Set", "Pack"). The tool uses only that text.
+
+1. Set a look per image type: `slots.py style --look illustration --medium "flat vector" --words warm,gold
+   --filter categories=Illustrations --filter is_vector=true`, and the same with `--look photo`. `--clear-look
+   TYPE` removes one. Filters are checked against what each tool takes.
+2. Build the wordings with `slots.py query "<scene words>" --type illustration`: 2 or 3 wordings, each within 60
+   characters, with their filters. The `context`'s `lock` key shows the locked authors, the style terms found
+   in locked titles, series hints and the filters.
+3. For illustrations use `categories: Illustrations`, and `is_vector` when the look is vector. Try `part_of_pack`
+   on one wording only, because packs share a style (`query` does this on its second wording).
+4. Lock one image first. Then `fill` ranks the rest of that type: same author as a locked image first (the author
+   with most locked images first), then a locked series or shared style terms, then the rest. Each candidate
+   carries `why` (`author`, `series` or `terms`) when it ranked. `--no-rank` turns this off.
+5. Search cannot filter by author, so ask for more pages (`page` 2, 3) of a wording that returned a locked author,
+   then `fill --append`.
+6. When nothing by a locked author comes back, say so to the person. Do not imply a match.
+7. In the `done` message, say how many results are by a locked author (the `fill` summary line gives it).
+
+What cannot be done: `search_graphics` has no colour filter (put colour in the words); author names in a query are
+ignored, so there is no author search; and nothing here looks at an image, so a look is only as good as the
+titles. Ranking is a nudge, not a guarantee of one style.
 
 ## Steps for a request
 
