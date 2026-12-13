@@ -435,6 +435,12 @@ class StripInBrowser(unittest.TestCase):
             self.assertTrue(self.js(tip_state())["on"])                              # keyboard focus shows it
         self.js("document.activeElement.blur(); '1'"); self.wait(0.3)
         self.assertFalse(self.js(tip_state())["on"])
+        # Reset sits at the right end of a row that has other controls, in every pane: no footer row holds only Reset or an info mark
+        for tool in ("colour", "scrim", "effects", "position"):
+            self.js(f"T.tool('{tool}'); '1'"); self.wait(0.7)
+            r = self.js("""JSON.stringify((function () { var b = T.q('#asp-root [data-act=reset]'), p = T.q('#asp-root .asp-pane').getBoundingClientRect(), r = b.getBoundingClientRect(), f = b.closest('.asp-foot');
+              return {right: p.right - r.right, sibs: b.parentNode.children.length, lone: !!f && f.querySelectorAll('button,input').length < 2}; })())""")
+            self.assertLess(r["right"], 20, tool); self.assertGreater(r["sibs"], 1, tool); self.assertFalse(r["lone"], tool)
         self.js("T.tool('colour'); '1'"); self.wait(0.6)
         r = self.js("JSON.stringify({lbs: T.qa('#asp-root .asp-pane .asp-lb').filter(function (b) { return b.offsetParent; }).map(function (b) { return b.textContent; })})")
         self.assertEqual(r["lbs"], [])                                               # Tone, Colour: gone (Shadows and Highlights show only for Duotone)

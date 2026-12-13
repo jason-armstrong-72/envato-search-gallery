@@ -146,6 +146,8 @@
     '#asp-root .asp-info svg{width:14px;height:14px}',
     '#asp-root .asp-info::after{content:"";position:absolute;inset:-7px}',
     '#asp-root .asp-rst svg{width:15px;height:15px}',
+    '#asp-root .asp-g.asp-gr{grid-template-columns:repeat(3,minmax(0,1fr)) auto}',
+    '#asp-root .asp-gr > .asp-rst{align-self:end;margin-bottom:-4px}',
     '.asp-pvh{position:absolute;pointer-events:none;z-index:3}',
     '.asp-bgk > .asp-pvh{inset:0}',
     '.asp-pv{position:absolute;right:8px;bottom:8px;padding:3px 7px;border-radius:999px;background:rgba(27,30,35,.6);color:#C3C8D0;font:500 10.5px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.02em;box-shadow:0 0 0 1px rgba(238,241,245,.1);pointer-events:auto;cursor:default;transition:opacity 140ms ease-out}',
@@ -679,7 +681,8 @@
     return out;
   }
   var sws = function (label, k) { return '<div class="asp-sws" role="group" aria-label="' + label + '">' + swatches().map(function (w) { return '<button type="button" data-set="' + k + ':' + w[0] + '" data-sw="' + w[0] + '" aria-label="' + w[1] + '"></button>'; }).join('') + '</div>'; };
-  var foot = function (left, extra) { return '<div class="asp-foot" data-r>' + (extra || '') + '<span>' + (left || '') + '</span><button type="button" class="asp-ib asp-rst" data-act="reset" data-tip="Reset to defaults" aria-label="Reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1"/><path d="M5 4.5v3.4h3.4"/></svg><span class="asp-ibl" aria-hidden="true">Reset</span></button></div>'; };
+  var RST = '<button type="button" class="asp-ib asp-rst" data-act="reset" data-tip="Reset to defaults" aria-label="Reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1"/><path d="M5 4.5v3.4h3.4"/></svg><span class="asp-ibl" aria-hidden="true">Reset</span></button>';
+  var foot = function (extra) { return '<div class="asp-foot" data-r>' + (extra || '') + '<span></span>' + RST + '</div>'; };
   var info = function (text) { return '<button type="button" class="asp-info" data-tap data-tip="' + text + '" aria-label="' + text + '">' + INFO + '</button>'; };
 
   var PANES = {
@@ -692,25 +695,23 @@
     position: function () {
       return '<div class="asp-g">' + rng('zoom', 'Zoom', 100, 300, 5) + rng('radius', 'Radius', 0, 48, 1) + '</div>' +
         '<div class="asp-line" data-r>' + seg('Fit', 'fit', [['cover', 'Fill'], ['contain', 'Fit']]) +
-        '<span class="asp-grow"></span><button type="button" class="asp-ib" data-set="flip:toggle" aria-label="Flip horizontally" data-tip="Flip horizontally">' + I.flip + '</button></div>' +
-        foot(info('Drag the puck or click the image'));
+        '<span class="asp-grow"></span><button type="button" class="asp-ib" data-set="flip:toggle" aria-label="Flip horizontally" data-tip="Flip horizontally">' + I.flip + '</button>' + info('Drag the puck or click the image') + RST + '</div>';
     },
     colour: function () {
       return '<div class="asp-line" data-r><button type="button" class="asp-swi" role="switch" data-set="mono:toggle"><span>Black and white</span><span class="asp-trk" aria-hidden="true"></span></button></div>' +
         '<div class="asp-g">' + rng('sat', 'Saturation', 0, 200, 5) + rng('bright', 'Brightness', 50, 150, 1) + rng('contrast', 'Contrast', 50, 150, 1) + rng('warmth', 'Warmth', -100, 100, 5) + '</div>' +
-        '<div class="asp-line" data-r>' + seg('Tone', 'tone', [['none', 'None'], ['tint', 'Tint'], ['duo', 'Duotone']]) + '</div>' +
+        '<div class="asp-line" data-r>' + seg('Tone', 'tone', [['none', 'None'], ['tint', 'Tint'], ['duo', 'Duotone']]) + '<span class="asp-grow"></span>' + RST + '</div>' +
         '<div class="asp-sec" data-when="tint"><div class="asp-line">' + sws('Tint colour', 'tint') + '</div>' + rng('tintStrength', 'Strength', 0, 100, 5) + '</div>' +
-        '<div class="asp-sec" data-when="duo"><div class="asp-line"><span class="asp-lb">Shadows</span>' + sws('Shadows colour', 'duoS') + '</div><div class="asp-line"><span class="asp-lb">Highlights</span>' + sws('Highlights colour', 'duoH') + '</div></div>' +
-        foot();
+        '<div class="asp-sec" data-when="duo"><div class="asp-line"><span class="asp-lb">Shadows</span>' + sws('Shadows colour', 'duoS') + '</div><div class="asp-line"><span class="asp-lb">Highlights</span>' + sws('Highlights colour', 'duoH') + '</div></div>';
     },
     scrim: function () {
       var ticks = ''; [0, 90, 180, 270].forEach(function (a) { ticks += '<i style="transform:rotate(' + a + 'deg) translateY(-21px)"></i>'; });
       return '<div class="asp-scr"><div class="asp-dialw" data-r><div class="asp-dial" role="slider" tabindex="0" aria-label="Scrim direction, dark end" aria-valuemin="0" aria-valuemax="359">' + ticks + '<span class="asp-hand"></span></div><span class="asp-deg"></span></div>' +
         '<div class="asp-col">' + rng('scrimStrength', 'Strength', 0, 100, 5) + rng('scrimReach', 'Reach', 10, 100, 5) + '</div></div>' +
-        foot('', '<button type="button" class="asp-tx" data-act="scrimoff" aria-pressed="false">Off</button>');
+        foot('<button type="button" class="asp-tx" data-act="scrimoff" aria-pressed="false">Off</button>');
     },
     effects: function () {
-      return '<div class="asp-g" style="--c:3">' + rng('opacity', 'Opacity', 0, 100, 1) + rng('blur', 'Blur', 0, 20, 1) + rng('vignette', 'Vignette', 0, 100, 5) + '</div>' + foot();
+      return '<div class="asp-g asp-gr" style="--c:3">' + rng('opacity', 'Opacity', 0, 100, 1) + rng('blur', 'Blur', 0, 20, 1) + rng('vignette', 'Vignette', 0, 100, 5) + RST + '</div>';
     }
   };
   var FMT = { zoom: function (v) { return v + '%'; }, sat: function (v) { return v + '%'; }, bright: function (v) { return v + '%'; }, contrast: function (v) { return v + '%'; },
