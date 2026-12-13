@@ -399,7 +399,7 @@
     '#asp-root .asp-lcopy:active{transform:scale(.96)}',
     '#asp-root .asp-lcopy[data-done="1"]{color:#8FD6B1}',
     '#asp-root .asp-lib:disabled,#asp-root .asp-lcopy:disabled{opacity:.4;cursor:default}',
-    '#asp-root .asp-lhint{margin:6px 8px 0;color:var(--mute);font-size:11.5px;line-height:1.45}',
+    '#asp-root .asp-lhint{margin:6px 12px 0;color:var(--mute);font-size:11.5px;line-height:1.45}',
     '#asp-root .asp-lwatch{display:flex;align-items:center;gap:8px;height:30px;margin-top:6px;padding:0 8px;color:var(--mute)}',
     '#asp-root .asp-ldot{flex:none;width:6px;height:6px;border-radius:50%;background:#6FC49A;box-shadow:0 0 0 3px rgba(111,196,154,.14);animation:asp-pulse 1.6s ease-in-out infinite}',
     '#asp-root .asp-lwatch[data-on="0"] .asp-ldot{background:var(--mute);box-shadow:none;animation:none}',
@@ -1823,7 +1823,7 @@
   /* a new slot's name: the closest heading above the image, else its alt text, slugged, never a bare tag, and not one a slot already has.
      slots.py makes the same name on its side (suggest) and also holds back names that open requests have taken. */
   var BARE = /^(a|article|aside|body|button|div|figure|footer|header|image|img|li|main|nav|p|picture|section|span|ul)$/;
-  function slugOf(t) { return squash(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, ''); }
+  function slugOf(t) { return squash(t).toLowerCase().replace(/['\u2019]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, ''); }
   function headingFor(el) {
     var n = el.parentElement, i, hs, pick;
     for (i = 0; i < 10 && n && n !== document.documentElement; i++, n = n.parentElement) {

@@ -711,6 +711,8 @@ class LiveLink(Helper):
         self.assertEqual(name(), "our-team-2")                                 # taken by the open request above
         self.assertEqual(name(nearby="", alt="A desk, with plants!"), "a-desk-with-plants")
         self.assertEqual(name(nearby="", alt="", name="Pricing plans"), "pricing-plans")
+        self.assertEqual(slots.slot_slug("Public AI wasn't built"), "public-ai-wasnt-built")   # no hyphen for an apostrophe
+        self.assertEqual(slots.slot_slug("Your team\u2019s data"), "your-teams-data")
         self.assertEqual(name(nearby="", alt="div"), "image-1")                # never a bare tag name
         self.assertEqual(name(nearby="", alt=""), "image-2")
         self.assertEqual(name(nearby="x" * 80), "x" * 32)                      # a sensible length
