@@ -198,7 +198,7 @@
     '#asp-root .asp-deg{color:var(--ink2);font-variant-numeric:tabular-nums}',
     '#asp-root .asp-col{flex:1;min-width:0;display:grid;gap:8px}',
     '#asp-root .asp-off .asp-scr{opacity:.5;transition:opacity 140ms ease}',
-    '#asp-root .asp-slots{position:fixed;left:12px;bottom:12px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;transition:opacity 160ms ease-out,transform 160ms var(--ease-out)}',
+    '#asp-root .asp-slots{position:fixed;left:12px;bottom:68px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;transition:opacity 160ms ease-out,transform 160ms var(--ease-out)}',
     '#asp-root.asp-open .asp-slots{opacity:0;transform:translateY(6px);pointer-events:none}',
     '#asp-root .asp-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 8px;border-radius:999px;background:var(--bg);color:var(--ink2);font-size:12px;font-weight:500;box-shadow:0 0 0 1px rgba(238,241,245,.1),0 4px 12px rgba(0,0,0,.25);transition:transform 120ms var(--ease-out),color 120ms ease}',
     '#asp-root .asp-pill:active{transform:scale(.96)}',
