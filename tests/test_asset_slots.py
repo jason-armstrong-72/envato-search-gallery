@@ -239,10 +239,93 @@ class Helper(Base):
         self.assertEqual(r.status, 400)
         self.assertEqual(self.data()["slots"]["hero"]["state"], "licensed")
 
+    FULL_LOOK = {"fit": "fit", "flip": True, "radius": 48, "bw": False, "saturation": 120, "brightness": 90, "contrast": 100,
+                 "warmth": -20, "tone": {"mode": "duotone", "tint": "#C1B065", "strength": 40, "shadows": "#23272E",
+                                          "highlights": "#c1b065"},
+                 "scrim": {"on": True, "angle": 359, "strength": 60, "reach": 60},
+                 "effects": {"opacity": 14, "blur": 20, "vignette": 100}}
+
+    def test_look_is_saved_merged_and_fits_the_body_cap(self):
+        full = {"crop": {"x": 10, "y": 20, "zoom": 2}, "look": self.FULL_LOOK, "index": 1, "state": "locked"}
+        self.assertLess(len(json.dumps(full)), slots.MAX_BODY)
+        r, data = self.post(full)
+        self.assertEqual(r.status, 200, data)
+        self.assertEqual(self.data()["slots"]["hero"]["look"], self.FULL_LOOK)
+        r, _ = self.post({"look": {"scrim": {"angle": 90}, "bw": True}})
+        self.assertEqual(r.status, 200)
+        look = self.data()["slots"]["hero"]["look"]
+        self.assertEqual((look["scrim"], look["bw"], look["effects"]["blur"]),
+                         ({"on": True, "angle": 90, "strength": 60, "reach": 60}, True, 20))
+
+    def test_look_is_validated_strictly(self):
+        bad = [{"fit": "cover"}, {"flip": 1}, {"radius": 49}, {"radius": -1}, {"saturation": 201}, {"warmth": -101},
+               {"brightness": True}, {"brightness": "100"}, {"nope": 1}, {"tone": {"mode": "duo"}},
+               {"tone": {"tint": "red"}}, {"tone": {"tint": "#FFF"}}, {"tone": {"shadows": "#12345G"}},
+               {"tone": {"strength": 101}}, {"tone": {"extra": 1}}, {"tone": 5}, {"scrim": {"on": "yes"}},
+               {"scrim": {"angle": 360}}, {"scrim": {"reach": 9}}, {"scrim": {"strength": -1}},
+               {"effects": {"opacity": 101}}, {"effects": {"blur": 21}}, {"effects": {"vignette": 101}}, []]
+        for look in bad:
+            self.assertEqual(self.post({"look": look})[0].status, 400, look)
+        self.assertNotIn("look", self.data()["slots"]["hero"])
+
+    def test_licensed_slot_takes_look_and_crop_but_never_index_or_state(self):
+        d = self.data()
+        d["slots"]["hero"].update(state="licensed", file="a.jpg", source="s.jpg", licensed_at="2026-01-01")
+        self.file.write_text(json.dumps(d))
+        self.assertEqual(self.post({"look": {"bw": True}, "crop": {"x": 5, "y": 6, "zoom": 1.5}})[0].status, 200)
+        s = self.data()["slots"]["hero"]
+        self.assertEqual((s["state"], s["look"]["bw"], s["crop"]["x"]), ("licensed", True, 5))
+        for bad in ({"index": 1}, {"state": "draft"}, {"look": {"bw": False}, "index": 0}):
+            self.assertEqual(self.post(bad)[0].status, 400, bad)
+        self.assertTrue(self.data()["slots"]["hero"]["look"]["bw"])  # a refused body changes nothing
+
     def test_body_cap(self):
         big = json.dumps({"crop": {"x": 1, "y": 1, "zoom": 1}, "pad": "x" * 10000}).encode()
         self.assertEqual(self.post(big)[0].status, 413)
         self.assertEqual(self.post(b"")[0].status, 413)
+
+
+class LookFile(Base):
+    def test_palette_and_look_survive_save_and_are_checked(self):
+        self.put()
+        d = self.data()
+        d["palette"] = ["#23272E", "#FFFFFF"]
+        d["slots"]["hero"]["look"] = {"bw": True, "tone": {"mode": "tint", "tint": "#C1B065"}}
+        self.file.write_text(json.dumps(d))
+        self.assertEqual(self.cli("list")[0], 0)
+        slots.save(self.file, slots.load(self.file))
+        self.assertEqual(self.data()["palette"], ["#23272E", "#FFFFFF"])
+        for bad in (["red"], "#FFFFFF", ["#FFFFFF"] * 13):
+            d["palette"] = bad
+            self.file.write_text(json.dumps(d))
+            self.assertEqual(self.cli("list")[0], 2, bad)
+        d["palette"] = ["#FFFFFF"]
+        d["slots"]["hero"]["look"] = {"radius": 99}
+        self.file.write_text(json.dumps(d))
+        self.assertEqual(self.cli("list")[0], 2)
+
+    def test_fill_append_adds_new_candidates_and_changes_nothing_else(self):
+        items = self.put(state="locked", index=1, crop={"x": 10, "y": 20, "zoom": 2})
+        more = [make(3), make(4), make(5)]  # 3 is already there
+        (self.dir / "more.json").write_text(json.dumps(more))
+        code, out, _ = self.cli("fill", "hero", "more.json", "--append")
+        self.assertEqual(code, 0, out)
+        s = self.data()["slots"]["hero"]
+        self.assertEqual([c["id"] for c in s["candidates"]], [slots.item_id(c["link"]) for c in items + [make(4), make(5)]])
+        self.assertEqual((s["index"], s["state"], s["crop"]), (1, "locked", {"x": 10, "y": 20, "zoom": 2}))
+        self.assertIn("added 2", out)
+        self.assertEqual(self.cli("fill", "hero", "more.json", "--append")[0], 0)
+        self.assertEqual(len(self.data()["slots"]["hero"]["candidates"]), 5)
+
+    def test_fill_append_stops_at_the_limit_and_refuses_licensed(self):
+        self.put()
+        (self.dir / "many.json").write_text(json.dumps([make(i) for i in range(1, 80)]))
+        self.cli("fill", "hero", "many.json", "--append")
+        self.assertEqual(len(self.data()["slots"]["hero"]["candidates"]), slots.MAX_CANDIDATES)
+        d = self.data()
+        d["slots"]["hero"].update(state="licensed", file="a.jpg", source="s.jpg", licensed_at="2026-01-01")
+        self.file.write_text(json.dumps(d))
+        self.assertEqual(self.cli("fill", "hero", "many.json", "--append")[0], 2)
 
 
 class Swap(Base):
@@ -375,7 +458,9 @@ class OverlaySource(unittest.TestCase):
         self.assertIn("'127.0.0.1'", js)
         self.assertNotIn("innerHTML", js)
         self.assertIn("no-referrer", js)
-        self.assertNotIn("—", js)
+        self.assertNotIn("\u2014", js)
+        self.assertNotIn("\u2013", js)
+        self.assertIn("textContent", js)
 
 
 if __name__ == "__main__":

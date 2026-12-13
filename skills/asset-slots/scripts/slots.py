@@ -4,7 +4,7 @@ licensed files. Standard library only (Python 3.8+).
 
     slots.py init                                   create an empty envato-slots.json
     slots.py add SLOT --where TEXT --query TEXT     declare a slot
-    slots.py fill SLOT FILE|-                       candidates from raw MCP search output or a JSON list
+    slots.py fill SLOT FILE|- [--append]            candidates from raw MCP search output or a JSON list
     slots.py list                                   every slot, its state, chosen candidate and crop
     slots.py accept SLOT                            mark accepted and print the Envato link
     slots.py serve [--port N] [--origin URL]        local helper the dev overlay talks to
@@ -117,9 +117,97 @@ def check_crop(crop):
             raise SlotError(f"crop {k} must be a number from {lo} to {hi}")
 
 
+HEX = re.compile(r"#[0-9A-Fa-f]{6}")
+MAX_PALETTE = 12
+
+
+def _num(v, lo, hi, what):
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+        raise SlotError(f"{what} must be a number from {lo} to {hi}")
+
+
+def _hex(v, what):
+    if not isinstance(v, str) or not HEX.fullmatch(v):
+        raise SlotError(f"{what} must be a colour like #C1B065")
+
+
+def _bool(v, what):
+    if not isinstance(v, bool):
+        raise SlotError(f"{what} must be true or false")
+
+
+# Every field a look may carry: name -> (checker, nested fields or None). A look is optional and may be
+# partial; whatever is missing renders as its default.
+LOOK_NUM = {"radius": (0, 48), "saturation": (0, 200), "brightness": (0, 200), "contrast": (0, 200), "warmth": (-100, 100)}
+LOOK_GROUPS = {
+    "tone": {"mode": ("one", ("none", "tint", "duotone")), "tint": ("hex",), "strength": ("num", 0, 100),
+             "shadows": ("hex",), "highlights": ("hex",)},
+    "scrim": {"on": ("bool",), "angle": ("num", 0, 359), "strength": ("num", 0, 100), "reach": ("num", 10, 100)},
+    "effects": {"opacity": ("num", 0, 100), "blur": ("num", 0, 20), "vignette": ("num", 0, 100)},
+}
+
+
+def check_look(look):
+    if not isinstance(look, dict):
+        raise SlotError("look must be an object")
+    allowed = {"fit", "flip", "bw", *LOOK_NUM, *LOOK_GROUPS}
+    extra = set(look) - allowed
+    if extra:
+        raise SlotError(f"unknown look field: {', '.join(sorted(extra))}")
+    for k, v in look.items():
+        if k == "fit":
+            if v not in ("fill", "fit"):
+                raise SlotError("look fit must be fill or fit")
+        elif k in ("flip", "bw"):
+            _bool(v, f"look {k}")
+        elif k in LOOK_NUM:
+            _num(v, *LOOK_NUM[k], f"look {k}")
+        else:
+            if not isinstance(v, dict):
+                raise SlotError(f"look {k} must be an object")
+            spec = LOOK_GROUPS[k]
+            extra = set(v) - set(spec)
+            if extra:
+                raise SlotError(f"unknown look {k} field: {', '.join(sorted(extra))}")
+            for f, rule in spec.items():
+                if f not in v:
+                    continue
+                what = f"look {k} {f}"
+                if rule[0] == "hex":
+                    _hex(v[f], what)
+                elif rule[0] == "bool":
+                    _bool(v[f], what)
+                elif rule[0] == "num":
+                    _num(v[f], rule[1], rule[2], what)
+                elif v[f] not in rule[1]:
+                    raise SlotError(f"{what} must be one of {', '.join(rule[1])}")
+
+
+def merge_look(old, new):
+    """The old look with the new one laid over it, group by group. Both are checked."""
+    check_look(new)
+    out = json.loads(json.dumps(old or {}))
+    for k, v in new.items():
+        if isinstance(v, dict):
+            out[k] = {**out.get(k, {}), **v}
+        else:
+            out[k] = v
+    check_look(out)
+    return out
+
+
+def check_palette(p):
+    if not isinstance(p, list) or len(p) > MAX_PALETTE:
+        raise SlotError(f"palette must be a list of at most {MAX_PALETTE} colours")
+    for c in p:
+        _hex(c, "a palette colour")
+
+
 def validate(data):
     if not isinstance(data, dict) or data.get("version") != VERSION or not isinstance(data.get("slots"), dict):
         raise SlotError(f"not a version {VERSION} slot file")
+    if "palette" in data:
+        check_palette(data["palette"])
     for sid, s in data["slots"].items():
         if not SLOT_ID.fullmatch(sid):
             raise SlotError(f"bad slot id {sid!r}: use lowercase letters, digits and hyphens")
@@ -141,6 +229,8 @@ def validate(data):
         if isinstance(idx, bool) or not isinstance(idx, int) or not 0 <= idx <= max(0, len(cands) - 1):
             raise SlotError(f"slot {sid}: index out of range")
         check_crop(s.get("crop"))
+        if "look" in s:
+            check_look(s["look"])
         if s.get("state") not in STATES:
             raise SlotError(f"slot {sid}: state must be one of {', '.join(STATES)}")
         if s["state"] != "draft" and not cands and s["state"] != "licensed":
@@ -208,8 +298,9 @@ def cmd_add(a):
         raise SlotError(f"{a.slot} is licensed; it cannot be changed")
     slot = new_slot(plain(a.where), plain(a.query), a.type, filters)
     if old:  # re-adding updates the description and keeps the candidates and choice
-        for k in ("candidates", "index", "crop", "state"):
-            slot[k] = old[k]
+        for k in ("candidates", "index", "crop", "state", "look"):
+            if k in old:
+                slot[k] = old[k]
     data["slots"][a.slot] = slot
     save(a.file, data)
     print(f"{'updated' if old else 'added'} slot {a.slot}")
@@ -251,6 +342,15 @@ def cmd_fill(a):
         if isinstance(exc, SlotError):
             raise
         raise SlotError(f"could not read that input: {exc}")
+    if a.append:  # more pages for the same slot: add the new ones, change nothing else
+        have = {c["id"] for c in slot["candidates"]}
+        new = [c for c in cands if c["id"] not in have]
+        room = MAX_CANDIDATES - len(slot["candidates"])
+        slot["candidates"] = slot["candidates"] + new[:max(0, room)]
+        save(a.file, data)
+        print(f"{a.slot}: added {len(new[:max(0, room)])} candidates ({len(new) - len(new[:max(0, room)])} over the "
+              f"limit of {MAX_CANDIDATES}, {len(cands) - len(new)} already there), {len(slot['candidates'])} in all")
+        return
     keep = chosen(slot)
     ids = [c["id"] for c in cands]
     if keep and keep["id"] in ids:
@@ -296,25 +396,34 @@ def cmd_accept(a):
 # ---- the helper the overlay talks to ---------------------------------------------------------
 
 def apply_update(slot, body):
-    """Apply a POSTed change to one slot in place. Raises SlotError."""
-    if not isinstance(body, dict) or not body or set(body) - {"index", "crop", "state"}:
-        raise SlotError("send an object with any of index, crop, state")
-    if slot["state"] == "licensed":
-        raise SlotError("this slot is licensed and cannot be changed here")
+    """Apply a POSTed change to one slot in place. Raises SlotError.
+
+    A licensed slot may still change its crop and look (they are CSS on the licensed file), but never
+    its index or state: those are settled by swap.
+    """
+    if not isinstance(body, dict) or not body or set(body) - {"index", "crop", "state", "look"}:
+        raise SlotError("send an object with any of index, crop, state, look")
+    if slot["state"] == "licensed" and set(body) & {"index", "state"}:
+        raise SlotError("this slot is licensed: only its crop and look can change here")
     if "index" in body:
         i = body["index"]
         if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(slot["candidates"]):
             raise SlotError("index out of range")
-        slot["index"] = i
     if "crop" in body:
         check_crop(body["crop"])
         if set(body["crop"]) != {"x", "y", "zoom"}:
             raise SlotError("crop needs x, y and zoom")
+    if "state" in body and body["state"] not in SETTABLE:
+        raise SlotError("state must be draft, locked or accepted: licensed is set only by swap")
+    look = merge_look(slot.get("look"), body["look"]) if "look" in body else None
+    if "index" in body:
+        slot["index"] = body["index"]
+    if "crop" in body:
         slot["crop"] = {k: body["crop"][k] for k in ("x", "y", "zoom")}
     if "state" in body:
-        if body["state"] not in SETTABLE:
-            raise SlotError("state must be draft, locked or accepted: licensed is set only by swap")
         slot["state"] = body["state"]
+    if look is not None:
+        slot["look"] = look
 
 
 def serve(path, port, origins, idle):
@@ -638,6 +747,7 @@ def parser():
     s = sub.add_parser("fill", parents=[common])
     s.add_argument("slot")
     s.add_argument("input", help="a file or - for stdin: raw MCP search output, or a JSON list")
+    s.add_argument("--append", action="store_true", help="add these to the slot's candidates (deduped by item code) and change nothing else")
     s.set_defaults(fn=cmd_fill)
     sub.add_parser("list", parents=[common]).set_defaults(fn=cmd_list)
     s = sub.add_parser("accept", parents=[common])
