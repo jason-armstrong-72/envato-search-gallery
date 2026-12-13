@@ -246,6 +246,18 @@ Two ways to make it certain:
 The plugin's commands are namespaced by plugin name, so the command above is the form that has
 been tested. Some setups also accept the short `/asset-search`; try it and see.
 
+## Asset slots
+
+The `asset-slots` skill tries Envato stock previews in place on a page under construction. A slot
+file names each place that wants an image; a small development-only overlay shows the watermarked
+preview there. Clicking a slot opens a small strip of tools: choose among the candidates, set the
+focal point and zoom, tune colour (black and white, tone, tint or duotone), a scrim and effects, compare
+with the original and lock. The Envato button opens the item on
+Envato so you license and download it yourself (the look you set is saved in the slot file and is
+what the licensed file ships with); `slots.py swap` then copies your download in and
+marks the slot licensed, and `slots.py check` fails the build while any slot is not. Previews are
+hotlinked and never copied. See `skills/asset-slots/SKILL.md` (#78).
+
 ## Envato's terms
 
 Read the terms yourself. This section is a reading of them on 2026-12-13, not legal advice, and

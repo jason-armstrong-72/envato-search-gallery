@@ -1,0 +1,966 @@
+/* Asset slots overlay: development only, no dependencies.
+ *
+ * Shows watermarked Envato previews in place of a page's own images. Click a slot to open its strip
+ * (Images, Position, Colour, Scrim, Effects, Compare, Lock, Envato). Loaded from the local helper
+ * (slots.py serve) by a script tag that exists only in development. It never runs off localhost,
+ * never copies a preview (the browser loads each one straight from Envato's host), and writes only
+ * through the helper. All CSS is scoped under the asp- prefix. Data from the slot file reaches the page
+ * only through textContent and attributes, never as markup.
+ */
+(function () {
+  'use strict';
+  var host = location.hostname;
+  if (host !== 'localhost' && host !== '127.0.0.1') return;
+  var me = document.currentScript;
+  if (!me || !me.src) return;
+  var BASE = new URL(me.src).origin;
+  var NS = 'http://www.w3.org/2000/svg';
+
+  var slots = {};          // id -> slot as the helper has it
+  var E = {};              // id -> entry on this page {el, id, kind, mbox, hud, img, t, shown}
+  var seen = new WeakSet();
+  var active = null, tool = null, compare = false, leaveTimer = 0;
+  var gen = 0, endTimer = 0, endHandler = null;
+  var saveTimer = 0, pending = {};
+  var SW = [['#23272E', 'Charcoal'], ['#1B1E23', 'Warm dark'], ['#C1B065', 'Gold'], ['#98873D', 'Gold edge'], ['#FFFFFF', 'White'], ['#EFF0F2', 'Surface']];
+  var HEXRE = /^#[0-9A-Fa-f]{6}$/;
+  var DEF = { fit: 'cover', zoom: 100, flip: false, radius: 0, focus: { x: 50, y: 50 },
+    mono: false, sat: 100, bright: 100, contrast: 100, warmth: 0, tone: 'none', tint: '#C1B065', tintStrength: 40, duoS: '#23272E', duoH: '#C1B065',
+    scrimOn: false, scrimAngle: 180, scrimStrength: 60, scrimReach: 60, opacity: 100, blur: 0, vignette: 0 };
+  var KEYS = {
+    position: ['fit', 'zoom', 'flip', 'radius', 'focus'],
+    colour: ['mono', 'sat', 'bright', 'contrast', 'warmth', 'tone', 'tint', 'tintStrength', 'duoS', 'duoH'],
+    scrim: ['scrimOn', 'scrimAngle', 'scrimStrength', 'scrimReach'],
+    effects: ['opacity', 'blur', 'vignette']
+  };
+  var TOOL_NAMES = { images: 'Images', position: 'Position', colour: 'Colour', scrim: 'Scrim', effects: 'Effects' };
+  var EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)', EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
+  var DUR = { open: 220, close: 200, swap: 240, resize: 200, out: 80, item: 140, stagger: 20 };
+  var PAGE = 6;            // candidates shown at a time
+  var clone = function (o) { return JSON.parse(JSON.stringify(o)); };
+
+  /* ---------- the look: the slot file's look and crop, as the flat model the controls use ---------- */
+  function pickv(v, d) { return v === undefined || v === null ? d : v; }
+  function fromSlot(s) {
+    var L = s.look || {}, tn = L.tone || {}, sc = L.scrim || {}, ef = L.effects || {}, c = s.crop || {};
+    return {
+      fit: L.fit === 'fit' ? 'contain' : 'cover', zoom: Math.round(pickv(c.zoom, 1) * 100), flip: !!L.flip, radius: pickv(L.radius, 0),
+      focus: { x: pickv(c.x, 50), y: pickv(c.y, 50) },
+      mono: !!L.bw, sat: pickv(L.saturation, 100), bright: pickv(L.brightness, 100), contrast: pickv(L.contrast, 100), warmth: pickv(L.warmth, 0),
+      tone: tn.mode === 'duotone' ? 'duo' : (tn.mode || 'none'), tint: pickv(tn.tint, DEF.tint), tintStrength: pickv(tn.strength, DEF.tintStrength),
+      duoS: pickv(tn.shadows, DEF.duoS), duoH: pickv(tn.highlights, DEF.duoH),
+      scrimOn: !!sc.on, scrimAngle: pickv(sc.angle, DEF.scrimAngle), scrimStrength: pickv(sc.strength, DEF.scrimStrength), scrimReach: pickv(sc.reach, DEF.scrimReach),
+      opacity: pickv(ef.opacity, 100), blur: pickv(ef.blur, 0), vignette: pickv(ef.vignette, 0)
+    };
+  }
+  function toLook(t) {
+    return { fit: t.fit === 'contain' ? 'fit' : 'fill', flip: !!t.flip, radius: t.radius, bw: !!t.mono,
+      saturation: t.sat, brightness: t.bright, contrast: t.contrast, warmth: t.warmth,
+      tone: { mode: t.tone === 'duo' ? 'duotone' : t.tone, tint: t.tint, strength: t.tintStrength, shadows: t.duoS, highlights: t.duoH },
+      scrim: { on: !!t.scrimOn, angle: t.scrimAngle, strength: t.scrimStrength, reach: t.scrimReach },
+      effects: { opacity: t.opacity, blur: t.blur, vignette: t.vignette } };
+  }
+
+  /* ---------- styles ---------- */
+  var css = [
+    '.asp-slot{outline:2px solid transparent;outline-offset:3px;transition:outline-color .15s ease}',
+    '@media (hover:hover) and (pointer:fine){.asp-slot:hover{outline-color:rgba(46,125,230,.45)}}',
+    '.asp-slot:focus-visible{outline:2px solid #2E7DE6;outline-offset:3px}',
+    '.asp-slot.asp-sel{outline:2px solid #2E7DE6;outline-offset:3px}',
+    '.asp-slot.asp-sel.asp-locked{outline-color:#B3A35C}',
+    '.asp-bgk{isolation:isolate}',
+    '.asp-mbox{position:absolute;overflow:hidden;pointer-events:none;z-index:0}',
+    '.asp-bgk > .asp-mbox{inset:0;z-index:-1}',
+    '.asp-mbox > img{width:100%;height:100%;display:block;object-fit:cover}',
+    '.asp-l{position:absolute;inset:0;pointer-events:none}',
+    '.asp-hud{position:absolute;pointer-events:none;z-index:3}',
+    '.asp-bgk > .asp-hud{inset:0}',
+    '.asp-pos,.asp-pos *{cursor:crosshair!important}',
+    '.asp-puck{position:absolute;z-index:2;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:1.5px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.45),0 2px 8px rgba(0,0,0,.35),inset 0 0 0 1px rgba(0,0,0,.25);pointer-events:none;opacity:0;transform:scale(.85);transition:opacity 140ms ease-out,transform 180ms cubic-bezier(0.23,1,0.32,1)}',
+    '.asp-puck::before,.asp-puck::after{content:"";position:absolute;left:50%;top:50%;background:#fff;box-shadow:0 0 0 .5px rgba(0,0,0,.35)}',
+    '.asp-puck::before{width:10px;height:1.5px;margin:-.75px 0 0 -5px}',
+    '.asp-puck::after{width:1.5px;height:10px;margin:-5px 0 0 -.75px}',
+    '.asp-hud.asp-pos .asp-puck{opacity:1;transform:scale(1)}',
+    '.asp-hud.asp-pos .asp-puck.asp-drag{transform:scale(1.12)}',
+    '.asp-orig{position:absolute;left:10px;top:10px;z-index:3;padding:4px 8px;border-radius:999px;background:rgba(27,30,35,.86);color:#EEF1F5;font:600 11px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.02em;box-shadow:0 0 0 1px rgba(238,241,245,.14);pointer-events:none;opacity:0;transition:opacity 140ms ease-out}',
+    '.asp-hud.asp-compare .asp-orig{opacity:1}',
+    '.asp-hud.asp-compare .asp-puck{opacity:0!important}',
+    '.asp-mbox.asp-compare > img{filter:none!important;transform:none!important;object-fit:cover!important;object-position:50% 50%!important}',
+    '.asp-mbox.asp-compare{opacity:1!important;clip-path:none!important}',
+    '.asp-mbox.asp-compare .asp-l{display:none!important}',
+    '@media (prefers-reduced-motion:reduce){.asp-puck{transition:opacity 120ms linear;transform:none!important}}',
+    '@media (max-width:640px){body.asp-sheet-open::after{content:"";display:block;height:75vh}}',
+
+    '#asp-root{--bg:#1B1E23;--ink:#EEF1F5;--ink2:#C3C8D0;--mute:#9BA1AA;--hair:rgba(238,241,245,.08);--line:rgba(238,241,245,.12);--fill:rgba(238,241,245,.05);--hov:rgba(238,241,245,.07);--on:rgba(238,241,245,.13);--gold:#C1B065;--focus:#7DB8FF;--ease-out:cubic-bezier(0.23,1,0.32,1);--ease-drawer:cubic-bezier(0.32,0.72,0,1);position:absolute;top:0;left:0;width:0;height:0;z-index:2147483000;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;font-size:12px;line-height:1.35;color:var(--ink);text-align:left;letter-spacing:normal;-webkit-font-smoothing:antialiased}',
+    '#asp-root *,#asp-root *::before,#asp-root *::after{box-sizing:border-box}',
+    '#asp-root button,#asp-root a,#asp-root input{font:inherit;color:inherit;margin:0;-webkit-tap-highlight-color:transparent}',
+    '#asp-root button{border:0;background:transparent;padding:0;cursor:pointer}',
+    '#asp-root :focus{outline:none}',
+    '#asp-root :focus-visible{outline:2px solid var(--focus);outline-offset:1px}',
+    '#asp-root [hidden]{display:none!important}',
+    '#asp-root svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}',
+    '#asp-root .asp-defs{position:absolute;width:0;height:0;overflow:hidden}',
+    '#asp-root .asp-strip{position:absolute;z-index:2;width:min(368px,calc(100vw - 24px));opacity:0;transform:translateY(-4px);transition:opacity 160ms var(--ease-out),transform 200ms var(--ease-out)}',
+    '#asp-root .asp-strip[data-state="open"]{opacity:1;transform:none}',
+    '#asp-root .asp-strip[data-state="leave"]{transition-duration:120ms,120ms}',
+    '#asp-root .asp-panel{display:flex;flex-direction:column;background:var(--bg);border:1px solid rgba(238,241,245,.1);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.2),0 8px 20px -6px rgba(0,0,0,.32),0 24px 48px -18px rgba(0,0,0,.4)}',
+    '#asp-root .asp-row{display:flex;align-items:center;gap:2px;padding:5px}',
+    '#asp-root .asp-b{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:30px;height:30px;border-radius:8px;color:var(--ink2);transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-b:active{transform:scale(.94)}',
+    '#asp-root .asp-b[aria-pressed="true"],#asp-root .asp-b[aria-expanded="true"]{background:var(--on);color:#fff}',
+    '#asp-root .asp-sep{flex:none;width:1px;height:16px;margin:0 4px;background:var(--line)}',
+    '#asp-root .asp-cmpfill{fill:currentColor;stroke:none;opacity:0;transition:opacity 140ms ease}',
+    '#asp-root [data-act="compare"][aria-pressed="true"] .asp-cmpfill{opacity:.6}',
+    '#asp-root .asp-lkb{fill:currentColor;fill-opacity:0;transition:fill-opacity 140ms ease}',
+    '#asp-root [data-act="lock"][aria-pressed="true"] .asp-lkb{fill-opacity:1}',
+    '#asp-root .asp-shk{transition:transform 180ms var(--ease-out)}',
+    '#asp-root [data-act="lock"][aria-pressed="false"] .asp-shk{transform:translate(2.5px,-1.5px) rotate(14deg);transform-origin:15.75px 10.75px}',
+    '#asp-root .asp-env{position:relative;display:inline-flex;align-items:center;gap:3px;flex:none;height:24px;margin-left:auto;padding:0 6px 0 9px;border-radius:999px;background:var(--gold);color:#1B1E23;font-size:12px;font-weight:600;line-height:1;text-decoration:none;white-space:nowrap;transition:background-color 120ms ease,transform 120ms var(--ease-out),padding 0s}',
+    '#asp-root .asp-env svg{width:14px;height:14px;stroke-width:1.75;transition:transform 160ms var(--ease-out)}',
+    '#asp-root .asp-env:active{transform:scale(.96)}',
+    '#asp-root .asp-env .asp-dot{display:none;width:5px;height:5px;margin-right:2px;border-radius:50%;background:#1B1E23}',
+    '#asp-root .asp-env[data-dl="1"]{padding-left:7px}',
+    '#asp-root .asp-env[data-dl="1"] .asp-dot{display:block;animation:asp-pulse 1.4s ease-in-out infinite}',
+    '@keyframes asp-pulse{50%{opacity:.35}}',
+    '#asp-root .asp-tip{position:fixed;z-index:5;pointer-events:none;max-width:232px;padding:5px 8px;border-radius:6px;background:#EEF1F5;color:#1B1E23;font-size:12px;font-weight:500;line-height:1.35;white-space:nowrap;opacity:0;transform:translateY(2px);transition:opacity 125ms ease-out,transform 125ms var(--ease-out);box-shadow:0 4px 12px rgba(0,0,0,.25)}',
+    '#asp-root .asp-tip.asp-wrap{white-space:normal}',
+    '#asp-root .asp-tip.asp-on{opacity:1;transform:none}',
+    '#asp-root .asp-tip.asp-instant{transition:none}',
+    '#asp-root .asp-exp{height:0;overflow:hidden;display:flow-root;visibility:hidden}',
+    '#asp-root .asp-exp-in{padding:10px 12px 12px;border-top:1px solid var(--hair)}',
+    '#asp-root .asp-g{display:grid;grid-template-columns:repeat(var(--c,2),minmax(0,1fr));gap:10px 16px}',
+    '#asp-root .asp-c{min-width:0}',
+    '#asp-root .asp-ch{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px;line-height:16px;color:var(--mute)}',
+    '#asp-root .asp-ch output{color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right}',
+    '#asp-root .asp-line{display:flex;align-items:center;gap:8px;min-height:24px}',
+    '#asp-root .asp-line + .asp-line,#asp-root .asp-g + .asp-line,#asp-root .asp-line + .asp-g,#asp-root .asp-line + .asp-c,#asp-root .asp-sec{margin-top:10px}',
+    '#asp-root .asp-sec > .asp-line + .asp-line,#asp-root .asp-sec > .asp-line + .asp-c{margin-top:8px}',
+    '#asp-root .asp-lb{flex:none;min-width:64px;color:var(--mute)}',
+    '#asp-root .asp-grow{flex:1}',
+    '#asp-root input[type="range"]{--p:50%;-webkit-appearance:none;appearance:none;display:block;width:100%;height:18px;margin:0;padding:0;background:transparent;cursor:pointer}',
+    '#asp-root input[type="range"]::-webkit-slider-runnable-track{height:2px;border-radius:1px;background:linear-gradient(to right,rgba(238,241,245,.7) var(--p),rgba(238,241,245,.14) var(--p))}',
+    '#asp-root input[type="range"]::-webkit-slider-thumb{-webkit-appearance:none;width:12px;height:12px;margin-top:-5px;border:0;border-radius:50%;background:#EEF1F5;box-shadow:0 0 0 2px var(--bg),0 1px 2px rgba(0,0,0,.5);transition:transform 120ms var(--ease-out)}',
+    '#asp-root input[type="range"]:active::-webkit-slider-thumb{transform:scale(1.15)}',
+    '#asp-root input[type="range"]::-moz-range-track{height:2px;border-radius:1px;background:rgba(238,241,245,.14)}',
+    '#asp-root input[type="range"]::-moz-range-progress{height:2px;border-radius:1px;background:rgba(238,241,245,.7)}',
+    '#asp-root input[type="range"]::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:#EEF1F5;box-shadow:0 0 0 2px var(--bg)}',
+    '#asp-root input[type="range"]:focus-visible{outline-offset:0;border-radius:4px}',
+    '#asp-root input[type="range"]:disabled{opacity:.35;cursor:not-allowed}',
+    '#asp-root .asp-seg{display:inline-flex;gap:2px;padding:2px;border-radius:7px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair)}',
+    '#asp-root .asp-seg button{height:22px;padding:0 9px;border-radius:5px;color:var(--ink2);font-size:12px;font-weight:500;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease}',
+    '#asp-root .asp-seg button[aria-pressed="true"]{background:rgba(238,241,245,.16);color:#fff}',
+    '#asp-root .asp-swi{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:24px;color:var(--ink2);font-size:12px;border-radius:6px}',
+    '#asp-root .asp-trk{position:relative;flex:none;width:26px;height:16px;border-radius:999px;background:rgba(238,241,245,.18);transition:background-color 160ms ease}',
+    '#asp-root .asp-trk::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#EEF1F5;box-shadow:0 1px 2px rgba(0,0,0,.4);transition:transform 180ms var(--ease-out),background-color 160ms ease}',
+    '#asp-root .asp-swi[aria-checked="true"] .asp-trk{background:#EEF1F5}',
+    '#asp-root .asp-swi[aria-checked="true"] .asp-trk::after{transform:translateX(10px);background:#1B1E23}',
+    '#asp-root .asp-sws{display:flex;align-items:center;flex-wrap:wrap;gap:7px}',
+    '#asp-root .asp-sws button{position:relative;width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(238,241,245,.25);transition:box-shadow 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-sws button::after{content:"";position:absolute;inset:-4px}',
+    '#asp-root .asp-sws button:active{transform:scale(.9)}',
+    '#asp-root .asp-sws button[aria-pressed="true"]{box-shadow:inset 0 0 0 1px rgba(238,241,245,.25),0 0 0 2px var(--bg),0 0 0 3.25px #EEF1F5}',
+    '#asp-root .asp-ib{display:inline-flex;align-items:center;justify-content:center;flex:none;width:26px;height:26px;border-radius:7px;color:var(--ink2);transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-ib svg{width:16px;height:16px}',
+    '#asp-root .asp-ib:active:not(:disabled){transform:scale(.92)}',
+    '#asp-root .asp-ib[aria-pressed="true"]{background:var(--on);color:#fff}',
+    '#asp-root .asp-ib:disabled{opacity:.3;cursor:not-allowed}',
+    '#asp-root .asp-tx{height:24px;padding:0 7px;border-radius:6px;color:var(--ink2);font-size:12px;font-weight:500;transition:background-color 120ms ease,color 120ms ease}',
+    '#asp-root .asp-tx[aria-pressed="true"]{background:var(--on);color:#fff}',
+    '#asp-root .asp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px -4px 0 0;padding-top:8px;border-top:1px solid var(--hair);color:var(--mute)}',
+    '#asp-root .asp-foot > span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
+    '#asp-root .asp-thumbs{display:flex;gap:4px;margin:-3px;padding:3px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}',
+    '#asp-root .asp-thumbs::-webkit-scrollbar{display:none}',
+    '#asp-root .asp-thumbs.asp-ovf{-webkit-mask-image:linear-gradient(to right,transparent,#000 14px,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(to right,transparent,#000 14px,#000 calc(100% - 14px),transparent)}',
+    '#asp-root .asp-th,#asp-root .asp-more{position:relative;flex:0 0 auto;width:calc((100% - 24px) / 7);aspect-ratio:3/2;border-radius:5px;overflow:hidden;background:#2A2E35;box-shadow:0 0 0 1px var(--hair);transition:box-shadow 140ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-th img{display:block;width:100%;height:100%;object-fit:cover;opacity:.72;transition:opacity 140ms ease}',
+    '#asp-root .asp-th:active:not(:disabled),#asp-root .asp-more:active{transform:scale(.95)}',
+    '#asp-root .asp-th[aria-pressed="true"]{box-shadow:0 0 0 1.5px var(--bg),0 0 0 3px #EEF1F5}',
+    '#asp-root .asp-th[aria-pressed="true"] img{opacity:1}',
+    '#asp-root .asp-th:disabled{cursor:not-allowed}',
+    '#asp-root .asp-th:disabled:not([aria-pressed="true"]) img{opacity:.3}',
+    '#asp-root .asp-more{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink2);font-size:11px;line-height:1}',
+    '#asp-root .asp-more svg{width:14px;height:14px}',
+    '#asp-root .asp-capl{display:flex;align-items:center;gap:8px;height:26px;margin-top:8px}',
+    '#asp-root .asp-capt{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink2);opacity:0;transition:opacity 120ms ease}',
+    '#asp-root .asp-capt b{color:var(--ink);font-weight:500}',
+    '#asp-root .asp-capt.asp-on{opacity:1}',
+    '#asp-root .asp-nav{display:flex;align-items:center;flex:none;margin-right:-4px}',
+    '#asp-root .asp-n{min-width:52px;text-align:center;color:var(--ink2);font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-scr{display:flex;align-items:center;gap:16px}',
+    '#asp-root .asp-dialw{display:flex;flex-direction:column;align-items:center;gap:4px;flex:none}',
+    '#asp-root .asp-dial{position:relative;width:52px;height:52px;border-radius:50%;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);cursor:grab;touch-action:none}',
+    '#asp-root .asp-dial:active{cursor:grabbing}',
+    '#asp-root .asp-dial:focus-visible{outline-offset:2px}',
+    '#asp-root .asp-dial i{position:absolute;left:50%;top:50%;width:1px;height:4px;margin:-2px 0 0 -.5px;background:var(--mute)}',
+    '#asp-root .asp-hand{position:absolute;inset:0;pointer-events:none}',
+    '#asp-root .asp-hand::before{content:"";position:absolute;left:50%;top:9px;width:1.5px;height:17px;margin-left:-.75px;border-radius:1px;background:rgba(238,241,245,.55)}',
+    '#asp-root .asp-hand::after{content:"";position:absolute;left:50%;top:5px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#EEF1F5;box-shadow:0 0 0 2px var(--bg)}',
+    '#asp-root .asp-deg{color:var(--ink2);font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-col{flex:1;min-width:0;display:grid;gap:8px}',
+    '#asp-root .asp-off .asp-scr{opacity:.5;transition:opacity 140ms ease}',
+    '#asp-root .asp-slots{position:fixed;left:12px;bottom:68px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;transition:opacity 160ms ease-out,transform 160ms var(--ease-out)}',
+    '#asp-root.asp-open .asp-slots{opacity:0;transform:translateY(6px);pointer-events:none}',
+    '#asp-root .asp-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 8px;border-radius:999px;background:var(--bg);color:var(--ink2);font-size:12px;font-weight:500;box-shadow:0 0 0 1px rgba(238,241,245,.1),0 4px 12px rgba(0,0,0,.25);transition:transform 120ms var(--ease-out),color 120ms ease}',
+    '#asp-root .asp-pill:active{transform:scale(.96)}',
+    '#asp-root .asp-pill svg{width:14px;height:14px;transition:transform 180ms var(--ease-out)}',
+    '#asp-root .asp-pill[aria-expanded="true"]{color:#fff}',
+    '#asp-root .asp-pill[aria-expanded="true"] svg{transform:rotate(180deg)}',
+    '#asp-root .asp-pop{order:-1;width:212px;padding:4px;border-radius:10px;background:var(--bg);box-shadow:0 0 0 1px rgba(238,241,245,.1),0 10px 28px rgba(0,0,0,.3);transform-origin:0 100%;opacity:0;transform:translateY(4px) scale(.97);visibility:hidden;transition:opacity 140ms ease-out,transform 180ms var(--ease-out),visibility 0s linear 180ms}',
+    '#asp-root .asp-pop.asp-on{opacity:1;transform:none;visibility:visible;transition-delay:0s}',
+    '#asp-root .asp-li{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 8px;border-radius:7px;color:var(--ink);text-align:left;transition:background-color 120ms ease}',
+    '#asp-root .asp-li:disabled{opacity:.45;cursor:default}',
+    '#asp-root .asp-li span:first-child{flex:1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}',
+    '#asp-root .asp-li span:last-child{color:var(--mute);font-size:11px}',
+    '#asp-root .asp-corner{position:fixed;right:10px;top:10px;padding:4px 8px;border-radius:6px;background:rgba(27,30,35,.88);color:#C3C8D0;font-size:11px;font-weight:500;box-shadow:0 0 0 1px rgba(238,241,245,.08)}',
+    '#asp-root .asp-corner[data-bad="1"]{color:#FFD7D7;box-shadow:0 0 0 1px rgba(255,140,140,.5)}',
+    '@media (hover:hover) and (pointer:fine){',
+    '#asp-root .asp-b:hover:not([aria-pressed="true"]):not([aria-expanded="true"]),#asp-root .asp-ib:hover:not(:disabled):not([aria-pressed="true"]),#asp-root .asp-tx:hover:not([aria-pressed="true"]),#asp-root .asp-li:hover:not(:disabled){background:var(--hov);color:#fff}',
+    '#asp-root .asp-seg button:hover:not([aria-pressed="true"]){color:#fff}',
+    '#asp-root .asp-env:hover{background:#CBBB72}',
+    '#asp-root .asp-env:hover svg{transform:translate(1px,-1px)}',
+    '#asp-root .asp-th:hover:not(:disabled) img{opacity:1}',
+    '#asp-root .asp-more:hover{color:#fff;box-shadow:inset 0 0 0 1px rgba(238,241,245,.28)}',
+    '#asp-root .asp-pill:hover{color:#fff}',
+    '}',
+    '@media (prefers-reduced-motion:reduce){',
+    '#asp-root .asp-strip,#asp-root .asp-strip[data-state]{transform:none!important;transition:opacity 140ms linear!important}',
+    '#asp-root .asp-pop,#asp-root .asp-slots{transform:none!important}',
+    '#asp-root .asp-shk,#asp-root .asp-trk::after,#asp-root .asp-pill svg{transition:none}',
+    '#asp-root .asp-b:active,#asp-root .asp-ib:active,#asp-root .asp-th:active,#asp-root .asp-more:active,#asp-root .asp-env:active,#asp-root .asp-pill:active{transform:none!important}',
+    '#asp-root .asp-env[data-dl="1"] .asp-dot{animation:none}',
+    '}',
+    '@media (max-width:640px){',
+    '#asp-root .asp-strip{position:fixed;left:0!important;right:0;bottom:0;top:auto!important;width:auto;display:flex;flex-direction:column;opacity:1;background:var(--bg);border-top:1px solid rgba(238,241,245,.1);border-radius:14px 14px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.3);padding:0 0 env(safe-area-inset-bottom);transform:translateY(100%);transition:transform 260ms var(--ease-drawer)}',
+    '#asp-root .asp-strip[data-state="open"]{transform:none}',
+    '#asp-root .asp-strip[data-state="leave"]{transition-duration:200ms}',
+    '#asp-root .asp-panel{background:transparent;border:0;border-radius:0;box-shadow:none}',
+    '#asp-root .asp-exp{order:0}',
+    '#asp-root .asp-row{order:1;padding:6px 10px 8px 6px}',
+    '#asp-root .asp-b{width:34px;height:34px}',
+    '#asp-root .asp-env{height:28px;padding:0 8px 0 11px}',
+    // Next.js shows a small development button at the bottom left; the sheet floats above it.
+    '#asp-root.asp-devgap .asp-strip{bottom:64px;left:8px!important;right:8px;border:1px solid rgba(238,241,245,.1);border-radius:14px;padding-bottom:0}',
+    '#asp-root .asp-exp-in{max-height:52vh;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px;border-top:0;border-bottom:1px solid var(--hair)}',
+    '#asp-root .asp-tip{display:none}',
+    '#asp-root .asp-foot > span{display:none}',
+    '#asp-root .asp-foot{justify-content:flex-end}',
+    '#asp-root .asp-corner{right:8px;top:8px}',
+    '}'
+  ].join('\n');
+
+  /* ---------- static markup (constants only; slot data never goes through here) ---------- */
+  function h(html) {
+    var d = new DOMParser().parseFromString('<body>' + html, 'text/html');
+    return document.importNode(d.body.firstChild, true);
+  }
+  var ROOT_HTML = '<div id="asp-root">' +
+    '<svg class="asp-defs" aria-hidden="true" focusable="false"><defs><linearGradient id="asp-gs" x1="0" y1="0" x2="0" y2="1"><stop offset=".2" stop-color="currentColor" stop-opacity="0"/><stop offset="1" stop-color="currentColor" stop-opacity=".85"/></linearGradient></defs></svg>' +
+    '<div class="asp-strip" hidden><div class="asp-panel">' +
+    '<div class="asp-row" role="toolbar" aria-label="Slot tools">' +
+    '<button type="button" class="asp-b" data-tool="images" data-tip="Images" aria-label="Images" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg></button>' +
+    '<button type="button" class="asp-b" data-tool="position" data-tip="Position" aria-label="Position" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/><path d="M12 2.75v3M12 18.25v3M2.75 12h3M18.25 12h3"/></svg></button>' +
+    '<button type="button" class="asp-b" data-tool="colour" data-tip="Colour" aria-label="Colour" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><path d="M12 3.5c3.25 3.6 6 6.9 6 10.25a6 6 0 0 1-12 0C6 10.4 8.75 7.1 12 3.5z"/><path d="M9.25 14.25a2.9 2.9 0 0 0 2.5 2.75"/></svg></button>' +
+    '<button type="button" class="asp-b" data-tool="scrim" data-tip="Scrim" aria-label="Scrim" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="url(#asp-gs)" stroke="none"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg></button>' +
+    '<button type="button" class="asp-b" data-tool="effects" data-tip="Effects" aria-label="Effects" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4" stroke-dasharray="2 2.2"/></svg></button>' +
+    '<span class="asp-sep" aria-hidden="true"></span>' +
+    '<button type="button" class="asp-b" data-act="compare" data-tip="Compare with original" aria-label="Compare with original" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="asp-cmpfill" d="M12 4.25h5a2.75 2.75 0 0 1 2.75 2.75v10a2.75 2.75 0 0 1-2.75 2.75h-5z"/><rect x="4.25" y="4.25" width="15.5" height="15.5" rx="2.75"/><path d="M12 2.5v19"/></svg></button>' +
+    '<span class="asp-sep" aria-hidden="true"></span>' +
+    '<button type="button" class="asp-b" data-act="lock" data-tip="Lock" aria-label="Lock this image" aria-pressed="false"><svg viewBox="0 0 24 24"><rect class="asp-lkb" x="5.25" y="10.75" width="13.5" height="9.5" rx="2.25"/><path class="asp-shk" d="M8.25 10.75V8a3.75 3.75 0 0 1 7.5 0v2.75"/></svg></button>' +
+    '<span class="asp-sep" aria-hidden="true"></span>' +
+    '<a class="asp-env" data-act="download" href="#" target="_blank" rel="noopener noreferrer" data-tip="Open on Envato to license and download. Watermarked preview, for choosing only." aria-label="Envato: open on Envato to license and download (new tab). Watermarked preview, for choosing only."><span class="asp-dot" aria-hidden="true"></span>Envato<svg viewBox="0 0 24 24"><path d="M7.5 16.5l9-9M9 7.5h7.5V15"/></svg></a>' +
+    '</div>' +
+    '<div class="asp-exp" id="asp-exp" role="region" aria-label="Tool settings" inert><div class="asp-exp-in"></div></div>' +
+    '</div></div>' +
+    '<div class="asp-tip" aria-hidden="true"></div>' +
+    '<div class="asp-slots"><button type="button" class="asp-pill" aria-expanded="false" aria-controls="asp-pop"><svg viewBox="0 0 24 24"><path d="M7 14.5l5-5 5 5"/></svg><span class="asp-pn"></span></button>' +
+    '<div class="asp-pop" id="asp-pop" role="menu" aria-label="Slots on this page"></div></div>' +
+    '<div class="asp-corner" role="status" data-bad="0" hidden></div>' +
+    '</div>';
+
+  var root, strip, row, env, exp, expIn, tip, defs, pill, pop, pillN, corner, slotsBox;
+  var mq = matchMedia('(max-width: 640px)');
+  var reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  var isPhone = function () { return mq.matches; };
+  var q = function (sel, el) { return (el || root).querySelector(sel); };
+  var cur = function () { return active && E[active]; };
+
+  /* ---------- drawing a slot: CSS treatments plus one SVG duotone filter per slot ---------- */
+  var hexv = function (hx) { return [1, 3, 5].map(function (i) { return (parseInt(hx.slice(i, i + 2), 16) / 255).toFixed(4); }); };
+  function svgEl(name, attrs) {
+    var n = document.createElementNS(NS, name);
+    Object.keys(attrs || {}).forEach(function (k) { n.setAttribute(k, attrs[k]); });
+    return n;
+  }
+  function makeDuo(id) {
+    var f = svgEl('filter', { id: 'asp-duo-' + id, 'color-interpolation-filters': 'sRGB' });
+    f.appendChild(svgEl('feColorMatrix', { type: 'matrix', values: '.2126 .7152 .0722 0 0 .2126 .7152 .0722 0 0 .2126 .7152 .0722 0 0 0 0 0 1 0' }));
+    var ct = svgEl('feComponentTransfer');
+    ['feFuncR', 'feFuncG', 'feFuncB'].forEach(function (n) { ct.appendChild(svgEl(n, { type: 'table', tableValues: '0 1' })); });
+    f.appendChild(ct);
+    defs.appendChild(f);
+  }
+  function scrimBg(t) {
+    if (!t.scrimOn) return 'none';
+    var a = t.scrimStrength / 100, r = t.scrimReach, k = 'rgba(35,39,46,';
+    return 'linear-gradient(' + ((t.scrimAngle + 180) % 360) + 'deg,' + k + a + ') 0%,' + k + (a * 0.55).toFixed(3) + ') ' + (r * 0.45).toFixed(1) + '%,' + k + '0) ' + r + '%)';
+  }
+  function draw(id) {
+    var e = E[id], s = slots[id], t = e.t, c = s.candidates[s.index];
+    if (!c) return;
+    var img = e.img, duo = t.tone === 'duo';
+    if (img.getAttribute('src') !== c.img) img.setAttribute('src', c.img);
+    img.alt = c.title;
+    img.style.objectFit = t.fit;
+    img.style.objectPosition = t.focus.x + '% ' + t.focus.y + '%';
+    img.style.transformOrigin = t.focus.x + '% ' + t.focus.y + '%';
+    img.style.transform = 'scale(' + (t.zoom / 100) + ') scaleX(' + (t.flip ? -1 : 1) + ')';
+    img.style.filter = 'saturate(' + t.sat + '%) brightness(' + t.bright + '%) contrast(' + t.contrast + '%)' +
+      (t.mono && !duo ? ' grayscale(1)' : '') + (duo ? ' url(#asp-duo-' + id + ')' : '') + (t.blur ? ' blur(' + t.blur + 'px)' : '');
+    if (duo) {
+      var sh = hexv(t.duoS), hi = hexv(t.duoH);
+      document.getElementById('asp-duo-' + id).querySelectorAll('feComponentTransfer > *').forEach(function (f, i) { f.setAttribute('tableValues', sh[i] + ' ' + hi[i]); });
+    }
+    var m = e.mbox;
+    m.style.opacity = t.opacity / 100;
+    m.style.clipPath = t.radius ? 'inset(0 round ' + t.radius + 'px)' : 'none';
+    var w = e.warm;
+    w.style.background = t.warmth >= 0 ? 'rgb(255,140,40)' : 'rgb(40,120,255)'; w.style.mixBlendMode = 'soft-light'; w.style.opacity = Math.abs(t.warmth) / 100 * 0.6;
+    var ti = e.tint;
+    ti.style.display = t.tone === 'tint' ? 'block' : 'none'; ti.style.background = t.tint; ti.style.mixBlendMode = 'color'; ti.style.opacity = t.tintStrength / 100;
+    e.scrim.style.background = scrimBg(t);
+    e.vig.style.background = t.vignette ? 'radial-gradient(ellipse at center, rgba(0,0,0,0) 45%, rgba(0,0,0,' + (t.vignette / 100) + ') 100%)' : 'none';
+    e.puck.style.left = t.focus.x + '%'; e.puck.style.top = t.focus.y + '%';
+    var pos = active === id && tool === 'position' && !compare;
+    e.el.classList.toggle('asp-locked', s.state !== 'draft');
+    e.el.classList.toggle('asp-pos', pos); e.hud.classList.toggle('asp-pos', pos);
+  }
+  function syncBox(e) {
+    if (e.kind !== 'img' || !e.el.isConnected) return;
+    var st = { left: e.el.offsetLeft + 'px', top: e.el.offsetTop + 'px', width: e.el.offsetWidth + 'px', height: e.el.offsetHeight + 'px' };
+    Object.assign(e.mbox.style, st); Object.assign(e.hud.style, st);
+  }
+  function setCompare(e, on) {
+    [e.el, e.mbox, e.hud].forEach(function (n) { n.classList.toggle('asp-compare', on); });
+  }
+
+  /* ---------- the strip ---------- */
+  function renderStrip() {
+    var e = cur(); if (!e) return;
+    var s = slots[active], c = s.candidates[s.index];
+    row.querySelectorAll('[data-tool]').forEach(function (b) { b.setAttribute('aria-expanded', String(b.dataset.tool === tool)); });
+    var cb = q('[data-act="compare"]', row);
+    cb.setAttribute('aria-pressed', String(compare));
+    cb.dataset.tip = compare ? 'Showing the original' : 'Compare with original';
+    var lk = q('[data-act="lock"]', row), locked = s.state !== 'draft';
+    lk.setAttribute('aria-pressed', String(locked));
+    lk.dataset.tip = locked ? 'Unlock' : 'Lock';
+    lk.setAttribute('aria-label', locked ? 'Unlock this image' : 'Lock this image');
+    if (c && /^https:\/\/elements\.envato\.com\//.test(c.link)) env.href = c.link;
+    var dl = s.state === 'accepted';
+    env.dataset.dl = dl ? '1' : '0';
+    env.dataset.tip = dl ? 'Opened on Envato: waiting for the download. Watermarked preview, for choosing only.' : 'Open on Envato to license and download. Watermarked preview, for choosing only.';
+    if (tipFor === env) tip.textContent = env.dataset.tip;
+    place();
+  }
+  function place() {
+    if (!active || isPhone()) { strip.style.left = ''; strip.style.top = ''; return; }
+    var r = E[active].el.getBoundingClientRect(), o = root.getBoundingClientRect();
+    var vw = document.documentElement.clientWidth, w = strip.offsetWidth, rowH = row.offsetHeight || 44;
+    var left = Math.max(12, Math.min(r.left, vw - w - 12));
+    var top = Math.max(8, Math.min(r.bottom + 8, innerHeight - rowH - 12));
+    strip.style.left = (left - o.left) + 'px';
+    strip.style.top = (top - o.top) + 'px';
+  }
+
+  /* ---------- drawers ---------- */
+  var I = {
+    prev: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5L9 12l5.5 5.5"/></svg>',
+    next: '<svg viewBox="0 0 24 24"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg>',
+    plus: '<svg viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></svg>',
+    flip: '<svg viewBox="0 0 24 24"><path d="M12 3.5v17" stroke-dasharray="1.5 2.5"/><path d="M9 7.5L4 17h5z"/><path d="M15 7.5l5 9.5h-5z"/></svg>'
+  };
+  var rng = function (k, label, min, max, step) { return '<div class="asp-c" data-r><div class="asp-ch"><span>' + label + '</span><output data-o="' + k + '"></output></div><input type="range" data-k="' + k + '" min="' + min + '" max="' + max + '" step="' + (step || 1) + '" aria-label="' + label + '"></div>'; };
+  var seg = function (label, k, opts) { return '<div class="asp-seg" role="group" aria-label="' + label + '">' + opts.map(function (o) { return '<button type="button" data-set="' + k + ':' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>'; };
+  function swatches() {
+    var out = SW.filter(function (w) { return HEXRE.test(w[0]); });
+    return out;
+  }
+  var sws = function (label, k) { return '<div class="asp-sws" role="group" aria-label="' + label + '">' + swatches().map(function (w) { return '<button type="button" data-set="' + k + ':' + w[0] + '" data-sw="' + w[0] + '" aria-label="' + w[1] + '"></button>'; }).join('') + '</div>'; };
+  var foot = function (left, extra) { return '<div class="asp-foot" data-r>' + (extra || '') + '<span>' + (left || '') + '</span><button type="button" class="asp-tx" data-act="reset">Reset</button></div>'; };
+
+  var PANES = {
+    images: function () {
+      return '<div class="asp-thumbs"></div>' +
+        '<div class="asp-capl" data-r><span class="asp-capt" aria-live="polite"></span><div class="asp-nav">' +
+        '<button type="button" class="asp-ib" data-act="prev" aria-label="Previous image">' + I.prev + '</button><span class="asp-n"></span>' +
+        '<button type="button" class="asp-ib" data-act="next" aria-label="Next image">' + I.next + '</button></div></div>';
+    },
+    position: function () {
+      return '<div class="asp-g">' + rng('zoom', 'Zoom', 100, 300, 5) + rng('radius', 'Corner radius', 0, 48, 1) + '</div>' +
+        '<div class="asp-line" data-r><span class="asp-lb">Fit</span>' + seg('Fit', 'fit', [['cover', 'Fill'], ['contain', 'Fit']]) +
+        '<span class="asp-grow"></span><button type="button" class="asp-ib" data-set="flip:toggle" aria-label="Flip horizontally" title="Flip horizontally">' + I.flip + '</button></div>' +
+        foot('Drag the puck or click the image');
+    },
+    colour: function () {
+      return '<div class="asp-line" data-r><button type="button" class="asp-swi" role="switch" data-set="mono:toggle"><span>Black and white</span><span class="asp-trk" aria-hidden="true"></span></button></div>' +
+        '<div class="asp-g">' + rng('sat', 'Saturation', 0, 200, 5) + rng('bright', 'Brightness', 50, 150, 1) + rng('contrast', 'Contrast', 50, 150, 1) + rng('warmth', 'Warmth', -100, 100, 5) + '</div>' +
+        '<div class="asp-line" data-r><span class="asp-lb">Tone</span>' + seg('Tone', 'tone', [['none', 'None'], ['tint', 'Tint'], ['duo', 'Duotone']]) + '</div>' +
+        '<div class="asp-sec" data-when="tint"><div class="asp-line"><span class="asp-lb">Colour</span>' + sws('Tint colour', 'tint') + '</div>' + rng('tintStrength', 'Strength', 0, 100, 5) + '</div>' +
+        '<div class="asp-sec" data-when="duo"><div class="asp-line"><span class="asp-lb">Shadows</span>' + sws('Shadows colour', 'duoS') + '</div><div class="asp-line"><span class="asp-lb">Highlights</span>' + sws('Highlights colour', 'duoH') + '</div></div>' +
+        foot();
+    },
+    scrim: function () {
+      var ticks = ''; [0, 90, 180, 270].forEach(function (a) { ticks += '<i style="transform:rotate(' + a + 'deg) translateY(-21px)"></i>'; });
+      return '<div class="asp-scr"><div class="asp-dialw" data-r><div class="asp-dial" role="slider" tabindex="0" aria-label="Scrim direction, dark end" aria-valuemin="0" aria-valuemax="359">' + ticks + '<span class="asp-hand"></span></div><span class="asp-deg"></span></div>' +
+        '<div class="asp-col">' + rng('scrimStrength', 'Strength', 0, 100, 5) + rng('scrimReach', 'Reach', 10, 100, 5) + '</div></div>' +
+        foot('', '<button type="button" class="asp-tx" data-act="scrimoff" aria-pressed="false">Off</button>');
+    },
+    effects: function () {
+      return '<div class="asp-g" style="--c:3">' + rng('opacity', 'Opacity', 0, 100, 1) + rng('blur', 'Blur', 0, 20, 1) + rng('vignette', 'Vignette', 0, 100, 5) + '</div>' + foot();
+    }
+  };
+  var FMT = { zoom: function (v) { return v + '%'; }, sat: function (v) { return v + '%'; }, bright: function (v) { return v + '%'; }, contrast: function (v) { return v + '%'; },
+    opacity: function (v) { return v + '%'; }, tintStrength: function (v) { return v + '%'; }, scrimStrength: function (v) { return v + '%'; }, scrimReach: function (v) { return v + '%'; },
+    vignette: function (v) { return v + '%'; }, blur: function (v) { return v + 'px'; }, radius: function (v) { return v + 'px'; }, warmth: function (v) { return (v > 0 ? '+' : '') + v; } };
+
+  function syncPane() {
+    var e = cur(); if (!e) return;
+    var s = slots[active], t = e.t, p = expIn, draft = s.state === 'draft';
+    p.querySelectorAll('input[data-k]').forEach(function (i) {
+      if (document.activeElement !== i) i.value = t[i.dataset.k];
+      i.style.setProperty('--p', ((i.value - i.min) / (i.max - i.min) * 100) + '%');
+    });
+    p.querySelectorAll('output[data-o]').forEach(function (o) { var k = o.dataset.o; o.textContent = (FMT[k] || String)(t[k]); });
+    p.querySelectorAll('[data-set]').forEach(function (b) {
+      var i = b.dataset.set.indexOf(':'), k = b.dataset.set.slice(0, i), v = b.dataset.set.slice(i + 1);
+      var on = v === 'toggle' ? !!t[k] : String(t[k]).toLowerCase() === v.toLowerCase();
+      b.setAttribute(b.getAttribute('role') === 'switch' ? 'aria-checked' : 'aria-pressed', String(on));
+    });
+    p.querySelectorAll('[data-sw]').forEach(function (b) { b.style.background = b.dataset.sw; });
+    p.querySelectorAll('[data-when]').forEach(function (el) { el.hidden = t.tone !== el.dataset.when; });
+    p.querySelectorAll('[data-pick]').forEach(function (b) { b.setAttribute('aria-pressed', String(+b.dataset.pick === s.index)); b.disabled = !draft; });
+    var n = q('.asp-n', p);
+    if (n) {
+      n.textContent = (s.index + 1) + ' of ' + s.candidates.length;
+      p.querySelectorAll('[data-act="prev"],[data-act="next"]').forEach(function (b) { b.disabled = !draft || s.candidates.length < 2; });
+    }
+    var dial = q('.asp-dial', p);
+    if (dial) {
+      dial.setAttribute('aria-valuenow', t.scrimAngle);
+      dial.setAttribute('aria-valuetext', t.scrimAngle + ' degrees');
+      q('.asp-hand', dial).style.transform = 'rotate(' + t.scrimAngle + 'deg)';
+      q('.asp-deg', p).textContent = t.scrimAngle + '°';
+      q('[data-act="scrimoff"]', p).setAttribute('aria-pressed', String(!t.scrimOn));
+      q('.asp-pane', expIn).classList.toggle('asp-off', !t.scrimOn);
+    }
+  }
+
+  /* ---------- drawer motion ----------
+     .asp-exp animates height only. It has no padding, border or margin of its own and the panel has no
+     gap, so nothing is left over at 0 and nothing vanishes after the motion ends: all of that padding lives
+     in .asp-exp-in, inside the animating element. Every from and to height is read with
+     getBoundingClientRect (fractions kept), and the end value equals the auto height it hands over to. */
+  var pane = function () { return expIn.firstElementChild; };
+  function renderPane(name) {
+    expIn.textContent = '';
+    var p = h('<div class="asp-pane" data-pane="' + name + '">' + PANES[name]() + '</div>');
+    expIn.appendChild(p);
+    exp.setAttribute('aria-label', TOOL_NAMES[name]);
+    if (name === 'images') buildThumbs();
+    syncPane();
+    if (name === 'images') scrollThumb(false);
+  }
+  function showExp() { exp.style.visibility = 'visible'; exp.inert = false; }
+  function hideExp() { exp.style.transition = 'none'; exp.style.height = '0px'; exp.style.visibility = 'hidden'; exp.inert = true; expIn.textContent = ''; }
+  function freeze() {
+    var hh = exp.getBoundingClientRect().height;
+    clearTimeout(endTimer);
+    if (endHandler) { exp.removeEventListener('transitionend', endHandler); endHandler = null; }
+    exp.style.transition = 'none';
+    exp.style.height = hh + 'px';
+    void exp.offsetWidth;
+    return hh;
+  }
+  function animateHeight(to, dur, ease, my, done) {
+    var fin = function () {
+      if (endHandler) { exp.removeEventListener('transitionend', endHandler); endHandler = null; }
+      clearTimeout(endTimer);
+      if (my !== gen) return;
+      exp.style.transition = 'none';
+      done();
+    };
+    endHandler = function (ev) { if (ev.target === exp && ev.propertyName === 'height') fin(); };
+    exp.addEventListener('transitionend', endHandler);
+    endTimer = setTimeout(fin, dur + 100);
+    exp.style.transition = 'height ' + dur + 'ms ' + ease;
+    exp.style.height = to + 'px';
+  }
+  var settle = function () { exp.style.height = 'auto'; };
+  function ripple(els) {
+    if (reduce.matches) return;
+    els = els || (pane() ? pane().querySelectorAll('[data-r]') : []);
+    Array.prototype.forEach.call(els, function (el, i) {
+      el.animate([{ opacity: 0, transform: 'translateY(3px)' }, { opacity: 1, transform: 'translateY(0)' }],
+        { duration: DUR.item, delay: Math.min(i, 10) * DUR.stagger, easing: EASE_OUT, fill: 'backwards' });
+    });
+  }
+  function fadeOut(my, then) {
+    var p = pane();
+    if (!p) { if (then) then(); return; }
+    var from = getComputedStyle(p).opacity;
+    p.getAnimations({ subtree: true }).forEach(function (a) { a.cancel(); });
+    var a = p.animate([{ opacity: from }, { opacity: 0 }], { duration: DUR.out, easing: 'ease-out', fill: 'forwards' });
+    a.onfinish = function () { if (my === gen && then) then(); };
+  }
+  var toolBtn = function (name) { return q('[data-tool="' + name + '"]', row); };
+  function focusFirst() { var f = expIn.querySelector("button:not(:disabled),input:not(:disabled),[tabindex='0']"); if (f) f.focus({ preventScroll: true }); }
+  /* A drawer that would open past the bottom of the window scrolls the page just enough to show it. */
+  function keepInView(targetH) {
+    var sr = strip.getBoundingClientRect();
+    var bottom = sr.bottom - expIn.parentNode.getBoundingClientRect().height + targetH;
+    var over = bottom - (window.innerHeight - 16);
+    if (over > 0 && !isPhone()) window.scrollBy({ top: over, behavior: reduce.matches ? 'auto' : 'smooth' });
+  }
+  function setTool(next, opts) {
+    opts = opts || {};
+    if (!active) return;
+    if (next === tool && !opts.force) next = null;
+    var my = ++gen, prev = tool;
+    tool = next;
+    hideCap(true);
+    row.querySelectorAll('[data-tool]').forEach(function (b) { b.setAttribute('aria-expanded', String(b.dataset.tool === tool)); });
+    draw(active);
+    if (!next && prev && expIn.contains(document.activeElement)) toolBtn(prev).focus({ preventScroll: true });
+    if (reduce.matches || opts.instant) {
+      freeze();
+      if (next) { showExp(); renderPane(next); settle(); if (!reduce.matches && opts.ripple) ripple(); if (opts.kbd) focusFirst(); }
+      else hideExp();
+      return;
+    }
+    var from = freeze();
+    if (next && (!pane() || from < 1)) {
+      showExp(); renderPane(next);
+      keepInView(expIn.getBoundingClientRect().height);
+      animateHeight(expIn.getBoundingClientRect().height, DUR.open, EASE_OUT, my, settle);
+      ripple();
+      if (opts.kbd) focusFirst();
+    } else if (!next) {
+      fadeOut(my);
+      animateHeight(0, DUR.close, EASE_OUT, my, hideExp);
+    } else {
+      showExp();
+      fadeOut(my, function () {
+        renderPane(next);
+        keepInView(expIn.getBoundingClientRect().height);
+        animateHeight(expIn.getBoundingClientRect().height, DUR.swap, EASE_DRAWER, my, settle);
+        ripple();
+        if (opts.kbd) focusFirst();
+      });
+    }
+  }
+  /* the same drawer changes size (Tone sections shown or hidden): ease the height, ripple what appeared */
+  function resizePane() {
+    var vis = function () { return Array.prototype.filter.call(expIn.querySelectorAll('[data-when]'), function (el) { return !el.hidden; }); };
+    var before = vis();
+    if (reduce.matches) { syncPane(); return; }
+    var my = ++gen;
+    freeze();
+    syncPane();
+    var shown = vis().filter(function (el) { return before.indexOf(el) < 0; });
+    animateHeight(expIn.getBoundingClientRect().height, DUR.resize, EASE_DRAWER, my, settle);
+    shown.forEach(function (el) { ripple(el.children); });
+  }
+
+  /* ---------- images: thumbnails, hover caption, more ---------- */
+  var capEl = function () { return q('.asp-capt', expIn); };
+  var capTimer = 0, noting = false;
+  function makeThumb(c, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'asp-th'; b.dataset.pick = String(i); b.setAttribute('data-r', '');
+    b.setAttribute('aria-label', 'Image ' + (i + 1) + ': ' + c.title + (c.author ? ' by ' + c.author : ''));
+    var im = document.createElement('img');
+    im.referrerPolicy = 'no-referrer'; im.alt = ''; im.draggable = false; im.setAttribute('src', c.img);
+    b.appendChild(im);
+    return b;
+  }
+  function moreTile() {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'asp-more'; b.dataset.act = 'more'; b.setAttribute('data-r', '');
+    b.appendChild(h(I.plus));
+    b.appendChild(document.createElement('span'));
+    return b;
+  }
+  function labelMore(tile) {
+    var s = slots[active], left = s.candidates.length - E[active].shown, n = Math.min(PAGE, left);
+    tile.lastChild.textContent = left > 0 ? n + ' more' : 'More';
+    tile.setAttribute('aria-label', left > 0 ? 'Show ' + n + ' more images' : 'No more images in the file: copy a request for Claude');
+  }
+  function buildThumbs() {
+    var box = q('.asp-thumbs', expIn), s = slots[active], e = E[active];
+    e.shown = Math.min(s.candidates.length, Math.max(e.shown, Math.ceil((s.index + 1) / PAGE) * PAGE));
+    for (var i = 0; i < e.shown; i++) box.appendChild(makeThumb(s.candidates[i], i));
+    var tile = moreTile(); labelMore(tile); box.appendChild(tile);
+  }
+  function showCap(th) {
+    var c = capEl(); if (!c || noting) return;
+    var it = slots[active].candidates[+th.dataset.pick];
+    c.textContent = '';
+    var b = document.createElement('b'); b.textContent = it.title;
+    c.appendChild(b); c.appendChild(document.createTextNode(it.author ? ' by ' + it.author : ''));
+    c.classList.add('asp-on');
+  }
+  function hideCap(force) { var c = capEl(); if (!c || (noting && !force)) return; c.classList.remove('asp-on'); if (force) { noting = false; clearTimeout(capTimer); } }
+  function note(text) {
+    var c = capEl(); if (!c) return;
+    noting = true; clearTimeout(capTimer);
+    c.textContent = text; c.classList.add('asp-on');
+    capTimer = setTimeout(function () { noting = false; c.classList.remove('asp-on'); }, 2600);
+  }
+  function scrollThumb(smooth) {
+    var box = q('.asp-thumbs', expIn), th = box && q('[data-pick="' + slots[active].index + '"]', box);
+    if (!th) return;
+    box.classList.toggle('asp-ovf', box.scrollWidth > box.clientWidth + 1);
+    var l = th.offsetLeft - box.offsetLeft, r = l + th.offsetWidth, x = box.scrollLeft;
+    if (l < x + 3) x = l - 3; else if (r > x + box.clientWidth - 3) x = r - box.clientWidth + 3;
+    box.scrollTo({ left: x, behavior: smooth && !reduce.matches ? 'smooth' : 'auto' });
+  }
+  function copyText(text) {
+    var fallback = function () {
+      var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0'; root.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); } catch (x) { /* nothing more to try */ }
+      ta.remove();
+    };
+    try { navigator.clipboard.writeText(text).catch(fallback); } catch (x) { fallback(); }
+  }
+  function more() {
+    var e = E[active], s = slots[active], box = q('.asp-thumbs', expIn), tile = q('.asp-more', box);
+    if (e.shown < s.candidates.length) {
+      var start = e.shown, added = [];
+      e.shown = Math.min(s.candidates.length, start + PAGE);
+      for (var i = start; i < e.shown; i++) { var th = makeThumb(s.candidates[i], i); box.insertBefore(th, tile); added.push(th); }
+      labelMore(tile);
+      syncPane();
+      ripple(added);
+      box.classList.toggle('asp-ovf', box.scrollWidth > box.clientWidth + 1);
+      box.scrollTo({ left: added[0].offsetLeft - box.offsetLeft - 3, behavior: reduce.matches ? 'auto' : 'smooth' });
+      return;
+    }
+    copyText('More candidates for slot ' + active);
+    note('Ask Claude for more: copied');
+  }
+
+  /* ---------- open and close the strip ---------- */
+  function open(id, kbd) {
+    if (active === id || !E[id]) return;
+    if (active) close(false, true);
+    clearTimeout(leaveTimer);
+    closePop();
+    active = id; compare = false;
+    E[id].el.classList.add('asp-sel');
+    root.classList.add('asp-open');
+    strip.hidden = false; strip.dataset.state = 'enter';
+    tool = null;
+    renderStrip();
+    setTool('images', { instant: true, ripple: true });
+    renderStrip();
+    void strip.offsetWidth;
+    strip.dataset.state = 'open';
+    if (isPhone()) {
+      root.classList.toggle('asp-devgap', !!document.querySelector('nextjs-portal'));
+      document.body.classList.add('asp-sheet-open');
+      E[id].el.scrollIntoView({ block: 'start', behavior: reduce.matches ? 'auto' : 'smooth' });
+    }
+    if (kbd) row.querySelector('button').focus({ preventScroll: true });
+    renderList();
+  }
+  function close(returnFocus, instant) {
+    if (!active) return;
+    var id = active, e = E[id];
+    hideTip();
+    compare = false;
+    e.el.classList.remove('asp-sel'); setCompare(e, false);
+    active = null; tool = null; gen++;
+    freeze();
+    draw(id);
+    root.classList.remove('asp-open');
+    document.body.classList.remove('asp-sheet-open');
+    if (instant) { strip.hidden = true; strip.dataset.state = ''; hideExp(); }
+    else { strip.dataset.state = 'leave'; leaveTimer = setTimeout(function () { strip.hidden = true; hideExp(); }, isPhone() ? 220 : 140); }
+    if (returnFocus) e.el.focus({ preventScroll: true });
+    renderList();
+  }
+
+  /* ---------- saving ---------- */
+  function status(text, bad) { corner.textContent = text; corner.dataset.bad = bad ? '1' : '0'; corner.hidden = !text; }
+  function queue(id, patch) {
+    pending[id] = Object.assign(pending[id] || {}, patch);
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flush, 300);
+  }
+  function flush() {
+    var batch = pending; pending = {};
+    Object.keys(batch).forEach(function (id) {
+      fetch(BASE + '/api/slots/' + encodeURIComponent(id), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(batch[id])
+      }).then(function (r) { return r.json().then(function (j) { return [r.ok, j]; }); }).then(function (res) {
+        if (!res[0] || !res[1].ok) throw new Error(res[1] && res[1].error || 'not saved');
+        status('');
+      }).catch(function (err) { status('Not saved: ' + err.message, true); });
+    });
+  }
+  function saveLook(id) {
+    var t = E[id].t, s = slots[id];
+    s.crop = { x: t.focus.x, y: t.focus.y, zoom: Math.round(t.zoom) / 100 };
+    s.look = toLook(t);
+    queue(id, { crop: s.crop, look: s.look });
+  }
+
+  /* ---------- state changes ---------- */
+  function setVal(k, raw) {
+    var t = cur().t;
+    if (raw === 'toggle') t[k] = !t[k];
+    else if (typeof DEF[k] === 'number') t[k] = +raw;
+    else t[k] = raw;
+    if (k === 'scrimStrength' || k === 'scrimReach' || k === 'scrimAngle') t.scrimOn = true;
+    draw(active); saveLook(active);
+    if (k === 'tone') resizePane(); else syncPane();
+  }
+  function pick(i) {
+    var s = slots[active]; if (s.state !== 'draft') return;
+    var n = s.candidates.length;
+    s.index = (i + n) % n;
+    var e = E[active];
+    if (s.index >= e.shown) {
+      e.shown = Math.min(n, Math.ceil((s.index + 1) / PAGE) * PAGE);
+      var box = q('.asp-thumbs', expIn);
+      if (box) { var tile = q('.asp-more', box); for (var j = box.querySelectorAll('.asp-th').length; j < e.shown; j++) box.insertBefore(makeThumb(s.candidates[j], j), tile); labelMore(tile); }
+    }
+    draw(active); renderStrip(); syncPane(); scrollThumb(true); renderList();
+    queue(active, { index: s.index });
+  }
+  function setState(st) {
+    slots[active].state = st;
+    draw(active); renderStrip(); syncPane(); renderList();
+    queue(active, { state: st });
+  }
+  function act(a) {
+    var s = active && slots[active];
+    if (!s) return;
+    switch (a) {
+      case 'prev': case 'next': pick(s.index + (a === 'next' ? 1 : -1)); break;
+      case 'more': more(); break;
+      case 'compare': compare = !compare; setCompare(E[active], compare); draw(active); renderStrip(); break;
+      case 'lock': setState(s.state === 'draft' ? 'locked' : 'draft'); break;
+      case 'download': setState('accepted'); break;
+      case 'scrimoff': cur().t.scrimOn = !cur().t.scrimOn; draw(active); saveLook(active); syncPane(); break;
+      case 'reset': {
+        var t = cur().t, toneBefore = t.tone;
+        (KEYS[tool] || []).forEach(function (k) { t[k] = clone(DEF[k]); });
+        draw(active); saveLook(active);
+        if (t.tone !== toneBefore) resizePane(); else syncPane();
+        break;
+      }
+    }
+  }
+
+  /* ---------- events ---------- */
+  var tipTimer = 0, warmTimer = 0, warm = false, tipFor = null;
+  function showTip(b) {
+    if (isPhone() || !matchMedia('(hover:hover)').matches || !b.dataset.tip) return;
+    tipFor = b;
+    tip.textContent = b.dataset.tip;
+    tip.classList.toggle('asp-wrap', b === env);
+    tip.classList.toggle('asp-instant', warm);
+    var r = b.getBoundingClientRect(), w = tip.offsetWidth, vw = document.documentElement.clientWidth;
+    tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, vw - w - 8)) + 'px';
+    tip.style.top = (r.top - tip.offsetHeight - 8) + 'px';
+    tip.classList.add('asp-on'); warm = true;
+  }
+  function hideTip() { clearTimeout(tipTimer); tip.classList.remove('asp-on'); tipFor = null; }
+  var snapA = function (a) { a = ((Math.round(a) % 360) + 360) % 360; var ss = [0, 90, 180, 270, 360]; for (var i = 0; i < ss.length; i++) if (Math.abs(a - ss[i]) <= 4) return ss[i] % 360; return a; };
+  var dialDrag = false;
+  var dialAt = function (dial, ev) { var r = dial.getBoundingClientRect(); return snapA(Math.atan2(ev.clientX - (r.left + r.width / 2), -(ev.clientY - (r.top + r.height / 2))) * 180 / Math.PI); };
+
+  function wire() {
+    strip.addEventListener('click', function (ev) {
+      var tb = ev.target.closest('.asp-row [data-tool]');
+      if (tb) { hideTip(); setTool(tb.dataset.tool, { kbd: ev.detail === 0 }); return; }
+      var ab = ev.target.closest('[data-act]');
+      if (ab) { if (ab.dataset.act !== 'download') ev.preventDefault(); hideTip(); act(ab.dataset.act); return; }
+      var sb = ev.target.closest('[data-set]'); if (sb) { var i = sb.dataset.set.indexOf(':'); setVal(sb.dataset.set.slice(0, i), sb.dataset.set.slice(i + 1)); return; }
+      var pk = ev.target.closest('[data-pick]'); if (pk) pick(+pk.dataset.pick);
+    });
+    expIn.addEventListener('input', function (ev) { var k = ev.target.dataset && ev.target.dataset.k; if (k) setVal(k, ev.target.value); });
+    expIn.addEventListener('pointerover', function (ev) { if (ev.pointerType !== 'mouse') return; var th = ev.target.closest('.asp-th'); if (th) showCap(th); });
+    expIn.addEventListener('pointerout', function (ev) { if (ev.target.closest('.asp-th') && !(ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest('.asp-th'))) hideCap(); });
+    expIn.addEventListener('focusin', function (ev) { var th = ev.target.closest('.asp-th'); if (th && th.matches(':focus-visible')) showCap(th); });
+    expIn.addEventListener('focusout', function (ev) { if (ev.target.closest('.asp-th')) hideCap(); });
+    expIn.addEventListener('pointerdown', function (ev) { var d = ev.target.closest('.asp-dial'); if (!d) return; ev.preventDefault(); d.focus({ preventScroll: true }); dialDrag = true; try { d.setPointerCapture(ev.pointerId); } catch (x) { /* synthetic */ } setVal('scrimAngle', dialAt(d, ev)); });
+    expIn.addEventListener('pointermove', function (ev) { if (!dialDrag) return; var d = ev.target.closest('.asp-dial'); if (d) setVal('scrimAngle', dialAt(d, ev)); });
+    ['pointerup', 'pointercancel'].forEach(function (n) { expIn.addEventListener(n, function () { dialDrag = false; }); });
+    expIn.addEventListener('keydown', function (ev) {
+      if (!ev.target.classList.contains('asp-dial')) return;
+      var a = cur().t.scrimAngle, st = ev.shiftKey ? 15 : 5;
+      var m = { ArrowRight: a + st, ArrowUp: a + st, ArrowLeft: a - st, ArrowDown: a - st, Home: 0, End: 270, PageUp: a + 45, PageDown: a - 45 }[ev.key];
+      if (m === undefined) return;
+      ev.preventDefault(); setVal('scrimAngle', ((m % 360) + 360) % 360);
+    });
+    row.querySelectorAll('[data-tip]').forEach(function (b) {
+      b.addEventListener('pointerenter', function (ev) { if (ev.pointerType !== 'mouse') return; clearTimeout(tipTimer); clearTimeout(warmTimer); if (warm) showTip(b); else tipTimer = setTimeout(function () { showTip(b); }, 400); });
+      b.addEventListener('pointerleave', function () { hideTip(); warmTimer = setTimeout(function () { warm = false; }, 300); });
+      b.addEventListener('focus', function () { if (b.matches(':focus-visible')) showTip(b); });
+      b.addEventListener('blur', hideTip);
+      b.addEventListener('pointerdown', hideTip);
+    });
+    /* click outside closes */
+    document.addEventListener('pointerdown', function (ev) {
+      var t = ev.target;
+      if (pop.classList.contains('asp-on') && !slotsBox.contains(t)) closePop();
+      if (!active) return;
+      if (strip.contains(t) || E[active].el.contains(t)) return;
+      if (t.closest('[data-envato-slot]') || t.closest('.asp-slots') || t.closest('.asp-corner')) return;
+      close(false);
+    }, true);
+    /* Escape: the slot list, then the drawer, then the strip */
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Escape') return;
+      if (pop.classList.contains('asp-on')) { ev.preventDefault(); closePop(); pill.focus(); return; }
+      if (!active) return;
+      ev.preventDefault();
+      if (tool) { var b = toolBtn(tool); setTool(null); b.focus({ preventScroll: true }); return; }
+      close(true);
+    });
+    pill.addEventListener('click', function (ev) {
+      var on = !pop.classList.contains('asp-on');
+      pop.classList.toggle('asp-on', on); pill.setAttribute('aria-expanded', String(on));
+      if (on && ev.detail === 0) { var f = q('.asp-li:not(:disabled)', pop); if (f) f.focus(); }
+    });
+    pop.addEventListener('click', function (ev) {
+      var b = ev.target.closest('[data-open]'); if (!b || b.disabled) return;
+      closePop();
+      E[b.dataset.open].el.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' });
+      open(b.dataset.open, ev.detail === 0);
+      setTimeout(place, reduce.matches ? 0 : 450);
+    });
+    addEventListener('resize', function () { Object.keys(E).forEach(function (id) { syncBox(E[id]); }); place(); hideTip(); });
+    addEventListener('scroll', hideTip, { passive: true });
+    mq.addEventListener('change', function () { if (active) close(false, true); });
+  }
+  function closePop() { pop.classList.remove('asp-on'); pill.setAttribute('aria-expanded', 'false'); }
+  var STATE_LABEL = { draft: 'Draft', locked: 'Locked', accepted: 'Accepted', licensed: 'Licensed' };
+  function renderList() {
+    var ids = Object.keys(slots);
+    pillN.textContent = ids.length + (ids.length === 1 ? ' slot' : ' slots');
+    pop.textContent = '';
+    ids.forEach(function (id) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'asp-li'; b.setAttribute('role', 'menuitem'); b.dataset.open = id;
+      b.disabled = !E[id] || slots[id].state === 'licensed';
+      var a = document.createElement('span'); a.textContent = id;
+      var z = document.createElement('span'); z.textContent = STATE_LABEL[slots[id].state] || slots[id].state;
+      b.appendChild(a); b.appendChild(z); pop.appendChild(b);
+    });
+  }
+
+  /* ---------- wiring slot elements ---------- */
+  function attach(el) {
+    var id = el.getAttribute('data-envato-slot'), s = slots[id];
+    if (seen.has(el) || !id) return;
+    seen.add(el);
+    if (!s || s.state === 'licensed' || !s.candidates.length || E[id]) return;   // licensed slots are drawn by the site itself
+    var kind = el.getAttribute('data-envato-slot-kind') === 'background' ? 'background' : (el.tagName === 'IMG' ? 'img' : 'background');
+    var e = { id: id, el: el, kind: kind, t: fromSlot(s), shown: PAGE };
+    var mbox = document.createElement('div'); mbox.className = 'asp-mbox';
+    var img = document.createElement('img'); img.referrerPolicy = 'no-referrer'; img.alt = ''; img.draggable = false;
+    mbox.appendChild(img);
+    ['asp-warm', 'asp-tint', 'asp-scrim', 'asp-vig'].forEach(function (c) { var l = document.createElement('div'); l.className = 'asp-l ' + c; mbox.appendChild(l); });
+    var hud = document.createElement('div'); hud.className = 'asp-hud'; hud.setAttribute('aria-hidden', 'true');
+    var puck = document.createElement('span'); puck.className = 'asp-puck';
+    var orig = document.createElement('span'); orig.className = 'asp-orig'; orig.textContent = 'Original';
+    hud.appendChild(puck); hud.appendChild(orig);
+    e.mbox = mbox; e.hud = hud; e.img = img; e.puck = puck;
+    e.warm = mbox.querySelector('.asp-warm'); e.tint = mbox.querySelector('.asp-tint'); e.scrim = mbox.querySelector('.asp-scrim'); e.vig = mbox.querySelector('.asp-vig');
+    el.classList.add('asp-slot');
+    if (kind === 'img') {
+      el.style.opacity = '0';     // the page's own image stays as the click target and keeps the layout
+      el.parentNode.insertBefore(mbox, el); el.parentNode.insertBefore(hud, el.nextSibling);
+      if (window.ResizeObserver) new ResizeObserver(function () { syncBox(e); }).observe(el);
+      syncBox(e);
+    } else {
+      if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
+      el.classList.add('asp-bgk');
+      el.style.backgroundImage = 'none';
+      el.insertBefore(mbox, el.firstChild); el.appendChild(hud);
+    }
+    E[id] = e;
+    makeDuo(id);
+    if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+    if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
+    if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', 'Image slot ' + id + '. Press Enter to edit.');
+    el.addEventListener('click', function (ev) {
+      if (ev.target.closest('a,button,input,select,textarea')) return;
+      if (active !== id) open(id, false);
+    });
+    el.addEventListener('keydown', function (ev) {
+      if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); if (active !== id) open(id, true); else row.querySelector('button').focus(); }
+    });
+    var dragging = false;
+    function setF(ev) {
+      var r = el.getBoundingClientRect();
+      e.t.focus = { x: Math.round(Math.min(100, Math.max(0, (ev.clientX - r.left) / r.width * 100))), y: Math.round(Math.min(100, Math.max(0, (ev.clientY - r.top) / r.height * 100))) };
+      draw(id); saveLook(id);
+    }
+    el.addEventListener('pointerdown', function (ev) {
+      if (active !== id || tool !== 'position' || compare || ev.target.closest('a,button,input')) return;
+      ev.preventDefault(); dragging = true; puck.classList.add('asp-drag');
+      try { el.setPointerCapture(ev.pointerId); } catch (x) { /* synthetic pointer */ }
+      setF(ev);
+    });
+    el.addEventListener('pointermove', function (ev) { if (dragging) setF(ev); });
+    ['pointerup', 'pointercancel'].forEach(function (n) { el.addEventListener(n, function () { dragging = false; puck.classList.remove('asp-drag'); }); });
+    draw(id);
+  }
+  function scan() {
+    Object.keys(E).forEach(function (id) {   // a slot whose element left the page (client navigation)
+      var e = E[id];
+      if (!e.el.isConnected) { if (active === id) close(false, true); e.mbox.remove(); e.hud.remove(); delete E[id]; seen.delete(e.el); }
+    });
+    var fresh = 0;
+    document.querySelectorAll('[data-envato-slot]').forEach(function (el) { if (!seen.has(el)) { attach(el); fresh++; } });
+    Object.keys(E).forEach(function (id) { syncBox(E[id]); });
+    if (fresh) renderList();
+  }
+
+  function start(data) {
+    slots = data.slots || {};
+    if (Array.isArray(data.palette)) {
+      var pal = data.palette.filter(function (x) { return typeof x === 'string' && HEXRE.test(x); }).slice(0, 12);
+      if (pal.length) SW = pal.map(function (x) { return [x.toUpperCase(), x.toUpperCase()]; });
+    }
+    var st = document.createElement('style');
+    st.textContent = css;
+    document.head.appendChild(st);
+    root = h(ROOT_HTML);
+    document.body.appendChild(root);
+    strip = q('.asp-strip'); row = q('.asp-row'); env = q('.asp-env'); exp = q('.asp-exp'); expIn = q('.asp-exp-in');
+    tip = q('.asp-tip'); defs = q('.asp-defs defs'); pill = q('.asp-pill'); pop = q('.asp-pop'); pillN = q('.asp-pn'); corner = q('.asp-corner'); slotsBox = q('.asp-slots');
+    wire();
+    scan();
+    renderList();
+    var t = null;
+    new MutationObserver(function () { clearTimeout(t); t = setTimeout(scan, 300); }).observe(document.body, { childList: true, subtree: true });
+  }
+  function boot() {
+    fetch(BASE + '/slots.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(start).catch(function (err) { console.warn('asset-slots: helper not reachable at ' + BASE + ' (' + err.message + ')'); });
+  }
+  // Wait until the page has loaded and gone idle before touching it: a framework such as React or
+  // Next hydrates the server's HTML after the scripts run, and changing a slot's styles before that
+  // makes it report a hydration mismatch.
+  function later() {
+    if (window.requestIdleCallback) window.requestIdleCallback(boot, { timeout: 1500 });
+    else setTimeout(boot, 300);
+  }
+  if (document.readyState === 'complete') later(); else window.addEventListener('load', later);
+})();

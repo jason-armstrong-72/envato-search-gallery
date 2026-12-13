@@ -9,6 +9,14 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added
+
+- New skill `asset-slots` (#78): try Envato previews in place on a page under construction with a
+  development-only overlay (a strip of tools under the image: candidates, position, colour, scrim,
+  effects, compare, lock and an Envato button), a slot "look" saved beside the crop, a local helper that saves the choices, `swap`
+  to bring in the licensed downloads, and `check` to block a production build while any slot is not
+  licensed. Previews are only hotlinked, never copied.
+
 ### Fixed
 
 - The picks bar no longer shows an empty text box on every page. The box only appears when there is
