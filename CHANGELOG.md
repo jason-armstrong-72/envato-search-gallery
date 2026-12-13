@@ -100,6 +100,7 @@ Things to know before you update:
 
 - Lock now freezes the image's position and look as well as the choice of image. The overlay disables
   every control and the helper refuses changes to a locked or accepted slot (unless the request unlocks it).
+
 ### Fixed
 
 - A new slot named from a heading with an apostrophe no longer gets a stray hyphen ("wasn't" gives `wasnt`,
