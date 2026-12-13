@@ -87,7 +87,8 @@ and **you answer it**: the Envato search tool is yours, and a local script canno
    portrait or square) and `nearby`; use the filters (orientation, category) the brief and shape suggest.
    Run them and keep **12 to 18 results** (the `type` picks the tool: photo, video cover, illustration).
    Save the tool output as it came back.
-4. `more`: `slots.py fill <slot> <file> --append`. `find`: choose a slot id (lowercase, hyphens), then
+4. `more`: `slots.py fill <slot> <file> --append`. `find`: use the request's `suggest` as the slot id (the helper made it from the nearest heading or the alt text and
+   checked it is unused; it is never a bare tag name), then
    `slots.py add <slot> --where "<page and place>" --query "<main query>" --selector "<target.selector>"
    --page "<target.page>" [--type ...]` and `slots.py fill <slot> <file>`, and **only then** mark the
    element in the site's code: `data-envato-slot="<slot>"` (plus `data-envato-slot-kind="background"` for a

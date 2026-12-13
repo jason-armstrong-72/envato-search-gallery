@@ -703,6 +703,20 @@ class LiveLink(Helper):
         self.cli("add", "hero-two", "--where", "Hero again", "--query", "q")
         self.assertEqual(self.data()["slots"]["hero-two"]["selector"], "main img")                            # kept on re-add
 
+    def test_a_find_request_carries_a_slot_name_that_is_unique(self):
+        name = lambda **t: self.req(target=dict(self.TARGET, **dict({"nearby": "Our team | We help."}, **t)))[1]["request"]["suggest"]
+        self.assertEqual(name(), "our-team")                                   # the heading in "nearby"
+        self.assertEqual(name(), "our-team-2")                                 # taken by the open request above
+        self.assertEqual(name(nearby="", alt="A desk, with plants!"), "a-desk-with-plants")
+        self.assertEqual(name(nearby="", alt="", name="Pricing plans"), "pricing-plans")
+        self.assertEqual(name(nearby="", alt="div"), "image-1")                # never a bare tag name
+        self.assertEqual(name(nearby="", alt=""), "image-2")
+        self.assertEqual(name(nearby="x" * 80), "x" * 32)                      # a sensible length
+        data = slots.load(self.file)
+        data["slots"]["hero-2"] = data["slots"]["hero"]
+        self.assertEqual(slots.suggest_slot_id({"nearby": "Hero | text"}, set(data["slots"])), "hero-3")
+        self.assertRegex(name(nearby="Caf\u00e9 & bar | x"), slots.SLOT_ID.pattern)
+
 
 if __name__ == "__main__":
     unittest.main()

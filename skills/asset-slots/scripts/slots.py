@@ -533,7 +533,7 @@ def check_target(t):
         raise SlotError("kind must be img or background")
     out = {"page": page, "selector": clip(t.get("selector"), 300, "selector"), "kind": kind,
            "src": clip(t.get("src"), 500, "src"), "alt": clip(t.get("alt"), 200, "alt", True),
-           "nearby": clip(t.get("nearby"), 600, "nearby", True)}
+           "nearby": clip(t.get("nearby"), 600, "nearby", True), "name": clip(t.get("name"), 80, "name", True)}
     if not out["selector"]:
         raise SlotError("selector is required")
     for k in ("width", "height"):
@@ -544,7 +544,36 @@ def check_target(t):
     return out
 
 
-def make_request(body, slots_data, now):
+BARE_NAMES = {"a", "article", "aside", "body", "button", "div", "figure", "footer", "header", "image", "img", "li", "main",
+              "nav", "p", "picture", "section", "span", "ul"}
+
+
+def slot_slug(text):
+    return re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")[:32].strip("-")
+
+
+def suggest_slot_id(target, taken):
+    """A name for the slot a find request will create: the heading near the image, else its alt text, slugged,
+    never a bare tag name, and not one that exists or that another open request has taken (-2, -3, ...)."""
+    heading = (target.get("nearby") or "").split(" | ")[0]
+    base = ""
+    for text in (target.get("name"), heading if target.get("nearby") else "", target.get("alt")):
+        slug = slot_slug(text)
+        if slug and slug not in BARE_NAMES:
+            base = slug
+            break
+    if not base:
+        n = 1
+        while f"image-{n}" in taken:
+            n += 1
+        return f"image-{n}"
+    sid, n = base, 2
+    while sid in taken:
+        sid, n = f"{base}-{n}", n + 1
+    return sid
+
+
+def make_request(body, slots_data, now, taken=()):
     if not isinstance(body, dict) or set(body) - {"action", "type", "brief", "slot", "target"}:
         raise SlotError("send an object with action, type, brief and slot or target")
     action = body.get("action")
@@ -562,6 +591,7 @@ def make_request(body, slots_data, now):
         req["slot"] = sid
     else:
         req["target"] = check_target(body.get("target"))
+        req["suggest"] = suggest_slot_id(req["target"], set(slots_data["slots"]) | set(taken))
     return req
 
 
@@ -570,7 +600,8 @@ def create_request(qdir, slots_data, body, now):
         items = read_queue(qdir)
         if sum(1 for r in items if r.get("state") in ("pending", "claimed")) >= MAX_OPEN:
             raise SlotError("too many open requests: wait for Claude to catch up or cancel some")
-        req = make_request(body, slots_data, now)
+        open_names = [r["suggest"] for r in items if r.get("state") in ("pending", "claimed") and r.get("suggest")]
+        req = make_request(body, slots_data, now, open_names)
         items.append(req)
         write_queue(qdir, items)
     return req

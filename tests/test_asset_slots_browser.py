@@ -392,6 +392,13 @@ LIVE_PAGE = """<!doctype html><meta charset=utf-8><title>live fixture</title>
 <div class=box><img id=a data-envato-slot="one" src="/plain.jpg" style="width:100%;height:100%"></div>
 <div class=box style="height:1200px;width:400px"><img id=big data-envato-slot="two" src="/plain.jpg" style="width:100%;height:100%"></div>
 <div style="height:600px"></div>
+<section class=sec><h2>Pricing plans</h2><img id=kb src="/plain.jpg" alt="x" style="display:block;width:300px;height:200px"></section>
+<section class=sec><a id=lnk href="#linked"><img id=linked src="/plain.jpg" alt="" style="display:block;width:300px;height:200px"></a></section>
+<section class=sec><h2>Banner</h2><div id=bgd style="width:300px;height:200px;background-image:url(/plain.jpg)"></div></section>
+<section class=sec><h2>One</h2><img id=dup src="/plain.jpg" alt="Another" style="display:block;width:300px;height:200px"></section>
+<section class=sec><h2>Touch</h2><img id=tap src="/plain.jpg" style="display:block;width:300px;height:200px"><p id=elsewhere>Some words to tap on.</p></section>
+<section class=sec><h2>Hot reload</h2><img id=rel src="/plain.jpg" alt="Reload" style="display:block;width:300px;height:200px"></section>
+<div style="height:600px"></div>
 <script src="http://127.0.0.1:HELPER/overlay.js" defer></script>"""
 
 
@@ -428,7 +435,8 @@ class Claude(threading.Thread):
             self.seen.append(req)
             time.sleep(self.hold)                      # "searching Envato"
             if req["action"] == "find":
-                t, sid, items = req["target"], "plain-img", [make(i) for i in range(1, 5)]
+                t, items = req["target"], [make(i) for i in range(1, 5)]
+                sid = "plain-img" if t["selector"] == "#plain" else req["suggest"]
                 (d / "f.json").write_text(json.dumps(items))
                 self.cli("add", sid, "--where", t["nearby"][:60], "--query", "calm office team", "--selector", t["selector"], "--page", t["page"])
                 self.cli("fill", sid, str(d / "f.json"))
@@ -657,6 +665,112 @@ class LiveInBrowser(unittest.TestCase):
         self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-cnt').textContent)"), str(len(items)))
         tip = self.js("JSON.stringify(T.q('#asp-root .asp-connb').title)")
         self.assertEqual(tip, "Connected to your Claude session")
+
+
+    # ---- keyboard and touch reach Find options; labels; a hot reload during creation ----
+
+    def show(self, el_id):
+        self.js(f"document.getElementById('{el_id}').scrollIntoView({{block: 'center'}}); '1'")
+        self.wait(0.3)
+
+    def key(self, el_id, key):
+        self.js(f"document.getElementById('{el_id}').dispatchEvent(new KeyboardEvent('keydown', {{key: {json.dumps(key)}, bubbles: true, cancelable: true}})); '1'")
+        self.wait(0.5)
+
+    def strip_mode(self):
+        return self.js("JSON.stringify(T.strip().hidden ? '' : T.q('#asp-root .asp-strip').dataset.mode)")
+
+    def active(self):
+        return self.js("JSON.stringify(document.activeElement.id || document.activeElement.className)")
+
+    def tap(self, el_id, y=0.5):
+        self.js(f"var r = document.getElementById('{el_id}').getBoundingClientRect(); window.__click = null; "
+                f"var x = r.left + r.width * 0.9, y = r.top + r.height * {y}; document.dispatchEvent(new PointerEvent('pointerdown', {{bubbles: true, clientX: x, clientY: y, pointerType: 'touch'}})); "
+                f"var t = document.elementFromPoint(x, y); var c = new MouseEvent('click', {{bubbles: true, cancelable: true, clientX: x, clientY: y}}); t.dispatchEvent(c); window.__click = c.defaultPrevented; '1'")
+        self.wait(0.4)
+
+    def test_09_keyboard_focus_shows_the_chip_and_enter_or_space_opens_it(self):
+        self.js("T.esc(); T.esc(); T.esc(); '1'"); self.wait(0.5)
+        self.show("kb")
+        self.assertEqual(self.js("JSON.stringify(['kb', 'bgd'].map(function (i) { var e = document.getElementById(i); return e.getAttribute('tabindex') + ':' + e.hasAttribute('data-asp-fk'); }))"), ["0:true", "0:true"])
+        self.assertEqual(self.js("JSON.stringify(['a', 'tiny', 'icon', 'linked'].map(function (i) { return document.getElementById(i).hasAttribute('data-asp-fk'); }))"), [False] * 4)   # slots, small, svg, inside a link
+        self.js("document.getElementById('kb').focus(); '1'"); self.wait(0.4)
+        self.assertTrue(self.chip())
+        self.assertEqual(self.js("JSON.stringify(getComputedStyle(document.getElementById('kb')).outlineStyle)"), "solid")   # a visible focus ring
+        self.key("kb", "Enter")
+        self.assertEqual(self.strip_mode(), "find")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-fid').textContent)"), "pricing-plans")
+        self.js("T.esc(); '1'"); self.wait(0.5)
+        self.assertEqual(self.strip_mode(), "")
+        self.assertEqual(self.active(), "kb")                                    # Escape gives the focus back to the image
+        self.js("document.getElementById('bgd').focus(); '1'"); self.wait(0.4)     # a background image, opened with Space
+        self.assertTrue(self.chip())
+        self.key("bgd", " ")
+        self.assertEqual(self.strip_mode(), "find")
+        self.js("T.esc(); '1'"); self.wait(0.5)
+        self.js("document.getElementById('tap').focus(); document.body.focus(); document.activeElement.blur(); '1'"); self.wait(0.5)
+        self.assertFalse(self.chip())                                            # focus leaving hides the chip
+
+    def test_10_an_image_in_a_link_keeps_its_link_and_tab_reaches_the_chip(self):
+        self.show("lnk")
+        self.js("document.getElementById('lnk').focus(); '1'"); self.wait(0.4)
+        self.assertTrue(self.chip())
+        self.key("lnk", "Enter")                                                 # Enter on the link is the link's own
+        self.assertEqual(self.strip_mode(), "")
+        self.key("lnk", "Tab")
+        self.assertEqual(self.active(), "asp-fchip")
+        self.js("T.q('#asp-root .asp-fchip').click(); '1'"); self.wait(0.5)
+        self.assertEqual(self.strip_mode(), "find")
+        self.js("T.esc(); '1'"); self.wait(0.5)
+        self.assertEqual(self.active(), "lnk")
+
+    def test_11_touch_first_tap_shows_the_chip_second_opens_and_a_tap_elsewhere_hides(self):
+        self.show("tap")
+        self.tap("tap")
+        self.assertTrue(self.chip())
+        self.assertEqual(self.strip_mode(), "")
+        self.assertEqual(self.js("JSON.stringify(window.__click)"), False)       # the first tap is not swallowed
+        self.tap("tap")
+        self.assertEqual(self.strip_mode(), "find")
+        self.assertEqual(self.js("JSON.stringify(window.__click)"), True)
+        self.js("T.esc(); document.activeElement.blur(); '1'"); self.wait(0.6)
+        self.tap("tap"); self.assertTrue(self.chip())
+        self.tap("elsewhere")
+        self.assertFalse(self.chip())
+        self.show("lnk")                                                         # in a link: both taps reach the link, the chip opens Find options
+        self.tap("linked"); self.tap("linked")
+        self.assertEqual(self.js("JSON.stringify(window.__click)"), False)
+        self.assertEqual(self.strip_mode(), "")
+        self.assertTrue(self.chip())
+        self.js("T.q('#asp-root .asp-fchip').click(); '1'"); self.wait(0.5)
+        self.assertEqual(self.strip_mode(), "find")
+        self.js("T.esc(); '1'"); self.wait(0.5)
+
+    def test_12_a_new_slot_is_named_from_its_heading_and_never_clashes(self):
+        self.show("dup")
+        self.js("document.getElementById('dup').focus(); '1'"); self.wait(0.4)
+        self.key("dup", "Enter")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-fid').textContent)"), "one-2")      # "one" is taken
+        self.js("T.esc(); '1'"); self.wait(0.5)
+
+    def test_13_a_hot_reload_that_replaces_the_image_while_a_slot_is_made(self):
+        self.show("rel")
+        self.js("document.getElementById('rel').focus(); '1'"); self.wait(0.4)
+        self.key("rel", "Enter")
+        self.js("T.q('#asp-root .asp-in').value = 'reload'; T.q('#asp-root .asp-in').dispatchEvent(new Event('input', {bubbles: true})); T.act('send'); '1'")
+        self.until("T.q('#asp-root .asp-stx') && /Sent|Searching/.test(T.q('#asp-root .asp-stx').textContent)")
+        self.js("var o = document.getElementById('rel'); o.replaceWith(o.cloneNode(true)); '1'")       # the framework swaps the element
+        self.until("/added/.test(T.q('#asp-root .asp-stx') ? T.q('#asp-root .asp-stx').textContent : '')", 20)
+        self.assertEqual(self.claude.seen[-1]["suggest"], "hot-reload")
+        self.js("var o = document.getElementById('rel'); o.replaceWith(o.cloneNode(true)); document.getElementById('rel').setAttribute('data-envato-slot', 'hot-reload'); '1'")   # and again, now marked
+        t0 = time.time()
+        self.until("T.strip().state === 'open' && T.q('#asp-root .asp-strip').dataset.mode === 'slot'", 15)
+        self.assertLess(time.time() - t0, 10)
+        self.js("T.esc(); T.esc(); '1'"); self.wait(0.4)
+
+    def test_14_teardown_takes_the_added_attributes_off(self):
+        self.js("window.dispatchEvent(new Event('asp-teardown')); '1'"); self.wait(0.4)
+        self.assertEqual(self.js("JSON.stringify([document.querySelectorAll('[data-asp-fk]').length, document.getElementById('kb').hasAttribute('tabindex'), !!document.getElementById('asp-root')])"), [0, False, False])
 
 
 if __name__ == "__main__":

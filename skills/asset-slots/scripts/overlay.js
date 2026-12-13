@@ -68,6 +68,7 @@
     '.asp-slot{outline:2px solid transparent;outline-offset:3px;transition:outline-color .15s ease}',
     '@media (hover:hover) and (pointer:fine){.asp-slot:hover{outline-color:rgba(46,125,230,.45)}}',
     '.asp-slot:focus-visible{outline:2px solid #2E7DE6;outline-offset:3px}',
+    '[data-asp-fk]:focus-visible{outline:2px solid #EEF1F5;outline-offset:2px;box-shadow:0 0 0 4px rgba(27,30,35,.9)}',
     '.asp-slot.asp-sel{outline:2px solid #2E7DE6;outline-offset:3px}',
     '.asp-slot.asp-sel.asp-locked{outline-color:#B3A35C}',
     '.asp-bgk{isolation:isolate}',
@@ -998,11 +999,16 @@
       lastPt = [ev.clientX, ev.clientY];
       if (!moveQ) { moveQ = true; setTimeout(function () { moveQ = false; probe(lastPt[0], lastPt[1]); }, 40); }
     }, { passive: true });
-    document.addEventListener('pointerdown', function (ev) { if (ev.pointerType === 'touch') probe(ev.clientX, ev.clientY); }, true);
+    document.addEventListener('pointerdown', tapDown, true);
+    document.addEventListener('click', tapClick, true);
+    document.addEventListener('focusin', focusIn);
+    document.addEventListener('focusout', focusOut);
+    document.addEventListener('keydown', keyFind);
+    addEventListener('asp-teardown', teardown);
     chip.addEventListener('pointerenter', function () { clearTimeout(chipTimer); });
     chip.addEventListener('pointerleave', function () { hideChip(); });
     chip.addEventListener('click', function () { if (chipEl) openFind(chipEl); });
-    addEventListener('scroll', function () { if (chipEl) hideChip(true); if (fctx) placeBox(fctx.el); }, { passive: true, capture: true });
+    addEventListener('scroll', function () { if (chipEl) { if (kbEl) showChip(chipEl); else hideChip(true); } if (fctx) placeBox(fctx.el); }, { passive: true, capture: true });
     pop.addEventListener('click', function (ev) {
       var b = ev.target.closest('[data-open]'); if (!b || b.disabled) return;
       closePop();
@@ -1041,7 +1047,8 @@
   var FC = new WeakMap();            // page element -> its Find options state
   var fctx = null;                   // the open Find options strip: {el, c}
   var reqs = [], localLog = [], listening = false, pollT = 0, ctxByReq = {}, awaiting = {};
-  var chipEl = null, chipTimer = 0, moveQ = false, lastPt = [0, 0], copiedTimer = 0;
+  var obs = null, styleEl = null, listenT = 0;
+  var chipEl = null, kbEl = null, tapEl = null, chipTimer = 0, moveQ = false, lastPt = [0, 0], copiedTimer = 0;
   var squash = function (t) { return String(t || '').replace(/\s+/g, ' ').trim(); };
   var ms = function (id) { return MS[id] || (MS[id] = { fr: 'none', draft: '', fresh: 0, reqId: '', phase: '', lastQ: '', added: 0, msg: '', ph: 'More like 3, warmer, with people' }); };
   function slotType(id) { var t = String(slots[id].type || '').toLowerCase(); return /video/.test(t) ? 'video' : /illus|vector/.test(t) ? 'illustration' : 'photo'; }
@@ -1105,11 +1112,33 @@
   function targetOf(el) {
     var r = el.getBoundingClientRect();
     return { page: location.pathname, selector: cssPath(el), kind: kindOf(el), src: srcOf(el), alt: squash(el.getAttribute('alt') || el.getAttribute('aria-label')).slice(0, 200),
-      nearby: nearbyOf(el).text, width: Math.round(r.width), height: Math.round(r.height) };
+      nearby: nearbyOf(el).text, name: slotBase(el), width: Math.round(r.width), height: Math.round(r.height) };
+  }
+  /* a new slot's name: the closest heading above the image, else its alt text, slugged, never a bare tag, and not one a slot already has.
+     slots.py makes the same name on its side (suggest) and also holds back names that open requests have taken. */
+  var BARE = /^(a|article|aside|body|button|div|figure|footer|header|image|img|li|main|nav|p|picture|section|span|ul)$/;
+  function slugOf(t) { return squash(t).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32).replace(/-+$/, ''); }
+  function headingFor(el) {
+    var n = el.parentElement, i, hs, pick;
+    for (i = 0; i < 10 && n && n !== document.documentElement; i++, n = n.parentElement) {
+      hs = Array.prototype.filter.call(n.querySelectorAll('h1,h2,h3,h4,h5,h6'), function (x) { return !root.contains(x) && !x.contains(el) && squash(x.textContent); });
+      if (!hs.length) continue;
+      pick = hs[0];
+      hs.forEach(function (x) { if (x.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) pick = x; });
+      return pick.textContent;
+    }
+    return '';
+  }
+  function slotBase(el) {
+    var c = [headingFor(el), el.getAttribute('alt'), el.getAttribute('aria-label')], i, s;
+    for (i = 0; i < c.length; i++) { s = slugOf(c[i]); if (s && !BARE.test(s)) return s; }
+    return '';
   }
   function shortName(el) {
-    var alt = squash(el.getAttribute('alt')), sel = cssPath(el).split(' > ').pop();
-    return (alt || sel).slice(0, 28);
+    var base = slotBase(el), id = base, n = 2;
+    if (!base) { for (n = 1; slots['image-' + n]; n++); return 'image-' + n; }
+    while (slots[id]) id = base + '-' + n++;
+    return id;
   }
 
   /* hovering any image that is not a slot: a dashed outline and a Find options chip */
@@ -1127,9 +1156,9 @@
     for (i = 0; i < stack.length; i++) {
       if (root.contains(stack[i])) return;
       c = candidate(stack[i]);
-      if (c) { if (c !== chipEl) showChip(c); else clearTimeout(chipTimer); return; }
+      if (c) { if (c !== chipEl) { kbEl = null; showChip(c); } else clearTimeout(chipTimer); return; }
     }
-    if (chipEl) hideChip();
+    if (chipEl && !kbEl) hideChip();
   }
   function placeBox(el) {
     var r = el.getBoundingClientRect();
@@ -1146,6 +1175,76 @@
     clearTimeout(chipTimer);
     var f = function () { chipEl = null; chip.hidden = true; if (!fctx) fbox.hidden = true; };
     if (now) f(); else chipTimer = setTimeout(f, 160);
+  }
+
+  /* keyboard: an image that is not already focusable gets tabindex 0 (and data-asp-fk, so it can be taken off again). One inside a link,
+     button or other focusable element, or already given a tabindex, is left alone: its own element takes the focus and Tab then
+     reaches the chip. Focus shows the chip; Enter or Space on a marked image opens it. */
+  var FOCUSY = 'a[href],button,input,select,textarea,summary,label,iframe,[tabindex],[contenteditable],[role="button"],[role="link"]';
+  var markAt = 0, markT = 0;
+  function markFocusable() {
+    if (!root) return;
+    var wait = 1000 - (Date.now() - markAt);
+    if (wait > 0) { if (!markT) markT = setTimeout(function () { markT = 0; markFocusable(); }, wait); return; }
+    markAt = Date.now();
+    var all = document.body.querySelectorAll('*'), i, el, n = Math.min(all.length, 4000);
+    for (i = 0; i < n; i++) {
+      el = all[i];
+      if (root.contains(el)) continue;
+      if (el.hasAttribute('data-asp-fk')) { if (!candidate(el)) el.removeAttribute('data-asp-fk'), el.removeAttribute('tabindex'); continue; }
+      if (!el.closest(FOCUSY) && !el.closest('[aria-hidden="true"],[inert]') && candidate(el)) { el.setAttribute('tabindex', '0'); el.setAttribute('data-asp-fk', ''); }
+    }
+  }
+  function focusCand(t) {
+    if (!t || t.nodeType !== 1) return null;
+    var c = candidate(t), im;
+    if (c) return c;
+    if (t.matches('a[href],button,[role="button"]')) { im = Array.prototype.filter.call(t.querySelectorAll('img'), function (x) { return candidate(x); }); return im[0] || null; }
+    return null;
+  }
+  function focusIn(ev) {
+    var t = ev.target, c;
+    if (!root || !t || t.nodeType !== 1 || root.contains(t)) return;
+    c = focusCand(t);
+    if (c && t.matches(':focus-visible')) { kbEl = t; showChip(c); }
+    else if (kbEl) { kbEl = null; hideChip(); }
+  }
+  function focusOut(ev) {
+    var rt = ev.relatedTarget;
+    if (!root || !kbEl || (ev.target !== kbEl && ev.target !== chip)) return;
+    if (rt && (rt === chip || rt === kbEl || root.contains(rt) || focusCand(rt))) return;
+    kbEl = null; hideChip();
+  }
+  function keyFind(ev) {
+    var t = ev.target;
+    if (!root || ev.altKey || ev.ctrlKey || ev.metaKey) return;
+    if ((ev.key === 'Enter' || ev.key === ' ') && t.hasAttribute && t.hasAttribute('data-asp-fk') && candidate(t)) { ev.preventDefault(); openFind(t); return; }
+    if (ev.key !== 'Tab') return;
+    if (t === kbEl && !ev.shiftKey && chipEl && !chip.hidden && !t.hasAttribute('data-asp-fk')) { ev.preventDefault(); chip.focus({ preventScroll: true }); }
+    else if (t === chip && kbEl) { if (ev.shiftKey) ev.preventDefault(); kbEl.focus({ preventScroll: true }); }   // forwards, the browser then moves on from the image
+  }
+  /* touch: the first tap on an image shows the chip (the tap still reaches the page, so a link still goes where it goes); a second tap on
+     the same image opens Find options, unless the image is inside a link or button, where only the chip opens it. */
+  function tapDown(ev) {
+    if (ev.pointerType !== 'touch' || !root) return;
+    tapEl = null;
+    if (chipEl && !root.contains(ev.target) && !root.classList.contains('asp-open') && document.elementsFromPoint(ev.clientX, ev.clientY).indexOf(chipEl) >= 0 && (chipEl.hasAttribute('data-asp-fk') || !chipEl.closest(FOCUSY))) {
+      tapEl = chipEl; setTimeout(function () { tapEl = null; }, 700);
+    }
+    probe(ev.clientX, ev.clientY);
+  }
+  function tapClick(ev) {
+    var el = tapEl;
+    tapEl = null;
+    if (el && root && !root.contains(ev.target)) { ev.preventDefault(); ev.stopPropagation(); openFind(el); }
+  }
+  function teardown() {
+    if (!root) return;
+    document.querySelectorAll('[data-asp-fk]').forEach(function (el) { el.removeAttribute('data-asp-fk'); el.removeAttribute('tabindex'); });
+    clearTimeout(markT); clearTimeout(chipTimer); clearInterval(listenT); if (obs) obs.disconnect();
+    if (styleEl) styleEl.remove();
+    root.remove(); root = null; chipEl = kbEl = null; fctx = null;
+    document.body.classList.remove('asp-sheet-open');
   }
 
   /* the request row: field, status, added, copied, failed, note. 32px each so swapping never moves the drawer. */
@@ -1247,8 +1346,8 @@
     if (!c) { c = { fr: 'field', draft: '', type: 'photo', reqId: '', phase: '', lastQ: '', added: 0, msg: '', ph: '', heading: nb.heading }; FC.set(el, c); }
     c.heading = nb.heading;
     c.ph = findPlaceholder(c);
-    fctx = { el: el, c: c };
-    hideChip(true); placeBox(el); refreshListener();
+    fctx = { el: el, c: c, back: el.hasAttribute('data-asp-fk') ? el : el.closest('a[href],button,[role="button"]') };
+    kbEl = null; hideChip(true); placeBox(el); refreshListener();
     strip.dataset.mode = 'find'; strip.hidden = false; strip.dataset.state = 'enter';
     root.classList.add('asp-open');
     q('.asp-fid', frow).textContent = shortName(el);
@@ -1267,11 +1366,13 @@
   }
   function closeFind(returnFocus, instant) {
     if (!fctx) return;
+    var back = fctx.back;
     fctx = null; fbox.hidden = true; gen++;
     root.classList.remove('asp-open');
     document.body.classList.remove('asp-sheet-open');
     if (instant) { strip.hidden = true; strip.dataset.state = ''; hideExp(); }
     else { strip.dataset.state = 'leave'; leaveTimer = setTimeout(function () { strip.hidden = true; hideExp(); }, isPhone() ? 220 : 140); }
+    if (returnFocus && back && back.isConnected) back.focus({ preventScroll: true });
   }
   function updateBadge() {
     if (!active) return;
@@ -1320,6 +1421,7 @@
       return api('POST', '/api/requests', body).then(function (j) {
         var r = j.request;
         c.reqId = r.id; c.fr = 'status'; c.phase = 'sent';
+        if (find && r.suggest && fctx === self) q('.asp-fid', frow).textContent = r.suggest;
         ctxByReq[r.id] = { c: c, state: 'pending', find: find };
         reqs.push(r); renderLog(); refreshView(c); schedule(900);
       }, function (err) { status('Not sent: ' + err.message, true); setTimeout(function () { status(''); }, 5000); });
@@ -1481,6 +1583,7 @@
     document.querySelectorAll('[data-envato-slot]').forEach(function (el) { if (!seen.has(el)) { attach(el); fresh++; } });
     Object.keys(E).forEach(function (id) { syncBox(E[id]); });
     if (fresh) renderList();
+    markFocusable();
   }
 
   function start(data) {
@@ -1489,7 +1592,7 @@
       var pal = data.palette.filter(function (x) { return typeof x === 'string' && HEXRE.test(x); }).slice(0, 12);
       if (pal.length) SW = pal.map(function (x) { return [x.toUpperCase(), x.toUpperCase()]; });
     }
-    var st = document.createElement('style');
+    var st = styleEl = document.createElement('style');
     st.textContent = css;
     document.head.appendChild(st);
     root = h(ROOT_HTML);
@@ -1504,9 +1607,10 @@
     syncConn();
     refreshListener();
     api('GET', '/api/requests').then(function (j) { reqs = j.requests || []; renderLog(); }, function () { /* the log stays empty */ });
-    setInterval(function () { if (!document.hidden) refreshListener(); }, 8000);
+    listenT = setInterval(function () { if (!document.hidden) refreshListener(); }, 8000);
     var t = null;
-    new MutationObserver(function () { clearTimeout(t); t = setTimeout(scan, 300); }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-envato-slot'] });
+    obs = new MutationObserver(function () { clearTimeout(t); t = setTimeout(scan, 300); });
+    obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-envato-slot'] });
   }
   function boot() {
     fetch(BASE + '/slots.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
