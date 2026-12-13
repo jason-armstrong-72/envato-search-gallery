@@ -12,6 +12,9 @@ Unofficial. Not affiliated with or endorsed by Envato. Envato is named here only
 service the skill searches. Until version 0.10.0 this plugin was called `envato-search-gallery`;
 see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANGELOG.md) for how to move.
 
+The whole story of the plugin (why it exists, every feature, what it adds to Envato's own site,
+how it keeps to Envato's terms and how it was built) is in [docs/about.md](docs/about.md).
+
 ## What you get
 
 - A single HTML file (fonts from Google Fonts, no account), served on a local
