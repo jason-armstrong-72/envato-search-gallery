@@ -1,4 +1,4 @@
-"""Issue 78: the asset-slots strip overlay in a real headless browser (agent-browser; skipped without it).
+"""Issues 78, 81 and 85: the asset-slots overlay (strip, live link, side panel) in a real headless browser (agent-browser; skipped without it).
 
 A small fixture page is served on one local port and the helper on another, so the overlay's
 cross-origin calls are the real thing. Previews are made-up envatousercontent.com URLs: the test reads
@@ -56,6 +56,9 @@ HELPERS = """window.T = {
   esc: function () { document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); },
   ptr: function (el, t, x, y) { var r = el.getBoundingClientRect(); el.dispatchEvent(new PointerEvent(t, {bubbles: true, clientX: r.left + r.width * x, clientY: r.top + r.height * y, pointerId: 1, pointerType: 'mouse'})); },
   strip: function () { var s = document.querySelector('#asp-root .asp-strip'); return {hidden: s.hidden, state: s.dataset.state}; },
+  ftrace: function (ms) { var d = document.querySelector('#asp-root .asp-drw'), h = document.documentElement, n = document.getElementById('fixednav'), out = [], t0 = performance.now();
+    window.__ft = out; (function f() { out.push([Math.round(performance.now() - t0), +d.getBoundingClientRect().right.toFixed(3), +h.getBoundingClientRect().left.toFixed(3), n ? +n.getBoundingClientRect().left.toFixed(3) : +h.getBoundingClientRect().left.toFixed(3)]);
+      if (performance.now() - t0 < ms) requestAnimationFrame(f); })(); },
   trace: function (ms) { var el = document.querySelector('#asp-root .asp-exp'); var out = []; var t0 = performance.now();
     window.__trace = out; (function f() { out.push(+el.getBoundingClientRect().height.toFixed(3)); if (performance.now() - t0 < ms) requestAnimationFrame(f); })(); }
 };
@@ -153,13 +156,13 @@ class StripInBrowser(unittest.TestCase):
 
     def test_01_starts_after_load_and_leaves_licensed_slots_alone(self):
         r = self.js("""JSON.stringify({first: window.__first, load: window.__loadAt,
-            pill: T.q('#asp-root .asp-pill').textContent, hidden: T.strip().hidden,
+            rail: T.q('#asp-root .asp-rail-n').textContent, hidden: T.strip().hidden,
             own: T.q('#c').getAttribute('src'), cls: T.q('#c').className, op: T.q('#c').style.opacity,
             rp: T.q('#asp-root .asp-mbox, .asp-mbox img').referrerPolicy,
             srcs: T.qa('.asp-mbox > img').map(function (i) { return i.getAttribute('src'); })})""")
         self.assertIsNotNone(r["first"])
         self.assertGreaterEqual(r["first"], r["load"])  # nothing touched the page before it had loaded
-        self.assertEqual(r["pill"], "3 slots")
+        self.assertEqual(r["rail"], "3")
         self.assertTrue(r["hidden"])
         self.assertEqual((r["own"], r["cls"], r["op"]), ("/own.jpg", "", ""))  # licensed: the site draws it
         self.assertEqual(r["rp"], "no-referrer")
@@ -174,13 +177,13 @@ class StripInBrowser(unittest.TestCase):
         self.open_slot("a")
         r = self.js("""JSON.stringify({s: T.strip(), open: T.q('#asp-root').classList.contains('asp-open'),
             sel: T.q('#a').classList.contains('asp-sel'), tool: T.q('[data-tool=images]').getAttribute('aria-expanded'),
-            pill: getComputedStyle(T.q('#asp-root .asp-slots')).opacity,
+            rail: getComputedStyle(T.q('#asp-root .asp-rail')).opacity,
             left: T.q('#asp-root .asp-strip').getBoundingClientRect().left, al: T.q('#a').getBoundingClientRect().left,
             top: T.q('#asp-root .asp-strip').getBoundingClientRect().top, ab: T.q('#a').getBoundingClientRect().bottom})""")
         self.assertEqual(r["s"], {"hidden": False, "state": "open"})
         self.assertTrue(r["open"] and r["sel"])
         self.assertEqual(r["tool"], "true")
-        self.assertEqual(r["pill"], "0")  # the slots pill is hidden while a strip is open
+        self.assertEqual(r["rail"], "1")  # the tab on the edge stays while a strip is open (the strip keeps clear of it)
         self.assertAlmostEqual(r["left"], r["al"], delta=1)  # anchored to the image's left edge
         self.assertAlmostEqual(r["top"], r["ab"] + 8, delta=2)
         self.js("T.q('#bg').click(); '1'")  # one strip at a time
@@ -560,8 +563,8 @@ class LiveInBrowser(unittest.TestCase):
         self.assertEqual(self.js("JSON.stringify(document.querySelectorAll(%s).length)" % json.dumps(sl["selector"])), 1)
         self.js("document.getElementById('plain').setAttribute('data-envato-slot', 'plain-img'); '1'")
         self.until("T.strip().state === 'open' && T.q('#asp-root .asp-strip').dataset.mode === 'slot'", 15)
-        r = self.js("JSON.stringify({thumbs: T.qa('#asp-root .asp-th').length, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent, pill: T.q('#asp-root .asp-pn').textContent, tile: T.q('#asp-root .asp-more').textContent})")
-        self.assertEqual((r["thumbs"], r["pill"], r["tile"]), (4, "3 slots", "Find"))
+        r = self.js("JSON.stringify({thumbs: T.qa('#asp-root .asp-th').length, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent, rail: T.q('#asp-root .asp-rail-n').textContent, tile: T.q('#asp-root .asp-more').textContent})")
+        self.assertEqual((r["thumbs"], r["rail"], r["tile"]), (4, "3", "Find"))
         self.assertEqual(r["note"], "Claude searched: calm office team")
 
     def test_04_find_more_badge_label_and_height(self):
@@ -657,14 +660,18 @@ class LiveInBrowser(unittest.TestCase):
 
     def test_06_activity_log_and_connection_dot(self):
         self.js("T.esc(); T.esc(); T.esc(); '1'"); self.wait(0.5)
-        self.js("T.q('#asp-root .asp-pill').click(); T.q('#asp-root .asp-acth').click(); '1'"); self.wait(0.5)
-        items = self.js("JSON.stringify(T.qa('#asp-root .asp-log li').map(function (li) { return li.textContent; }))")
+        self.js("T.q('#asp-root .asp-rail').click(); '1'"); self.wait(0.7)
+        self.js("T.qa('#asp-root [role=tab]')[1].click(); '1'"); self.wait(0.5)
+        items = self.js("JSON.stringify(T.qa('#asp-root .asp-ar').map(function (li) { return li.textContent; }))")
         text = " | ".join(items)
-        for part in ("a calm office", "4 added", "warmer", "8 added", "to cancel", "Cancelled", "Copied"):
+        for part in ("a calm office", "4 added", "warmer", "8 added", "to cancel", "Cancelled", "Copied", "Claude searched: calm office team", "Claude searched: warmer team photos"):
             self.assertIn(part, text)
-        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-cnt').textContent)"), str(len(items)))
-        tip = self.js("JSON.stringify(T.q('#asp-root .asp-connb').title)")
-        self.assertEqual(tip, "Connected to your Claude session")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-n=act]').textContent)"), str(len(items)))
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-dconn').title)"), "Connected to your Claude session")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-dconn').textContent)"), "Claude is listening")
+        self.assertEqual(self.js("JSON.stringify(document.getElementById('asp-root').dataset.conn)"), "on")   # the rail's dot follows the listener too
+        self.js("T.esc(); '1'"); self.wait(0.7)
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-rail').getAttribute('aria-expanded'))"), "false")
 
 
     # ---- keyboard and touch reach Find options; labels; a hot reload during creation ----
@@ -771,6 +778,284 @@ class LiveInBrowser(unittest.TestCase):
     def test_14_teardown_takes_the_added_attributes_off(self):
         self.js("window.dispatchEvent(new Event('asp-teardown')); '1'"); self.wait(0.4)
         self.assertEqual(self.js("JSON.stringify([document.querySelectorAll('[data-asp-fk]').length, document.getElementById('kb').hasAttribute('tabindex'), !!document.getElementById('asp-root')])"), [0, False, False])
+
+PANEL_PAGE = """<!doctype html><meta charset=utf-8><title>panel fixture</title>
+<style>html{scroll-behavior:smooth}body{margin:0;font-family:sans-serif}
+#fixednav{position:fixed;top:0;left:0;right:0;height:40px;background:#ddd;z-index:50;transition:all .5s}
+#fixedside{position:fixed;left:10px;bottom:10px;width:80px;height:30px;background:#cdf}
+#fixedright{position:fixed;right:10px;bottom:10px;width:80px;height:30px;background:#fcd}
+#sticky{position:sticky;top:40px;height:30px;background:#ffd;z-index:40}
+.box{width:min(400px,calc(100% - 120px));height:300px;margin:60px;position:relative}.gap{height:900px}.tall{height:1400px}</style>
+<nav id=fixednav>fixed header</nav><div id=fixedside>fs</div><div id=fixedright>fr</div><div id=sticky>sticky header</div>
+<div class=box><img id=a data-envato-slot="one" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:100%;height:100%"></div>
+<div class=gap></div>
+<div class=box><img id=b data-envato-slot="two" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:100%;height:100%"></div>
+<div class=gap></div>
+<div class=box><img id=c data-envato-slot="three" src="/own.jpg" style="width:100%;height:100%"></div>
+<div class=tall></div>
+<script src="http://127.0.0.1:HELPER/overlay.js" defer></script>"""
+
+GEO = """JSON.stringify({dr: T.q('#asp-root .asp-drw').getBoundingClientRect().right, dw: T.q('#asp-root .asp-drw').getBoundingClientRect().width,
+  hl: document.documentElement.getBoundingClientRect().left, bl: document.body.getBoundingClientRect().left, bw: document.body.getBoundingClientRect().width,
+  nav: [T.q('#fixednav').getBoundingClientRect().left, T.q('#fixednav').getBoundingClientRect().width], side: T.q('#fixedside').getBoundingClientRect().left,
+  right: T.q('#fixedright').getBoundingClientRect().right, sticky: T.q('#sticky').getBoundingClientRect().left, cw: document.documentElement.clientWidth,
+  sw: document.documentElement.scrollWidth, y: window.scrollY, marks: document.querySelectorAll('[data-asp-fx]').length})"""
+
+
+@unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
+class PanelInBrowser(unittest.TestCase):
+    """Issue 85: the side panel that pushes the page, in a real headless browser."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        cls.file = d / "envato-slots.json"
+        site = d / "site"
+        site.mkdir()
+        slots.save(cls.file, {"version": 1, "slots": {}})
+        data = slots.load(cls.file)
+        for sid, n, where in (("one", 14, "Home, hero, banner"), ("two", 4, "Home, how it works, step 02"), ("three", 4, "Home, footer")):
+            s = slots.new_slot(where, "q", "photos", {})
+            s["candidates"] = [dict(make(i), id=slots.item_id(make(i)["link"])) for i in range(1, n + 1)]
+            data["slots"][sid] = s
+        data["slots"]["two"].update(state="locked", crop={"x": 30, "y": 70, "zoom": 1.5})
+        data["slots"]["three"].update(state="licensed", file="own.jpg", source="o.jpg", licensed_at="2026-01-01")
+        slots.save(cls.file, data)
+        cls.page_port, cls.helper_port = StripInBrowser._free(), StripInBrowser._free()
+        cls.helper = slots.serve(cls.file, cls.helper_port, {f"http://127.0.0.1:{cls.page_port}"}, 3600)
+        threading.Thread(target=cls.helper.serve_forever, daemon=True).start()
+        (site / "index.html").write_text(PANEL_PAGE.replace("HELPER", str(cls.helper_port)))
+        (site / "own.jpg").write_bytes(b"x")
+        cls.web = http.server.ThreadingHTTPServer(("127.0.0.1", cls.page_port), functools.partial(Quiet, directory=str(site)))
+        threading.Thread(target=cls.web.serve_forever, daemon=True).start()
+        cls.env = {**os.environ, "AGENT_BROWSER_SESSION": f"panel-test-{os.getpid()}"}
+        cls.run_browser("open", f"http://127.0.0.1:{cls.page_port}/index.html")
+        cls.run_browser("set", "viewport", "1440", "900")
+        time.sleep(2)
+        cls.run_browser("eval", HELPERS)
+
+    @classmethod
+    def tearDownClass(cls):
+        subprocess.run([BROWSER, "close"], capture_output=True, env=cls.env, timeout=30)
+        cls.web.shutdown(); cls.web.server_close()
+        cls.helper.shutdown(); cls.helper.server_close()
+        cls.tmp.cleanup()
+
+    run_browser = classmethod(StripInBrowser.run_browser.__func__)
+    js = StripInBrowser.js
+    wait = StripInBrowser.wait
+
+    def geo(self):
+        return self.js(GEO)
+
+    def rail(self):
+        self.js("T.q('#asp-root .asp-rail').click(); '1'")
+
+    def key(self, sel, key):
+        self.js(f"document.querySelector({json.dumps(sel)}).dispatchEvent(new KeyboardEvent('keydown', {{key: {json.dumps(key)}, bubbles: true, cancelable: true}})); '1'")
+        self.wait(0.5)
+
+    def open_panel(self):
+        self.rail()
+        self.wait(0.7)
+
+    def close_panel(self):
+        self.js("T.q('#asp-root .asp-dx').click(); '1'")
+        self.wait(0.6)
+
+    def selected(self):
+        return self.js("JSON.stringify(T.qa('#asp-root [role=tab]').map(function (t) { return [t.getAttribute('aria-selected'), t.tabIndex]; }))")
+
+    def test_01_closed_state_is_a_slim_tab_on_the_left_edge(self):
+        r = self.js("""JSON.stringify({tag: T.q('#asp-root .asp-rail').tagName, n: T.q('#asp-root .asp-rail-n').textContent, l: T.q('#asp-root .asp-rail-l').textContent,
+            lh: T.q('#asp-root .asp-rail-l').hidden, exp: T.q('#asp-root .asp-rail').getAttribute('aria-expanded'), label: T.q('#asp-root .asp-rail').getAttribute('aria-label'),
+            rect: [T.q('#asp-root .asp-rail').getBoundingClientRect().left, T.q('#asp-root .asp-rail').getBoundingClientRect().width],
+            vis: getComputedStyle(T.q('#asp-root .asp-drw')).visibility, inert: T.q('#asp-root .asp-drw').inert, dr: T.q('#asp-root .asp-drw').getBoundingClientRect().right,
+            dot: getComputedStyle(T.q('#asp-root .asp-rail .asp-conn')).width, cls: document.documentElement.className, st: document.documentElement.getAttribute('style')})""")
+        self.assertEqual((r["tag"], r["n"], r["l"], r["lh"], r["exp"]), ("BUTTON", "3", "1", False, "false"))
+        self.assertEqual(r["rect"], [0, 36])
+        self.assertIn("3 slots, 1 to license", r["label"])
+        self.assertEqual((r["vis"], r["inert"], r["dr"]), ("hidden", True, 0))   # nothing of the drawer shows
+        self.assertEqual(r["dot"], "6px")
+        self.assertEqual((r["cls"], r["st"]), ("", None))                         # the page is untouched while closed
+
+    def test_02_open_pushes_the_page_and_close_puts_everything_back(self):
+        self.js("window.scrollTo({top: 300, behavior: 'instant'}); '1'"); self.wait(0.3)
+        before = self.geo()
+        self.assertEqual((before["hl"], before["nav"][0], before["marks"]), (0, 0, 0))
+        self.open_panel()
+        r = self.geo()
+        self.assertEqual((r["dr"], r["dw"]), (360, 360))                           # a 360 px drawer
+        self.assertEqual((r["hl"], r["bl"]), (360, 360))                           # the page's left edge is the drawer's right edge
+        self.assertAlmostEqual(r["bw"], before["bw"] - 360, delta=0.5)             # the layout is narrower, not shifted off screen
+        self.assertLessEqual(r["sw"], r["cw"])                                     # no horizontal overflow
+        self.assertEqual(r["y"], 300)                                              # the scroll position did not change
+        self.assertEqual(r["nav"], [360, before["nav"][1] - 360])                  # the fixed header moved and narrowed with the page
+        self.assertEqual(r["side"], 370)                                           # a fixed element on the left moved too
+        self.assertEqual(r["right"], before["right"])                              # one anchored on the right stayed
+        self.assertEqual(r["sticky"], 360)                                         # a sticky header rides the flow
+        self.assertEqual(r["marks"], 2)
+        a = self.js("JSON.stringify([document.activeElement.id, T.q('#asp-root .asp-drw').inert, T.q('#asp-root .asp-rail').getAttribute('aria-expanded'), getComputedStyle(T.q('#asp-root .asp-drw')).boxShadow])")
+        self.assertEqual(a[:3], ["asp-t0", False, "true"])                         # focus went into the drawer
+        self.assertRegex(a[3], r"^rgba\(238, 241, 245, 0\.1\) -?1px 0px 0px 0px inset$")   # a hairline edge, no blurred drop shadow
+        self.close_panel()
+        r = self.geo()
+        self.assertEqual((r["dr"], r["hl"], r["bl"], r["nav"], r["side"], r["sticky"], r["marks"], r["y"]), (0, 0, 0, before["nav"], 10, 0, 0, 300))
+        self.assertEqual(self.js("JSON.stringify([document.documentElement.className, document.documentElement.getAttribute('style'), document.getElementById('fixednav').getAttribute('style'), "
+                                 "document.activeElement.className, getComputedStyle(T.q('#asp-root .asp-drw')).visibility, T.q('#asp-root .asp-rail').getAttribute('aria-expanded')])"),
+                         ["", None, None, "asp-rail", "hidden", "false"])          # restored; focus back on the tab on the edge
+        self.js("window.scrollTo({top: 0, behavior: 'instant'}); '1'")
+
+    def test_03_three_tabs_arrow_keys_and_escape(self):
+        self.open_panel()
+        roles = self.js("""JSON.stringify({list: T.q('#asp-root [role=tablist]').getAttribute('aria-label'), tabs: T.qa('#asp-root [role=tab]').map(function (t) { return t.textContent.replace(/\\s+/g, ' ').trim() + ':' + t.getAttribute('aria-controls'); }),
+            panels: T.qa('#asp-root [role=tabpanel]').map(function (p) { return p.id + '<' + p.getAttribute('aria-labelledby') + ':' + p.hidden; })})""")
+        self.assertEqual(roles["tabs"], ["Slots 3:asp-p0", "Activity 0:asp-p1", "License 1:asp-p2"])
+        self.assertEqual(roles["panels"], ["asp-p0<asp-t0:false", "asp-p1<asp-t1:true", "asp-p2<asp-t2:true"])
+        self.assertEqual(self.selected(), [["true", 0], ["false", -1], ["false", -1]])
+        for key, want in (("ArrowRight", 1), ("ArrowRight", 2), ("ArrowRight", 0), ("ArrowLeft", 2), ("Home", 0), ("End", 2)):
+            self.key("#asp-root [role=tab][aria-selected=true]", key)
+            sel = self.selected()
+            self.assertEqual([s[0] for s in sel], ["true" if i == want else "false" for i in range(3)], key)
+            self.assertEqual([s[1] for s in sel], [0 if i == want else -1 for i in range(3)], key)   # roving tabindex
+            self.assertEqual(self.js("JSON.stringify([document.activeElement.id, T.qa('#asp-root [role=tabpanel]').map(function (p) { return p.hidden; })])"),
+                             [f"asp-t{want}", [i != want for i in range(3)]], key)
+        self.js("T.esc(); '1'"); self.wait(0.7)                                    # focus is in the drawer: Escape closes it
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root .asp-rail').getAttribute('aria-expanded'), document.activeElement.className, document.documentElement.className])"), ["false", "asp-rail", ""])
+        self.open_panel()
+        self.js("T.qa('#asp-root [role=tab]')[0].click(); '1'"); self.wait(0.5)    # leave it on Slots
+
+    def test_04_slots_list_and_a_row_click_opens_the_strip_beside_the_drawer(self):
+        rows = self.js("""JSON.stringify(T.qa('#asp-root .asp-srow').map(function (b) { return {id: b.dataset.slot, place: b.querySelector('.asp-spl').textContent, state: b.querySelector('.asp-chp').textContent,
+            n: b.querySelector('.asp-sc').textContent, cur: b.getAttribute('aria-current'), dis: b.disabled, src: !!b.querySelector('img') && b.querySelector('img').getAttribute('src').indexOf('envatousercontent.com') > 0,
+            crop: b.querySelector('img') ? b.querySelector('img').style.objectPosition + '|' + b.querySelector('img').style.transform : ''}; }))""")
+        self.assertEqual([r["id"] for r in rows], ["one", "two", "three"])
+        self.assertEqual([r["place"] for r in rows], ["Home, hero, banner", "Home, how it works, step 02", "Home, footer"])
+        self.assertEqual([r["state"] for r in rows], ["Draft", "Locked", "Licensed"])
+        self.assertEqual([r["n"] for r in rows], ["14 candidates", "4 candidates", "4 candidates"])
+        self.assertTrue(all(r["src"] and not r["dis"] and r["cur"] == "false" for r in rows))
+        self.assertEqual(rows[1]["crop"], "30% 70%|scale(1.5)")                   # the thumbnail carries the slot's crop
+        self.js("window.scrollTo({top: 0, behavior: 'instant'}); '1'"); self.wait(0.3)
+        self.js("T.q('#asp-root [data-slot=two]').click(); '1'"); self.wait(1.6)
+        r = self.js("""JSON.stringify({y: window.scrollY, s: T.strip(), cur: T.qa('#asp-root .asp-srow').map(function (b) { return b.getAttribute('aria-current'); }),
+            strip: T.q('#asp-root .asp-strip').getBoundingClientRect().toJSON(), img: T.q('#b').getBoundingClientRect().toJSON(), vw: document.documentElement.clientWidth, vh: innerHeight, hl: document.documentElement.getBoundingClientRect().left})""")
+        self.assertGreater(r["y"], 500)                                            # the page scrolled to the slot
+        self.assertEqual(r["s"], {"hidden": False, "state": "open"})
+        self.assertEqual(r["cur"], ["false", "true", "false"])                     # its row is highlighted while the strip is open
+        self.assertGreaterEqual(r["strip"]["left"], 360)                           # beside the drawer, never under it
+        self.assertLessEqual(r["strip"]["right"], r["vw"])
+        self.assertGreaterEqual(r["strip"]["top"], r["img"]["bottom"] - 1)         # below the image
+        self.assertLessEqual(r["strip"]["bottom"], r["vh"])
+        self.assertGreaterEqual(r["img"]["top"], 0)
+        self.assertEqual(r["hl"], 360)
+        # Escape order: the strip's tool drawer, then the strip (focus back on the image), then the panel
+        self.js("T.esc(); '1'"); self.wait(0.6)
+        self.assertEqual(self.js("JSON.stringify([T.q('[data-tool=images]').getAttribute('aria-expanded'), T.strip().hidden, T.q('#asp-root .asp-rail').getAttribute('aria-expanded')])"), ["false", False, "true"])
+        self.js("T.esc(); '1'"); self.wait(0.6)
+        self.assertEqual(self.js("JSON.stringify([T.strip().hidden, document.activeElement.id, T.qa('#asp-root .asp-srow').map(function (b) { return b.getAttribute('aria-current'); }), T.q('#asp-root .asp-rail').getAttribute('aria-expanded')])"),
+                         [True, "b", ["false", "false", "false"], "true"])
+        self.js("T.esc(); '1'"); self.wait(0.7)
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-rail').getAttribute('aria-expanded'))"), "false")
+        # with the focus in the drawer, Escape closes the drawer first and leaves the strip
+        self.open_panel()
+        self.js("var b = T.q('#asp-root [data-slot=one]'); b.focus(); b.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1})); '1'"); self.wait(1.4)
+        self.assertEqual(self.js("JSON.stringify([T.strip().hidden, document.activeElement.dataset.slot])"), [False, "one"])
+        self.js("T.esc(); '1'"); self.wait(0.7)
+        self.assertEqual(self.js("JSON.stringify([T.strip().hidden, T.q('#asp-root .asp-rail').getAttribute('aria-expanded')])"), [False, "false"])
+        self.js("T.esc(); '1'"); self.wait(0.5)                                    # now the strip's own tool drawer, then the strip
+        self.js("T.esc(); '1'"); self.wait(0.5)
+        self.assertTrue(self.js("JSON.stringify(T.strip().hidden)"))
+
+    def test_05_activity_tab_shows_the_request_log(self):
+        self.js("window.scrollTo({top: 0, behavior: 'instant'}); document.getElementById('a').click(); '1'"); self.wait(0.6)
+        for _ in range(3):
+            self.js("T.act('more'); '1'"); self.wait(0.3)
+        self.js("T.q('#asp-root .asp-in').value = 'warmer'; T.q('#asp-root .asp-in').dispatchEvent(new Event('input', {bubbles: true})); T.act('send'); '1'"); self.wait(0.9)
+        self.js("T.esc(); T.esc(); '1'"); self.wait(0.5)
+        self.open_panel()
+        self.key("#asp-root [role=tab][aria-selected=true]", "ArrowRight")
+        self.wait(0.4)
+        r = self.js("""JSON.stringify({rows: T.qa('#asp-root .asp-ar').map(function (li) { return li.textContent; }), n: T.q('#asp-root [data-n=act]').textContent, cap: T.q('#asp-p1 .asp-pcap').textContent,
+            sel: T.q('#asp-root [role=tab][aria-selected=true]').id, p0: T.q('#asp-p0').hidden})""")
+        self.assertEqual((r["sel"], r["p0"], r["n"]), ("asp-t1", True, "1"))
+        self.assertEqual(len(r["rows"]), 1)
+        for part in ("one", "Copied", "warmer"):                                   # slot, status, brief
+            self.assertIn(part, r["rows"][0])
+        self.assertRegex(r["rows"][0], r"\d\d?:\d\d")                               # the time
+        self.assertIn("Requests to Claude", r["cap"])
+
+    def test_06_license_tab_is_an_empty_state_with_the_count(self):
+        self.key("#asp-root [role=tab][aria-selected=true]", "End")
+        r = self.js("""JSON.stringify({text: T.q('#asp-p2').textContent, list: T.q('#asp-root .asp-lic-list').hidden, empty: T.q('#asp-root .asp-lic-empty').hidden,
+            n: T.q('#asp-root [data-n=lic]').textContent, gold: T.q('#asp-root [data-n=lic]').classList.contains('asp-gold'), hdr: T.q('#asp-root .asp-dct').textContent,
+            conn: T.q('#asp-root .asp-dconn').textContent, all: T.q('#asp-root .asp-drw').textContent + T.q('#asp-root .asp-rail').getAttribute('aria-label')})""")
+        self.assertIn("lock", r["text"])
+        self.assertIn("coming soon", r["text"])
+        self.assertEqual((r["list"], r["empty"], r["n"], r["gold"]), (True, False, "1", True))   # the one locked slot is not yet licensed
+        self.assertEqual(r["hdr"], "3 slots, 1 to license")
+        self.assertEqual(r["conn"], "Not listening: requests are copied")
+        self.assertNotRegex(r["all"], "[\u2013\u2014]")                             # no em or en dashes in visible text
+        self.close_panel()
+
+    def test_07_frame_trace_of_one_open_and_one_close(self):
+        def trace(action, ms, final):
+            self.js(f"T.ftrace({ms}); {action}; '1'")
+            self.wait(ms / 1000 + 0.5)
+            s = self.js("JSON.stringify(window.__ft)")
+            self.assertGreaterEqual(len(s), 8, "the motion should span several frames")
+            for t, dr, hl, nav in s:
+                self.assertLessEqual(abs(dr - hl), 1, f"drawer right edge and page left edge differ at {t} ms: {dr} vs {hl}")
+                self.assertLessEqual(abs(nav - hl), 1, f"the fixed header's left edge and the page's differ at {t} ms")
+            vals = [x[2] for x in s]
+            self.assertEqual(vals[-1], final)
+            n = next(i for i, v in enumerate(vals) if abs(v - final) < 0.01)    # first frame at the end value
+            self.assertTrue(all(abs(v - final) < 0.01 for v in vals[n:]), "something moved after the motion stopped")
+            steps = [abs(vals[i] - vals[i - 1]) for i in range(1, n + 1)]
+            self.assertGreater(len(steps), 4)
+            self.assertLessEqual(steps[-1], steps[-2] + 0.75, f"a step at the very end ({steps[-4:]})")
+            self.assertLess(steps[-1], 2.0)
+            mono = [vals[i] - vals[i - 1] for i in range(1, n + 1)]
+            self.assertTrue(all(m >= -0.01 for m in mono) if final else all(m <= 0.01 for m in mono), "the motion should go one way")
+            if os.environ.get("STRIP_TRACE"):
+                print(f"\n{action[:30]}: {len(s)} frames, ends at frame {n}: {[[x[0], x[1], x[2]] for x in s[:3]]} ... {[[x[0], x[1], x[2]] for x in s[max(0, n - 3):n + 1]]}, last steps {[round(x, 2) for x in steps[-4:]]}")
+        trace("T.q('#asp-root .asp-rail').click()", 700, 360)
+        trace("T.q('#asp-root .asp-dx').click()", 700, 0)
+        self.assertEqual(self.js("JSON.stringify([document.documentElement.className, document.documentElement.getAttribute('style')])"), ["", None])
+
+    def test_08_phone_sheet_does_not_push(self):
+        self.run_browser("set", "viewport", "390", "844"); self.wait(0.8)
+        r = self.js("JSON.stringify({pos: getComputedStyle(T.q('#asp-root .asp-rail')).bottom, w: T.q('#asp-root .asp-rail').getBoundingClientRect().width, h: T.q('#asp-root .asp-rail').getBoundingClientRect().height})")
+        self.assertEqual((r["pos"], r["h"]), ("12px", 40))                          # the capsule, bottom left
+        self.assertGreater(r["w"], 60)
+        self.open_panel()
+        g = self.js("""JSON.stringify({d: T.q('#asp-root .asp-drw').getBoundingClientRect().toJSON(), vh: innerHeight, vw: innerWidth, hl: document.documentElement.getBoundingClientRect().left, cls: document.documentElement.className,
+            nav: T.q('#fixednav').getBoundingClientRect().left, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth, marks: document.querySelectorAll('[data-asp-fx]').length})""")
+        self.assertAlmostEqual(g["d"]["bottom"], g["vh"], delta=1)                  # a bottom sheet
+        self.assertEqual((g["d"]["left"], g["d"]["width"]), (0, g["vw"]))
+        self.assertEqual((g["hl"], g["cls"], g["nav"], g["marks"]), (0, "", 0, 0))  # nothing pushed
+        self.assertLessEqual(g["sw"], g["cw"])
+        self.close_panel()
+        self.assertEqual(self.js("JSON.stringify(getComputedStyle(T.q('#asp-root .asp-drw')).visibility)"), "hidden")
+        self.run_browser("set", "viewport", "1440", "900"); self.wait(0.8)
+
+    def test_09_reduced_motion_is_instant(self):
+        self.run_browser("set", "media", "light", "reduced-motion"); self.wait(0.4)
+        self.assertTrue(self.js("JSON.stringify(matchMedia('(prefers-reduced-motion: reduce)').matches)"))
+        r = self.js("T.q('#asp-root .asp-rail').click(); JSON.stringify({dr: T.q('#asp-root .asp-drw').getBoundingClientRect().right, hl: document.documentElement.getBoundingClientRect().left, nav: T.q('#fixednav').getBoundingClientRect().left})")
+        self.assertEqual((r["dr"], r["hl"], r["nav"]), (360, 360, 360))             # there at once, in the same task
+        r = self.js("T.q('#asp-root .asp-dx').click(); JSON.stringify({dr: T.q('#asp-root .asp-drw').getBoundingClientRect().right, hl: document.documentElement.getBoundingClientRect().left, cls: document.documentElement.className})")
+        self.assertEqual((r["dr"], r["hl"], r["cls"]), (0, 0, ""))
+        self.run_browser("set", "media", "light"); self.wait(0.3)
+
+    def test_10_teardown_restores_the_page(self):
+        self.open_panel()
+        self.assertEqual(self.geo()["marks"], 2)
+        self.js("window.dispatchEvent(new Event('asp-teardown')); '1'"); self.wait(0.5)
+        r = self.js("""JSON.stringify({root: !!document.getElementById('asp-root'), cls: document.documentElement.className, st: document.documentElement.getAttribute('style'),
+            marks: document.querySelectorAll('[data-asp-fx],[data-asp-fw]').length, nav: document.getElementById('fixednav').getAttribute('style'), left: document.getElementById('fixednav').getBoundingClientRect().left,
+            hl: document.documentElement.getBoundingClientRect().left, ml: getComputedStyle(document.documentElement).marginLeft, ox: getComputedStyle(document.documentElement).overflowX})""")
+        self.assertEqual((r["root"], r["cls"], r["st"], r["marks"], r["nav"], r["left"], r["hl"], r["ml"], r["ox"]), (False, "", None, 0, None, 0, 0, "0px", "visible"))
 
 
 if __name__ == "__main__":

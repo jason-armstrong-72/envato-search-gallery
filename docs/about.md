@@ -70,8 +70,9 @@ Envato candidates and you choose in the page, in the development server only.
 - **A live link to Claude** (in progress, PR #82): requests from the page reach your open Claude
   session directly. Claude reads your brief and the text around the image, runs the searches, fills
   the slot and reports what it searched, with no copying and pasting.
-- **A side panel** (in progress): a drawer on the left edge that pushes the page aside, with tabs
-  for every slot, the activity log and licensing.
+- **A side panel** (issue #85): a drawer on the left edge that pushes the page aside, with tabs
+  for every slot, the activity log and licensing (the licensing list itself is issue #83). On a phone
+  it is a bottom sheet.
 - **License everything in one pass** (in progress, issue #83): a "Ready to license" list with the
   project name to copy, Open next or Open all, and downloads that swap themselves in as they land.
 - **Smarter searches** (in progress): a style note per project (what to aim for and avoid), the

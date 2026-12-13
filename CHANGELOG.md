@@ -9,6 +9,22 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: a side panel that pushes the page (#85)
+
+- The slots pill at the bottom left is gone. A slim tab on the left edge of the page shows the slot count, how
+  many locked slots still need licensing and the Claude connection dot. It opens a 360 px drawer with three
+  tabs: Slots (every slot with its picture and crop, where it sits, its state and how many candidates it has;
+  click a row to scroll to the slot and open its strip beside the drawer, with the row highlighted while the
+  strip is open), Activity (the request log, with "Claude searched: ...") and License (an empty state for now,
+  with the number still to license on the tab).
+- The drawer pushes the page: the page's left edge moves with the drawer on every frame, so it never covers
+  the page or re-centres it afterwards. Fixed and sticky headers and other fixed elements on the left move
+  with the page, the layout gets 360 px narrower instead of shifting off screen, and the page's scroll
+  position stays. Closing (or `asp-teardown`) puts everything back.
+- Escape closes the panel, arrow keys move between the tabs, and focus goes into the panel and back to the tab on
+  the edge. Opening takes about 280 ms and closing 240 ms, and ends with no step after the motion stops;
+  reduced motion makes it instant. On a phone the panel is a bottom sheet that does not push the page.
+
 ### Added: searches that follow the site's style (#84)
 
 - A slot file can carry a style note: an aim in a few words and a list of words to avoid. Claude asks for one

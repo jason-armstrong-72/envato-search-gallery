@@ -8,6 +8,10 @@
  * Images drawer a "Find more" field. Both send a request to the helper, which a Claude session
  * listening with `slots.py wait` answers; the overlay shows its progress and picks up the results. All CSS is scoped under the asp- prefix. Data from the slot file reaches the page
  * only through textContent and attributes, never as markup.
+ *
+ * The slots panel: a slim tab on the left edge opens a 360 px drawer (Slots, Activity, License) that pushes the page right
+ * by moving html's left margin, frame for frame with the drawer. See the comment above the panel's code. On a phone it is a
+ * bottom sheet that does not push. Everything it changes on the page is put back when it closes or on asp-teardown.
  */
 (function () {
   'use strict';
@@ -39,6 +43,9 @@
   var EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)', EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
   var DUR = { open: 220, close: 200, swap: 240, resize: 200, out: 80, item: 140, stagger: 20 };
   var PAGE = 6;            // candidates shown at a time
+  var DRW = { open: 280, close: 240, swap: 200, fadeOut: 120, fadeIn: 180, row: 160, stagger: 30 };   // the side panel
+  var DW = 360;            // the side panel's width, and how far it pushes the page
+  var html = document.documentElement;
   var clone = function (o) { return JSON.parse(JSON.stringify(o)); };
 
   /* ---------- the look: the slot file's look and crop, as the flat model the controls use ---------- */
@@ -201,35 +208,20 @@
     '#asp-root .asp-deg{color:var(--ink2);font-variant-numeric:tabular-nums}',
     '#asp-root .asp-col{flex:1;min-width:0;display:grid;gap:8px}',
     '#asp-root .asp-off .asp-scr{opacity:.5;transition:opacity 140ms ease}',
-    '#asp-root .asp-slots{position:fixed;left:12px;bottom:68px;display:flex;flex-direction:column;align-items:flex-start;gap:6px;transition:opacity 160ms ease-out,transform 160ms var(--ease-out)}',
-    '#asp-root.asp-open .asp-slots{opacity:0;transform:translateY(6px);pointer-events:none}',
-    '#asp-root .asp-pill{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px 0 8px;border-radius:999px;background:var(--bg);color:var(--ink2);font-size:12px;font-weight:500;box-shadow:0 0 0 1px rgba(238,241,245,.1),0 4px 12px rgba(0,0,0,.25);transition:transform 120ms var(--ease-out),color 120ms ease}',
-    '#asp-root .asp-pill:active{transform:scale(.96)}',
-    '#asp-root .asp-pill svg{width:14px;height:14px;transition:transform 180ms var(--ease-out)}',
-    '#asp-root .asp-pill[aria-expanded="true"]{color:#fff}',
-    '#asp-root .asp-pill[aria-expanded="true"] svg{transform:rotate(180deg)}',
-    '#asp-root .asp-pop{order:-1;width:212px;padding:4px;border-radius:10px;background:var(--bg);box-shadow:0 0 0 1px rgba(238,241,245,.1),0 10px 28px rgba(0,0,0,.3);transform-origin:0 100%;opacity:0;transform:translateY(4px) scale(.97);visibility:hidden;transition:opacity 140ms ease-out,transform 180ms var(--ease-out),visibility 0s linear 180ms}',
-    '#asp-root .asp-pop.asp-on{opacity:1;transform:none;visibility:visible;transition-delay:0s}',
-    '#asp-root .asp-li{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 8px;border-radius:7px;color:var(--ink);text-align:left;transition:background-color 120ms ease}',
-    '#asp-root .asp-li:disabled{opacity:.45;cursor:default}',
-    '#asp-root .asp-li span:first-child{flex:1;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}',
-    '#asp-root .asp-li span:last-child{color:var(--mute);font-size:11px}',
     '#asp-root .asp-corner{position:fixed;right:10px;top:10px;padding:4px 8px;border-radius:6px;background:rgba(27,30,35,.88);color:#C3C8D0;font-size:11px;font-weight:500;box-shadow:0 0 0 1px rgba(238,241,245,.08)}',
     '#asp-root .asp-corner[data-bad="1"]{color:#FFD7D7;box-shadow:0 0 0 1px rgba(255,140,140,.5)}',
     '@media (hover:hover) and (pointer:fine){',
-    '#asp-root .asp-b:hover:not([aria-pressed="true"]):not([aria-expanded="true"]),#asp-root .asp-ib:hover:not(:disabled):not([aria-pressed="true"]),#asp-root .asp-tx:hover:not([aria-pressed="true"]),#asp-root .asp-li:hover:not(:disabled){background:var(--hov);color:#fff}',
+    '#asp-root .asp-b:hover:not([aria-pressed="true"]):not([aria-expanded="true"]),#asp-root .asp-ib:hover:not(:disabled):not([aria-pressed="true"]),#asp-root .asp-tx:hover:not([aria-pressed="true"]){background:var(--hov);color:#fff}',
     '#asp-root .asp-seg button:hover:not([aria-pressed="true"]){color:#fff}',
     '#asp-root .asp-env:hover{background:#CBBB72}',
     '#asp-root .asp-env:hover svg{transform:translate(1px,-1px)}',
     '#asp-root .asp-th:hover:not(:disabled) img{opacity:1}',
     '#asp-root .asp-more:hover{color:#fff;box-shadow:inset 0 0 0 1px rgba(238,241,245,.28)}',
-    '#asp-root .asp-pill:hover{color:#fff}',
     '}',
     '@media (prefers-reduced-motion:reduce){',
     '#asp-root .asp-strip,#asp-root .asp-strip[data-state]{transform:none!important;transition:opacity 140ms linear!important}',
-    '#asp-root .asp-pop,#asp-root .asp-slots{transform:none!important}',
-    '#asp-root .asp-shk,#asp-root .asp-trk::after,#asp-root .asp-pill svg{transition:none}',
-    '#asp-root .asp-b:active,#asp-root .asp-ib:active,#asp-root .asp-th:active,#asp-root .asp-more:active,#asp-root .asp-env:active,#asp-root .asp-pill:active{transform:none!important}',
+    '#asp-root .asp-shk,#asp-root .asp-trk::after{transition:none}',
+    '#asp-root .asp-b:active,#asp-root .asp-ib:active,#asp-root .asp-th:active,#asp-root .asp-more:active,#asp-root .asp-env:active{transform:none!important}',
     '#asp-root .asp-env[data-dl="1"] .asp-dot{animation:none}',
     '}',
     '@media (max-width:640px){',
@@ -291,40 +283,14 @@
     '#asp-root .asp-conn{position:relative;flex:none;width:6px;height:6px;border-radius:50%;background:#6B717A;transition:background-color 200ms ease,box-shadow 200ms ease}',
     '#asp-root[data-conn="on"] .asp-conn{background:#6FC49A;box-shadow:0 0 0 3px rgba(111,196,154,.14)}',
     '#asp-root .asp-fld .asp-conn::after{content:"";position:absolute;inset:-7px}',
-    '#asp-root .asp-pg{display:inline-flex;align-items:center;height:26px;border-radius:999px;background:var(--bg);box-shadow:0 0 0 1px rgba(238,241,245,.1),0 4px 12px rgba(0,0,0,.25)}',
-    '#asp-root .asp-pg .asp-pill{background:transparent;box-shadow:none;padding-right:6px}',
-    '#asp-root .asp-connb{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;margin-left:-2px;border-radius:999px;transition:background-color 120ms ease}',
-    '#asp-root .asp-pop{width:276px}',
-    '#asp-root .asp-act{margin-top:4px;padding-top:4px;border-top:1px solid var(--hair)}',
-    '#asp-root .asp-acth{display:flex;align-items:center;gap:8px;width:100%;height:30px;padding:0 8px;border-radius:7px;color:var(--ink2);text-align:left;transition:background-color 120ms ease,color 120ms ease}',
-    '#asp-root .asp-acth .asp-cnt{margin-left:auto;color:var(--mute);font-variant-numeric:tabular-nums}',
-    '#asp-root .asp-acth svg{width:14px;height:14px;transition:transform 180ms var(--ease-out)}',
-    '#asp-root .asp-acth[aria-expanded="true"]{color:#fff}',
-    '#asp-root .asp-acth[aria-expanded="true"] svg{transform:rotate(180deg)}',
-    '#asp-root .asp-logw{display:grid;grid-template-rows:0fr;transition:grid-template-rows 200ms var(--ease-out)}',
-    '#asp-root .asp-logw.asp-on{grid-template-rows:1fr}',
-    '#asp-root .asp-logc{min-height:0;overflow:hidden}',
-    '#asp-root .asp-log{list-style:none;margin:0;padding:0 4px 4px;max-height:232px;overflow-y:auto;overscroll-behavior:contain}',
-    '#asp-root .asp-log li{padding:7px 4px;border-top:1px solid var(--hair)}',
-    '#asp-root .asp-log li:first-child{border-top:0}',
-    '#asp-root .asp-lt{display:flex;align-items:baseline;gap:8px;font-size:11px}',
-    '#asp-root .asp-lt .t{color:var(--mute);font-variant-numeric:tabular-nums}',
-    '#asp-root .asp-lt .sl{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}',
-    '#asp-root .asp-lt .ss{margin-left:auto;flex:none;color:var(--ink2)}',
-    '#asp-root .asp-lt .ss[data-s="done"]{color:#6FC49A}',
-    '#asp-root .asp-lt .ss[data-s="off"]{color:var(--mute)}',
-    '#asp-root .asp-lbf{margin-top:3px;color:var(--ink2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}',
-    '#asp-root .asp-empty{padding:6px 4px 8px;color:var(--mute)}',
     '#asp-root .asp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}',
     '@media (hover:hover) and (pointer:fine){',
     '#asp-root .asp-send:hover{background:#fff}',
-    '#asp-root .asp-acth:hover,#asp-root .asp-connb:hover{background:var(--hov);color:#fff}',
     '#asp-root .asp-more[aria-disabled="true"]:hover{color:var(--ink2);box-shadow:inset 0 0 0 1px var(--line)}',
     '}',
     '@media (prefers-reduced-motion:reduce){',
     '#asp-root .asp-ind[data-ph="search"]::before{animation:asp-pulse 1.4s ease-in-out infinite}',
     '#asp-root .asp-send:active{transform:none}',
-    '#asp-root .asp-logw,#asp-root .asp-acth svg{transition:none}',
     '}',
     '@media (max-width:640px){',
     '#asp-root .asp-frow{order:1;height:48px;padding:6px 10px 8px 14px}',
@@ -340,7 +306,106 @@
     '#asp-root .asp-stat[data-bad="1"] > svg{color:#FF9B9B}',
     '#asp-root .asp-more span{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:clip}',
     '@media (hover:hover) and (pointer:fine){#asp-root .asp-fchip:hover{background:#2A2E35}}',
-    '@media (prefers-reduced-motion:reduce){#asp-root .asp-fchip{animation:none}}'
+    '@media (prefers-reduced-motion:reduce){#asp-root .asp-fchip{animation:none}}',
+    '@property --asp-push{syntax:"<length>";inherits:true;initial-value:0px}',
+    'html.asp-dw{margin-left:calc(var(--asp-ml,0px) + var(--asp-push,0px))!important;overflow-x:hidden!important;overflow-anchor:none!important;transition:--asp-push 240ms cubic-bezier(0.23,1,0.32,1)}',
+    'html.asp-dw.asp-dwo{--asp-push:' + DW + 'px;transition:--asp-push 280ms cubic-bezier(0.32,0.72,0,1)}',
+    'html.asp-dw [data-asp-fx]{margin-left:calc(var(--asp-fxm,0px) + var(--asp-push,0px))!important;transition:none!important}',
+    'html.asp-dw [data-asp-fw]{max-width:calc(var(--asp-fxw,100vw) - var(--asp-push,0px))!important}',
+    '@media (prefers-reduced-motion:reduce){html.asp-dw,html.asp-dw.asp-dwo{transition:none}}',
+    '#asp-root .asp-drw ol,#asp-root .asp-drw ul{list-style:none;margin:0;padding:0}',
+    '#asp-root .asp-drw p{margin:0}',
+    '#asp-root .asp-drw button{text-align:inherit}',
+    '#asp-root .asp-rail{position:fixed;left:0;top:50%;width:36px;height:140px;margin-top:-70px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:0;border-radius:0 10px 10px 0;background:var(--bg);color:var(--ink2);box-shadow:0 0 0 1px rgba(238,241,245,.1),0 4px 14px rgba(0,0,0,.22);transform-origin:0 50%;transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-rail svg{width:16px;height:16px}',
+    '#asp-root .asp-rail:active{transform:scale(.97)}',
+    '#asp-root .asp-rail-n{font-size:12px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1}',
+    '#asp-root .asp-rail-l{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:18px;padding:0 5px;border-radius:999px;background:var(--gold);color:#1B1E23;font-size:11px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1}',
+    '#asp-root .asp-rail-sep{width:14px;height:1px;background:var(--line)}',
+    '#asp-root .asp-drw{position:fixed;left:0;top:0;bottom:0;width:' + DW + 'px;display:flex;flex-direction:column;background:var(--bg);box-shadow:inset -1px 0 0 rgba(238,241,245,.1);transform:translateX(calc(var(--asp-push,0px) - ' + DW + 'px));visibility:hidden}',
+    '#asp-root .asp-drw.asp-on,#asp-root .asp-drw.asp-vis{visibility:visible}',
+    '#asp-root .asp-dhd{flex:none;display:flex;align-items:center;gap:10px;height:56px;padding:0 8px 0 16px}',
+    '#asp-root .asp-dti{flex:1;min-width:0;display:grid;gap:2px}',
+    '#asp-root .asp-dtl{display:flex;align-items:baseline;gap:8px;min-width:0}',
+    '#asp-root .asp-dct{color:var(--mute);font-size:11.5px;white-space:nowrap;font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-dti h2{margin:0;padding:0;font-size:13px;font-weight:600;line-height:1.2;letter-spacing:normal;text-transform:none;color:var(--ink)}',
+    '#asp-root .asp-dconn{display:inline-flex;align-items:center;gap:7px;width:fit-content;max-width:100%;height:18px;color:var(--mute);font-size:11.5px;white-space:nowrap}',
+    '#asp-root .asp-dconn .asp-conn{margin:0 0 0 1px}',
+    '#asp-root .asp-dconn-t{overflow:hidden;text-overflow:ellipsis}',
+    '#asp-root .asp-dx{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:8px;color:var(--ink2);transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-dx svg{width:16px;height:16px}',
+    '#asp-root .asp-dx:active{transform:scale(.92)}',
+    '#asp-root .asp-tabs{flex:none;position:relative;display:grid;grid-template-columns:repeat(3,1fr);margin:0 12px 8px;padding:3px;border-radius:9px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair)}',
+    '#asp-root .asp-tind{position:absolute;left:3px;top:3px;bottom:3px;width:calc((100% - 6px) / 3);border-radius:6px;background:rgba(238,241,245,.12);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform 200ms var(--ease-out)}',
+    '#asp-root .asp-tab{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;padding:0 4px;white-space:nowrap;border-radius:6px;color:var(--mute);font-size:12.5px;font-weight:500;transition:color 140ms ease}',
+    '#asp-root .asp-tab[aria-selected="true"]{color:#fff}',
+    '#asp-root .asp-tab > svg{width:14px;height:14px;margin-left:-1px}',
+    '#asp-root .asp-tn{min-width:18px;height:16px;padding:0 5px;border-radius:999px;background:rgba(238,241,245,.08);color:var(--ink2);font-size:11px;font-weight:600;line-height:16px;text-align:center;font-variant-numeric:tabular-nums;transition:background-color 140ms ease,color 140ms ease}',
+    '#asp-root .asp-tab[aria-selected="true"] .asp-tn{background:rgba(238,241,245,.14);color:#fff}',
+    '#asp-root .asp-tn.asp-gold{background:var(--gold);color:#1B1E23}',
+    '#asp-root .asp-dsc{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--hair);scrollbar-width:thin;scrollbar-color:rgba(238,241,245,.18) transparent}',
+    '#asp-root .asp-panes{display:grid}',
+    '#asp-root .asp-panes.asp-anim{overflow:hidden}',
+    '#asp-root .asp-dpane{grid-area:1/1;align-self:start;min-width:0;padding:8px 8px 16px}',
+    '#asp-root .asp-pcap{display:flex;align-items:center;justify-content:space-between;gap:8px;height:28px;padding:0 8px;color:var(--mute);font-size:11.5px}',
+    '#asp-root .asp-srow{position:relative;display:grid;grid-template-columns:72px minmax(0,1fr) 16px;align-items:center;gap:12px;width:100%;padding:8px;border-radius:9px;text-align:left;transition:background-color 120ms ease}',
+    '#asp-root .asp-slist li + li .asp-srow::before{content:"";position:absolute;left:8px;right:8px;top:-1px;height:1px;background:var(--hair)}',
+    '#asp-root .asp-srow[aria-current="true"]{background:var(--on)}',
+    '#asp-root .asp-srow[aria-current="true"]::after{content:"";position:absolute;left:0;top:12px;bottom:12px;width:2px;border-radius:2px;background:var(--focus)}',
+    '#asp-root .asp-srow > svg{width:14px;height:14px;color:var(--mute)}',
+    '#asp-root .asp-srow:disabled{cursor:default;opacity:.55}',
+    '#asp-root .asp-sth{position:relative;display:block;width:72px;aspect-ratio:3/2;border-radius:5px;overflow:hidden;background:#2A2E35;box-shadow:0 0 0 1px var(--hair)}',
+    '#asp-root .asp-sth img{display:block;width:100%;height:100%;object-fit:cover}',
+    '#asp-root .asp-sm{min-width:0;display:grid;gap:3px}',
+    '#asp-root .asp-spl{color:var(--mute);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '#asp-root .asp-sti{color:var(--ink);font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+    '#asp-root .asp-smeta{display:flex;align-items:center;gap:6px;min-width:0;color:var(--mute);font-size:11px;white-space:nowrap}',
+    '#asp-root .asp-chp{display:inline-flex;align-items:center;gap:4px;height:18px;padding:0 7px;border-radius:999px;font-size:11px;font-weight:500;white-space:nowrap;background:rgba(238,241,245,.08);color:var(--ink2);transition:background-color 200ms ease,color 200ms ease}',
+    '#asp-root .asp-chp svg{width:11px;height:11px;stroke-width:2.25}',
+    '#asp-root .asp-chp[data-k="locked"]{background:rgba(238,241,245,.1);color:var(--ink)}',
+    '#asp-root .asp-chp[data-k="blue"]{background:rgba(125,184,255,.14);color:#A9CEFF}',
+    '#asp-root .asp-chp[data-k="green"]{background:rgba(111,196,154,.16);color:#8FD6B1}',
+    '#asp-root .asp-chp[data-k="warn"]{background:rgba(230,140,90,.15);color:#F0B08C}',
+    '#asp-root .asp-chp[data-k="mute"]{background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--mute)}',
+    '#asp-root .asp-chp .asp-pd{width:5px;height:5px;border-radius:50%;background:currentColor;animation:asp-pulse 1.2s ease-in-out infinite}',
+    '#asp-root .asp-ar{display:grid;gap:4px;padding:10px 8px;border-radius:9px}',
+    '#asp-root .asp-ar + .asp-ar{box-shadow:0 -1px 0 var(--hair)}',
+    '#asp-root .asp-art{display:flex;align-items:center;gap:8px;min-width:0}',
+    '#asp-root .asp-art time{flex:none;color:var(--mute);font-size:11px;font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-art code{flex:1;min-width:0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--ink2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '#asp-root .asp-arb{color:var(--ink);font-size:12.5px;line-height:1.4;overflow-wrap:anywhere}',
+    '#asp-root .asp-arq{display:flex;align-items:baseline;gap:6px;color:var(--mute);font-size:11.5px;line-height:1.4}',
+    '#asp-root .asp-arq svg{width:12px;height:12px;position:relative;top:2px}',
+    '#asp-root .asp-arq b{color:var(--ink2);font-weight:500}',
+    '#asp-root .asp-arq.asp-err{color:#F2CDB4}',
+    '#asp-root .asp-dempty{display:grid;justify-items:center;gap:10px;padding:32px 20px;color:var(--mute);text-align:center;line-height:1.5}',
+    '#asp-root .asp-dempty svg{width:22px;height:22px;color:var(--ink2)}',
+    '#asp-root .asp-dempty p{max-width:260px}',
+    '#asp-root .asp-lic-list{margin:0}',
+    '#asp-root .asp-dx:focus-visible,#asp-root .asp-tab:focus-visible,#asp-root .asp-srow:focus-visible{outline-offset:-2px}',
+    '@media (hover:hover) and (pointer:fine){',
+    '#asp-root .asp-rail:hover{background:#23272E;color:#fff}',
+    '#asp-root .asp-dx:hover{background:var(--hov);color:#fff}',
+    '#asp-root .asp-tab:hover:not([aria-selected="true"]){color:var(--ink)}',
+    '#asp-root .asp-srow:hover:not([aria-current="true"]):not(:disabled){background:var(--hov)}',
+    '}',
+    '@media (prefers-reduced-motion:reduce){',
+    '#asp-root .asp-drw,#asp-root .asp-drw.asp-on,#asp-root .asp-tind{transition:none!important}',
+    '#asp-root .asp-rail:active,#asp-root .asp-dx:active{transform:none!important}',
+    '#asp-root .asp-chp .asp-pd{animation:none}',
+    '}',
+    '@media (max-width:640px){',
+    '#asp-root .asp-rail{top:auto;bottom:calc(12px + env(safe-area-inset-bottom));left:12px;width:auto;height:40px;margin:0;flex-direction:row;gap:10px;padding:0 14px 0 12px;border-radius:999px;transform-origin:0 100%}',
+    '#asp-root.asp-devgap .asp-rail{bottom:calc(64px + env(safe-area-inset-bottom))}',
+    '#asp-root.asp-open .asp-rail{opacity:0;pointer-events:none}',
+    '#asp-root .asp-rail-sep{width:1px;height:14px}',
+    '#asp-root .asp-drw{top:auto;right:0;width:auto;height:min(78vh,640px);border-radius:16px 16px 0 0;padding-bottom:env(safe-area-inset-bottom);box-shadow:0 -1px 0 rgba(238,241,245,.09),0 -10px 30px rgba(0,0,0,.3);transform:translateY(calc(100% + 48px));transition:transform 240ms var(--ease-out)}',
+    '#asp-root .asp-drw.asp-on{transform:translateY(0);transition:transform 280ms var(--ease-drawer)}',
+    '#asp-root .asp-dhd{position:relative;height:60px;padding:0 8px 0 16px}',
+    '#asp-root .asp-dhd::before{content:"";position:absolute;left:50%;top:6px;width:36px;height:4px;margin-left:-18px;border-radius:2px;background:rgba(238,241,245,.18)}',
+    '#asp-root .asp-dx{width:40px;height:40px}',
+    '#asp-root .asp-tab{height:36px}',
+    '}'
   ].join('\n');
 
   /* ---------- static markup (constants only; slot data never goes through here) ---------- */
@@ -369,18 +434,26 @@
     '<div class="asp-exp" id="asp-exp" role="region" aria-label="Tool settings" inert><div class="asp-exp-in"></div></div>' +
     '</div></div>' +
     '<div class="asp-tip" aria-hidden="true"></div>' +
-    '<div class="asp-slots"><div class="asp-pg"><button type="button" class="asp-pill" aria-expanded="false" aria-controls="asp-pop"><svg viewBox="0 0 24 24"><path d="M7 14.5l5-5 5 5"/></svg><span class="asp-pn"></span></button>' +
-    '<button type="button" class="asp-connb"><span class="asp-conn" aria-hidden="true"></span></button></div>' +
-    '<div class="asp-pop" id="asp-pop" role="group" aria-label="Slots and activity"><div class="asp-pl" role="menu" aria-label="Slots on this page"></div>' +
-    '<div class="asp-act"><button type="button" class="asp-acth" aria-expanded="false" aria-controls="asp-logw"><span>Activity</span><span class="asp-cnt">0</span><svg viewBox="0 0 24 24"><path d="M7 9.5l5 5 5-5"/></svg></button>' +
-    '<div class="asp-logw" id="asp-logw" inert><div class="asp-logc"><ol class="asp-log" aria-label="Requests to Claude"></ol></div></div></div></div></div>' +
+    '<button type="button" class="asp-rail" aria-expanded="false" aria-controls="asp-drw"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg><span class="asp-rail-n"></span><span class="asp-rail-l" hidden></span><span class="asp-rail-sep" aria-hidden="true"></span><span class="asp-conn" aria-hidden="true"></span></button>' +
+    '<div class="asp-drw" id="asp-drw" role="dialog" aria-modal="false" aria-labelledby="asp-dh" inert>' +
+    '<div class="asp-dhd"><div class="asp-dti"><div class="asp-dtl"><h2 id="asp-dh">Asset slots</h2><span class="asp-dct"></span></div><span class="asp-dconn"><span class="asp-conn" aria-hidden="true"></span><span class="asp-dconn-t"></span></span></div>' +
+    '<button type="button" class="asp-dx" data-dact="close" aria-label="Close asset slots (Escape)"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>' +
+    '<div class="asp-tabs" role="tablist" aria-label="Asset slots views"><span class="asp-tind" aria-hidden="true"></span>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t0" aria-controls="asp-p0" aria-selected="true" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg>Slots <span class="asp-tn" data-n="slots">0</span></button>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t1" aria-controls="asp-p1" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h3.75l2.5-6.5 4.5 13 2.5-6.5h3.75"/></svg>Activity <span class="asp-tn" data-n="act">0</span></button>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t2" aria-controls="asp-p2" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="5.5"/><path d="M9.25 14.25L8 20.5l4-2.25 4 2.25-1.25-6.25"/><path d="M9.75 9.5l1.5 1.5 3-3"/></svg>License <span class="asp-tn" data-n="lic">0</span></button></div>' +
+    '<div class="asp-dsc"><div class="asp-panes">' +
+    '<div class="asp-dpane" id="asp-p0" role="tabpanel" aria-labelledby="asp-t0"><div class="asp-pcap"><span>On this site</span><span class="asp-pcap-n"></span></div><ul class="asp-slist" aria-label="Slots"></ul></div>' +
+    '<div class="asp-dpane" id="asp-p1" role="tabpanel" aria-labelledby="asp-t1" hidden><div class="asp-pcap"><span>Requests to Claude</span><span>Newest first</span></div><ol class="asp-alist" aria-label="Requests to Claude"></ol></div>' +
+    '<div class="asp-dpane" id="asp-p2" role="tabpanel" aria-labelledby="asp-t2" hidden><div class="asp-lic" id="asp-lic"><ol class="asp-lic-list" aria-label="Images to license" hidden></ol><div class="asp-dempty asp-lic-empty" data-r><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="5.5"/><path d="M9.25 14.25L8 20.5l4-2.25 4 2.25-1.25-6.25"/><path d="M9.75 9.5l1.5 1.5 3-3"/></svg><p>The images you lock will be listed here, ready to license on Envato. The list itself is coming soon.</p></div></div></div>' +
+    '</div></div></div>' +
     '<button type="button" class="asp-fchip" hidden aria-label="Find options for this image"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>Find options</button>' +
     '<div class="asp-fbox" hidden></div>' +
     '<div class="asp-corner" role="status" data-bad="0" hidden></div>' +
     '<div class="asp-sr" aria-live="polite"></div>' +
     '</div>';
 
-  var root, strip, row, env, exp, expIn, tip, defs, pill, pop, pillN, corner, slotsBox, frow, chip, fbox, connb, acth, logw, pl, logOl, sr;
+  var root, strip, row, env, exp, expIn, tip, defs, corner, frow, chip, fbox, sr;
   var mq = matchMedia('(max-width: 640px)');
   var reduce = matchMedia('(prefers-reduced-motion: reduce)');
   var isPhone = function () { return mq.matches; };
@@ -471,7 +544,8 @@
     if (!anchor || isPhone()) { strip.style.left = ''; strip.style.top = ''; return; }
     var r = anchor.getBoundingClientRect(), o = root.getBoundingClientRect();
     var vw = document.documentElement.clientWidth, w = strip.offsetWidth, rowH = (active ? row : frow).offsetHeight || 44;
-    var left = Math.max(12, Math.min(r.left, vw - w - 12));
+    var minLeft = Math.max(Math.max(0, html.getBoundingClientRect().left), rail.getBoundingClientRect().right) + 12;   // never under the drawer or the tab
+    var left = Math.max(minLeft, Math.min(r.left, vw - w - 12));
     var top = r.bottom + 8;   // always below the image: the page scrolls to make room (reveal), the strip never moves over it
     strip.style.left = (left - o.left) + 'px';
     strip.style.top = (top - o.top) + 'px';
@@ -787,7 +861,6 @@
     if (fctx) closeFind(false, true);
     if (active) close(false, true);
     clearTimeout(leaveTimer);
-    closePop();
     active = id; compare = false;
     strip.dataset.mode = 'slot';
     hideChip(true); refreshListener();
@@ -958,38 +1031,37 @@
     /* click outside closes */
     document.addEventListener('pointerdown', function (ev) {
       var t = ev.target;
-      if (pop.classList.contains('asp-on') && !slotsBox.contains(t)) closePop();
       if (fctx) {
-        if (strip.contains(t) || fctx.el.contains(t) || t.closest('.asp-slots') || t.closest('.asp-fchip')) return;
+        if (strip.contains(t) || fctx.el.contains(t) || t.closest('.asp-rail,.asp-drw') || t.closest('.asp-fchip')) return;
         if (!t.closest('[data-envato-slot]')) closeFind(false);
         return;
       }
       if (!active) return;
       if (strip.contains(t) || E[active].el.contains(t)) return;
-      if (t.closest('[data-envato-slot]') || t.closest('.asp-slots') || t.closest('.asp-corner')) return;
+      if (t.closest('[data-envato-slot]') || t.closest('.asp-rail,.asp-drw') || t.closest('.asp-corner')) return;
       close(false);
     }, true);
-    /* Escape: the slot list, then the drawer, then the strip */
+    /* Escape closes the nearest layer first. With the panel open and nothing else open, or the focus inside the panel, it closes
+       the panel. Otherwise: the Find options strip, then a slot's tool drawer, then the slot's strip, and the panel last. */
     document.addEventListener('keydown', function (ev) {
-      if (ev.key !== 'Escape') return;
-      if (pop.classList.contains('asp-on')) { ev.preventDefault(); closePop(); pill.focus(); return; }
+      if (ev.key !== 'Escape' || !root) return;
+      if (dOpen && (!(fctx || active) || drw.contains(document.activeElement))) { ev.preventDefault(); closeDrawer(true); return; }
       if (fctx) { ev.preventDefault(); closeFind(true); return; }
       if (!active) return;
       ev.preventDefault();
       if (tool) { var b = toolBtn(tool); setTool(null); b.focus({ preventScroll: true }); return; }
       close(true);
     });
-    var togglePop = function (ev) {
-      var on = !pop.classList.contains('asp-on');
-      pop.classList.toggle('asp-on', on); pill.setAttribute('aria-expanded', String(on));
-      if (on) refreshListener();
-      if (on && ev.detail === 0) { var f = q('.asp-li:not(:disabled)', pop); if (f) f.focus(); }
-    };
-    pill.addEventListener('click', togglePop);
-    connb.addEventListener('click', togglePop);
-    acth.addEventListener('click', function () {
-      var on = !logw.classList.contains('asp-on');
-      logw.classList.toggle('asp-on', on); logw.inert = !on; acth.setAttribute('aria-expanded', String(on));
+    rail.addEventListener('click', function () { if (dOpen) closeDrawer(false); else openDrawer(); });
+    drw.addEventListener('click', function (ev) {
+      if (ev.target.closest('[data-dact="close"]')) { closeDrawer(true); return; }
+      var tb = ev.target.closest('[role="tab"]'); if (tb) { select(tabs.indexOf(tb), false); return; }
+      var rb = ev.target.closest('[data-slot]'); if (rb && !rb.disabled) goToSlot(rb.dataset.slot, ev.detail === 0);
+    });
+    tabsEl.addEventListener('keydown', function (ev) {
+      var k = ev.key, i = curTab;
+      if (k === 'ArrowRight') i = (curTab + 1) % 3; else if (k === 'ArrowLeft') i = (curTab + 2) % 3; else if (k === 'Home') i = 0; else if (k === 'End') i = 2; else return;
+      ev.preventDefault(); select(i, true);
     });
     expIn.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('asp-in')) { ev.preventDefault(); liveAct('send'); }
@@ -1009,32 +1081,288 @@
     chip.addEventListener('pointerleave', function () { hideChip(); });
     chip.addEventListener('click', function () { if (chipEl) openFind(chipEl); });
     addEventListener('scroll', function () { if (chipEl) { if (kbEl) showChip(chipEl); else hideChip(true); } if (fctx) placeBox(fctx.el); }, { passive: true, capture: true });
-    pop.addEventListener('click', function (ev) {
-      var b = ev.target.closest('[data-open]'); if (!b || b.disabled) return;
-      closePop();
-      E[b.dataset.open].el.scrollIntoView({ block: 'center', behavior: 'auto' });
-      open(b.dataset.open, ev.detail === 0);
-      setTimeout(place, reduce.matches ? 0 : 450);
-    });
     addEventListener('resize', function () { Object.keys(E).forEach(function (id) { syncBox(E[id]); }); place(); hideTip(); if (fctx) placeBox(fctx.el); });
     addEventListener('scroll', hideTip, { passive: true });
-    mq.addEventListener('change', function () { if (active) close(false, true); if (fctx) closeFind(false, true); });
+    mq.addEventListener('change', function () { if (active) close(false, true); if (fctx) closeFind(false, true); if (dOpen) closeDrawer(false); });
   }
-  function closePop() { pop.classList.remove('asp-on'); pill.setAttribute('aria-expanded', 'false'); }
-  var STATE_LABEL = { draft: 'Draft', locked: 'Locked', accepted: 'Accepted', licensed: 'Licensed' };
-  function renderList() {
-    var ids = Object.keys(slots);
-    pillN.textContent = ids.length + (ids.length === 1 ? ' slot' : ' slots');
-    pl.textContent = '';
-    ids.forEach(function (id) {
-      var b = document.createElement('button');
-      b.type = 'button'; b.className = 'asp-li'; b.setAttribute('role', 'menuitem'); b.dataset.open = id;
-      b.disabled = !E[id] || slots[id].state === 'licensed';
-      var a = document.createElement('span'); a.textContent = id;
-      var z = document.createElement('span'); z.textContent = STATE_LABEL[slots[id].state] || slots[id].state;
-      b.appendChild(a); b.appendChild(z); pl.appendChild(b);
+  /* ---------- the slots panel ----------
+     A slim tab on the left edge (the rail) opens a drawer that PUSHES the page. The push is one registered
+     custom property, --asp-push, on <html>. It is transitioned there once; the drawer's transform, the page's
+     left margin (html) and the left margin of every fixed element anchored near the left edge are all
+     calc()s of that one value, so on every frame the drawer's right edge equals the page's left edge, and they
+     start in the same frame and land together. html's margin (not a wrapper, not a transform) is used because
+     a real site has no wrapper to move, a transform on html or body would turn fixed headers into scrolling
+     ones, and a margin is what makes the layout narrower by the drawer's width instead of shifting off screen. */
+  var STATE_CHIP = { draft: ['Draft', ''], locked: ['Locked', 'locked'], accepted: ['Downloading', 'blue'], licensed: ['Licensed', 'green'] };
+  var rail, drw, dsc, pbox, tind, tabsEl, tabs, dpanes, slotUl, alertUl;
+  var dOpen = false, pushed = false, moving = false, afterMove = null, curTab = 0, fxList = [], fxAt = 0;
+  var endFn = null, dEndTimer = 0, hGen = 0, hAnim = null, fades = [], trackUntil = 0, tracking = false, logSig = '';
+  function mk(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+  function pageEl(id) { return document.querySelector('[data-envato-slot="' + CSS.escape(id) + '"]'); }
+  function toLicense() { return Object.keys(slots).filter(function (id) { var st = slots[id].state; return st === 'locked' || st === 'accepted'; }).length; }
+  function chipNode(word, kind, icon) {
+    var c = mk('span', 'asp-chp', word); c.dataset.k = kind || ''; c.dataset.w = word;
+    if (icon) c.insertBefore(h(icon), c.firstChild);
+    return c;
+  }
+  function railLabel() {
+    var n = Object.keys(slots).length, lic = toLicense();
+    rail.setAttribute('aria-label', 'Asset slots: ' + n + (n === 1 ? ' slot' : ' slots') + (lic ? ', ' + lic + ' to license' : '') + '. ' + (listening ? 'Claude is listening' : 'Not listening') + '. ' + (dOpen ? 'Close' : 'Open') + ' the panel');
+  }
+  function paintCounts() {
+    var n = Object.keys(slots).length, lic = toLicense(), word = n + (n === 1 ? ' slot' : ' slots');
+    q('.asp-rail-n').textContent = String(n);
+    var rl = q('.asp-rail-l'); rl.textContent = String(lic); rl.hidden = !lic;
+    q('[data-n="slots"]').textContent = String(n);
+    var ln = q('[data-n="lic"]'); ln.textContent = String(lic); ln.className = 'asp-tn' + (lic ? ' asp-gold' : '');
+    q('.asp-dct').textContent = word + (lic ? ', ' + lic + ' to license' : '');
+    q('.asp-pcap-n').textContent = word;
+    railLabel();
+  }
+  /* The Slots list: one keyed row per slot, updated in place, so a change never drops the focus or reloads a thumbnail */
+  function buildRow(id) {
+    var li = mk('li'), b = mk('button', 'asp-srow'), sm = mk('span', 'asp-sm'), mt = mk('span', 'asp-smeta');
+    li.dataset.id = id; li.setAttribute('data-r', ''); b.type = 'button'; b.dataset.slot = id;
+    mt.appendChild(mk('span', 'asp-sc'));
+    sm.appendChild(mk('span', 'asp-spl')); sm.appendChild(mk('span', 'asp-sti')); sm.appendChild(mt);
+    b.appendChild(mk('span', 'asp-sth')); b.appendChild(sm); b.appendChild(h(I.chev));
+    li.appendChild(b);
+    return li;
+  }
+  function paintRow(li, id) {
+    var s = slots[id], c = s.candidates[s.index], b = li.firstChild, th = q('.asp-sth', li), img = th.firstChild, mt = q('.asp-smeta', li);
+    if (c) {
+      if (!img) { img = document.createElement('img'); img.referrerPolicy = 'no-referrer'; img.alt = ''; img.draggable = false; th.appendChild(img); }
+      if (img.getAttribute('src') !== c.img) img.setAttribute('src', c.img);
+      var cr = s.crop || {}, o = pickv(cr.x, 50) + '% ' + pickv(cr.y, 50) + '%';
+      img.style.objectPosition = o; img.style.transformOrigin = o; img.style.transform = 'scale(' + pickv(cr.zoom, 1) + ')';
+    } else if (img) img.remove();
+    q('.asp-spl', li).textContent = s.where || id;
+    var ti = q('.asp-sti', li); ti.textContent = c ? c.title : 'No images yet'; ti.title = c ? c.title : '';
+    var w = STATE_CHIP[s.state] || [s.state, ''], old = q('.asp-chp', mt);
+    if (!old || old.dataset.w !== w[0]) {
+      var nc = chipNode(w[0], w[1], s.state === 'licensed' ? I.check : '');
+      if (old) mt.replaceChild(nc, old); else mt.insertBefore(nc, mt.firstChild);
+    }
+    var n = s.candidates.length;
+    q('.asp-sc', li).textContent = n + (n === 1 ? ' candidate' : ' candidates');
+    var here = !!E[id] || (s.state === 'licensed' && !!pageEl(id));
+    b.disabled = !here;
+    b.title = here ? id : id + ': not on this page';
+    b.setAttribute('aria-current', String(active === id));
+  }
+  function renderSlotRows() {
+    var ids = Object.keys(slots), have = {};
+    Array.prototype.forEach.call(slotUl.children, function (li) { have[li.dataset.id] = li; });
+    ids.forEach(function (id, i) {
+      var li = have[id] || buildRow(id);
+      paintRow(li, id);
+      if (slotUl.children[i] !== li) slotUl.insertBefore(li, slotUl.children[i] || null);
+      delete have[id];
     });
-    renderLog();
+    Object.keys(have).forEach(function (id) { have[id].remove(); });
+  }
+  function renderList() { renderSlotRows(); paintCounts(); renderLog(); }
+  /* The License tab: its list goes into .asp-lic-list (issue 83). Until then only the empty state shows. */
+  function renderLicense() {
+    var list = q('.asp-lic-list'), empty = q('.asp-lic-empty');
+    list.hidden = !list.children.length; empty.hidden = !!list.children.length;
+  }
+
+  /* the Activity list: the request log, as rows */
+  function renderLog() {
+    if (!alertUl) return;
+    var items = reqs.map(function (r) {
+      var lab = r.state === 'done' ? (r.added || 0) + ' added' : { pending: 'Sent', claimed: 'Searching', failed: 'Failed', cancelled: 'Cancelled' }[r.state] || r.state;
+      return { created: r.created, slot: r.slot || (r.target ? 'new: ' + r.target.selector.split(' > ').pop() : ''), k: { done: 'green', claimed: 'blue', failed: 'warn' }[r.state] || 'mute',
+        label: lab, brief: r.brief, q: r.state === 'done' ? (r.query || '') : '', err: r.state === 'failed' ? (r.message || 'Claude could not do that') : '', busy: r.state === 'claimed' };
+    }).concat(localLog.map(function (l) { return { created: l.created, slot: l.slot, k: 'mute', label: l.label, brief: l.brief, q: '', err: '', busy: false }; }))
+      .sort(function (a, b) { return a.created < b.created ? 1 : -1; }).slice(0, 20);
+    q('[data-n="act"]').textContent = String(items.length);
+    var sig = JSON.stringify(items);
+    if (sig === logSig) return;
+    logSig = sig;
+    alertUl.textContent = '';
+    if (!items.length) { var e = mk('li', 'asp-dempty', 'No requests yet'); alertUl.appendChild(e); return; }
+    items.forEach(function (it) {
+      var li = mk('li', 'asp-ar'), top = mk('div', 'asp-art'), t = mk('time'), d = new Date(it.created);
+      li.setAttribute('data-r', '');
+      t.textContent = isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      top.appendChild(t); top.appendChild(mk('code', '', it.slot));
+      var cn = chipNode(it.label, it.k, ''); if (it.busy) cn.insertBefore(mk('span', 'asp-pd'), cn.firstChild);
+      top.appendChild(cn);
+      li.appendChild(top);
+      li.appendChild(mk('p', 'asp-arb', it.brief || '(no brief: decided from the page)'));
+      if (it.q) { var qn = mk('p', 'asp-arq'); qn.appendChild(h(I.search)); var sp = mk('span', '', 'Claude searched: '); sp.appendChild(mk('b', '', it.q)); qn.appendChild(sp); li.appendChild(qn); }
+      if (it.err) li.appendChild(mk('p', 'asp-arq asp-err', it.err));
+      alertUl.appendChild(li);
+    });
+  }
+
+  /* tab content changes ease the height of .asp-panes. It has no padding, border or margin; the padding is on the
+     panes inside, so the height reaches its end value and nothing is left over: auto afterwards is the same number. */
+  function easeHeight(from, to, my, done) {
+    if (hAnim) hAnim.cancel();
+    if (Math.abs(to - from) < 0.5) { pbox.style.height = ''; pbox.classList.remove('asp-anim'); if (done) done(); return; }
+    pbox.classList.add('asp-anim');
+    pbox.style.height = to + 'px';
+    hAnim = pbox.animate([{ height: from + 'px' }, { height: to + 'px' }], { duration: DRW.swap, easing: EASE_DRAWER });
+    hAnim.onfinish = function () { if (my !== hGen) return; hAnim = null; if (done) done(); pbox.style.height = ''; pbox.classList.remove('asp-anim'); };
+  }
+  function select(i, focus) {
+    if (i === curTab) { if (focus) tabs[i].focus(); return; }
+    var old = dpanes[curTab], nu = dpanes[i];
+    tabs.forEach(function (t, k) { t.setAttribute('aria-selected', String(k === i)); t.tabIndex = k === i ? 0 : -1; });
+    tind.style.transform = 'translateX(' + (i * 100) + '%)';
+    if (focus) tabs[i].focus();
+    curTab = i;
+    fades.forEach(function (f) { f.cancel(); }); fades = [];
+    var my = ++hGen;
+    if (!dOpen || reduce.matches) {
+      dpanes.forEach(function (p, k) { p.hidden = k !== i; });
+      if (hAnim) { hAnim.cancel(); hAnim = null; }
+      pbox.style.height = ''; pbox.classList.remove('asp-anim'); dsc.scrollTop = 0;
+      return;
+    }
+    var from = pbox.getBoundingClientRect().height;
+    dpanes.forEach(function (p, k) { p.hidden = !(k === i || p === old); });
+    dsc.scrollTop = 0;
+    var to = nu.getBoundingClientRect().height;
+    var fo = old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: DRW.fadeOut, easing: 'ease-out', fill: 'forwards' });
+    var fi = nu.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: DRW.fadeIn, delay: 40, easing: EASE_OUT, fill: 'backwards' });
+    fades = [fo, fi];
+    var finish = function () { if (my !== hGen) return; old.hidden = true; fo.cancel(); };
+    fo.onfinish = function () { if (my === hGen && !hAnim) finish(); };
+    easeHeight(from, to, my, finish);
+  }
+  function drwRipple() {
+    if (reduce.matches) return;
+    var els = [tabsEl].concat(Array.prototype.slice.call(dpanes[curTab].querySelectorAll('[data-r], .asp-pcap')));
+    els.forEach(function (el, i) {
+      el.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: DRW.row, delay: 60 + Math.min(i, 9) * DRW.stagger, easing: EASE_OUT, fill: 'backwards' });
+    });
+  }
+
+  /* fixed elements: html's margin cannot move them (they are placed against the window), so each one that is anchored
+     to a left edge and lies at least partly under the drawer gets the same push as a margin. One that is as wide as
+     the window also gets a narrower max-width, so it shrinks with the page. Elements left alone: those with no left
+     offset (they sit where the flow puts them, so they already ride the margin), those wholly outside the drawer's
+     strip, those off screen, and those fixed against a transformed parent (that parent moves them). */
+  function leftIsAuto(el) { try { var v = el.computedStyleMap().get('left'); return !!v && v.value === 'auto'; } catch (x) { return false; } }
+  function fixedToWindow(el) {
+    for (var n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) {
+      var s = getComputedStyle(n);
+      if (s.transform !== 'none' || s.perspective !== 'none' || s.filter !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange)) return false;
+    }
+    return true;
+  }
+  function markFixed() {
+    fxAt = Date.now();
+    var all = document.body.querySelectorAll('*'), n = Math.min(all.length, 6000), cw = html.clientWidth, i, el, cs, r;
+    for (i = 0; i < n; i++) {
+      el = all[i];
+      if (el.hasAttribute('data-asp-fx') || root.contains(el)) continue;
+      cs = getComputedStyle(el);
+      if (cs.position !== 'fixed' || leftIsAuto(el)) continue;
+      r = el.getBoundingClientRect();
+      if (r.width < 1 || r.right <= 1 || r.left >= DW - 1 || !fixedToWindow(el)) continue;
+      el.setAttribute('data-asp-fx', ''); el.style.setProperty('--asp-fxm', cs.marginLeft);
+      if (r.width >= cw - 2) { el.setAttribute('data-asp-fw', ''); el.style.setProperty('--asp-fxw', cs.width); }
+      fxList.push(el);
+    }
+  }
+  function unmarkFixed() {
+    fxList.forEach(function (el) {
+      el.removeAttribute('data-asp-fx'); el.removeAttribute('data-asp-fw');
+      el.style.removeProperty('--asp-fxm'); el.style.removeProperty('--asp-fxw');
+      if (!el.getAttribute('style')) el.removeAttribute('style');
+    });
+    fxList = [];
+  }
+  function pushOn() {
+    if (!pushed) {
+      markFixed();
+      html.style.setProperty('--asp-ml', (parseFloat(getComputedStyle(html).marginLeft) || 0) + 'px');
+      html.classList.add('asp-dw');
+      void html.offsetWidth;
+      pushed = true;
+    }
+    html.classList.add('asp-dwo');
+  }
+  function endPush() {
+    if (!pushed) return;
+    html.classList.remove('asp-dw', 'asp-dwo');
+    html.style.removeProperty('--asp-ml');
+    if (!html.getAttribute('style')) html.removeAttribute('style');
+    unmarkFixed();
+    pushed = false;
+  }
+  /* things that live in window coordinates or page coordinates outside the page's flow follow the page's edge on every frame of a push */
+  function frameSync() {
+    Object.keys(E).forEach(function (id) { syncBox(E[id]); });
+    if (active || fctx) place();
+    if (fctx) placeBox(fctx.el);
+    if (chipEl && !chip.hidden) showChip(chipEl);
+  }
+  function track(ms) {
+    trackUntil = performance.now() + ms + 80;
+    if (tracking) return;
+    tracking = true;
+    (function f() {
+      if (!root) { tracking = false; return; }
+      frameSync();
+      if (performance.now() < trackUntil) requestAnimationFrame(f); else tracking = false;
+    })();
+  }
+  function settled() {
+    if (active || fctx) place();
+    var f = afterMove; afterMove = null;
+    if (f) f();
+  }
+  /* the end of a slide is html's transitionend for --asp-push, with a timer as a backstop in case it never fires */
+  function onEnd(fn, dur) {
+    if (endFn) html.removeEventListener('transitionend', endFn);
+    clearTimeout(dEndTimer);
+    var fin = function () { html.removeEventListener('transitionend', endFn); clearTimeout(dEndTimer); endFn = null; fn(); };
+    endFn = function (ev) { if (ev.target === html && ev.propertyName === '--asp-push') fin(); };
+    html.addEventListener('transitionend', endFn);
+    dEndTimer = setTimeout(fin, dur + 100);
+  }
+  function openDrawer() {
+    if (dOpen || !root) return;
+    dOpen = true;
+    rail.setAttribute('aria-expanded', 'true'); railLabel();
+    drw.inert = false; drw.classList.add('asp-vis');
+    void drw.offsetWidth;
+    drw.classList.add('asp-on');   // the drawer and the page start in the same frame, on the same curve and duration
+    if (!isPhone()) {
+      pushOn();
+      if (!reduce.matches) { moving = true; onEnd(function () { moving = false; settled(); }, DRW.open); track(DRW.open); } else settled();
+    }
+    drwRipple();
+    tabs[curTab].focus({ preventScroll: true });
+  }
+  function closeDrawer(returnFocus) {
+    if (!dOpen) return;
+    dOpen = false;
+    rail.setAttribute('aria-expanded', 'false'); railLabel();
+    var hadFocus = drw.contains(document.activeElement);
+    drw.inert = true;
+    drw.classList.remove('asp-on');
+    html.classList.remove('asp-dwo');
+    var done = function () { moving = false; if (!dOpen) { drw.classList.remove('asp-vis'); endPush(); } settled(); };
+    if (reduce.matches) done();
+    else { moving = !isPhone(); onEnd(done, DRW.close); track(DRW.close); }
+    if (returnFocus || hadFocus) rail.focus({ preventScroll: true });
+  }
+  /* a row click: bring the slot into view and open its strip below it, beside the drawer */
+  function goToSlot(id, kbd) {
+    if (moving) { afterMove = function () { goToSlot(id, kbd); }; return; }
+    if (isPhone() && dOpen) closeDrawer(false);
+    var e = E[id];
+    if (!e) { var el = pageEl(id); if (el) el.scrollIntoView({ block: 'center', behavior: reduce.matches ? 'auto' : 'smooth' }); return; }
+    if (active === id) { place(); reveal(e.el); return; }
+    open(id, kbd);
   }
 
   /* ---------- live link: find options, find more, the request log ---------- */
@@ -1042,6 +1370,7 @@
   I.send = '<svg viewBox="0 0 24 24"><path d="M12 18.5v-13M6.5 11L12 5.5l5.5 5.5"/></svg>';
   I.x = '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>';
   I.check = '<svg viewBox="0 0 24 24"><path d="M5.5 12.5l4.25 4.25L18.5 7.5"/></svg>';
+  I.chev = '<svg viewBox="0 0 24 24"><path d="M9.5 6.5l5.5 5.5-5.5 5.5"/></svg>';
   var TYPES = [['photo', 'Photo'], ['video', 'Video cover'], ['illustration', 'Illustration']];
   var MS = {};                       // slot id -> its Find more state (fr: none, field, status, added, copied, failed, note)
   var FC = new WeakMap();            // page element -> its Find options state
@@ -1062,7 +1391,10 @@
   function syncConn() {
     var text = listening ? 'Connected to your Claude session' : 'Claude session not listening: requests are copied instead';
     root.dataset.conn = listening ? 'on' : 'off';
-    root.querySelectorAll('.asp-conn,.asp-connb').forEach(function (d) { d.setAttribute('title', text); d.setAttribute('aria-label', text); });
+    root.querySelectorAll('.asp-conn').forEach(function (d) { d.setAttribute('title', text); d.setAttribute('aria-label', text); });
+    var dc = q('.asp-dconn');
+    dc.title = text; q('.asp-dconn-t', dc).textContent = listening ? 'Claude is listening' : 'Not listening: requests are copied';
+    railLabel();
   }
   function refreshListener() {
     return api('GET', '/api/listener').then(function (j) { listening = !!j.listening; syncConn(); return listening; },
@@ -1243,6 +1575,9 @@
     document.querySelectorAll('[data-asp-fk]').forEach(function (el) { el.removeAttribute('data-asp-fk'); el.removeAttribute('tabindex'); });
     clearTimeout(markT); clearTimeout(chipTimer); clearInterval(listenT); if (obs) obs.disconnect();
     if (styleEl) styleEl.remove();
+    clearTimeout(dEndTimer); if (endFn) html.removeEventListener('transitionend', endFn);
+    html.classList.remove('asp-dw', 'asp-dwo'); html.style.removeProperty('--asp-ml'); if (!html.getAttribute('style')) html.removeAttribute('style');
+    unmarkFixed(); pushed = dOpen = false;
     root.remove(); root = null; chipEl = kbEl = null; fctx = null;
     document.body.classList.remove('asp-sheet-open');
   }
@@ -1341,7 +1676,7 @@
   function openFind(el) {
     if (fctx && fctx.el === el) return;
     if (active) close(false, true);
-    clearTimeout(leaveTimer); closePop();
+    clearTimeout(leaveTimer);
     var nb = nearbyOf(el), c = FC.get(el);
     if (!c) { c = { fr: 'field', draft: '', type: 'photo', reqId: '', phase: '', lastQ: '', added: 0, msg: '', ph: '', heading: nb.heading }; FC.set(el, c); }
     c.heading = nb.heading;
@@ -1493,26 +1828,6 @@
     });
   }
 
-  /* the activity log in the slots pill */
-  function renderLog() {
-    if (!logOl) return;
-    var items = reqs.map(function (r) {
-      return { created: r.created, slot: r.slot || (r.target ? 'new: ' + r.target.selector.split(' > ').pop() : ''), s: r.state === 'done' ? 'done' : (r.state === 'cancelled' ? 'off' : ''),
-        label: r.state === 'done' ? (r.added || 0) + ' added' : { pending: 'Waiting', claimed: 'Searching', failed: 'Failed', cancelled: 'Cancelled' }[r.state] || r.state, brief: r.brief };
-    }).concat(localLog).sort(function (a, b) { return a.created < b.created ? 1 : -1; }).slice(0, 20);
-    q('.asp-cnt', pop).textContent = String(items.length);
-    logOl.textContent = '';
-    if (!items.length) { var e = document.createElement('li'); e.className = 'asp-empty'; e.textContent = 'No requests yet'; logOl.appendChild(e); return; }
-    items.forEach(function (it) {
-      var li = h('<li><div class="asp-lt"><span class="t"></span><span class="sl"></span><span class="ss"></span></div><div class="asp-lbf"></div></li>');
-      var d = new Date(it.created);
-      li.querySelector('.t').textContent = isNaN(d) ? '' : d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-      li.querySelector('.sl').textContent = it.slot;
-      var ss = li.querySelector('.ss'); ss.textContent = it.label; if (it.s) ss.dataset.s = it.s;
-      li.querySelector('.asp-lbf').textContent = it.brief || '(no brief: decided from the page)';
-      logOl.appendChild(li);
-    });
-  }
 
   /* ---------- wiring slot elements ---------- */
   function attach(el) {
@@ -1584,6 +1899,7 @@
     Object.keys(E).forEach(function (id) { syncBox(E[id]); });
     if (fresh) renderList();
     markFocusable();
+    if (pushed && Date.now() - fxAt > 1000) markFixed();
   }
 
   function start(data) {
@@ -1598,12 +1914,15 @@
     root = h(ROOT_HTML);
     document.body.appendChild(root);
     strip = q('.asp-strip'); row = q('.asp-row'); env = q('.asp-env'); exp = q('.asp-exp'); expIn = q('.asp-exp-in');
-    tip = q('.asp-tip'); defs = q('.asp-defs defs'); pill = q('.asp-pill'); pop = q('.asp-pop'); pillN = q('.asp-pn'); corner = q('.asp-corner'); slotsBox = q('.asp-slots');
-    frow = q('.asp-frow'); chip = q('.asp-fchip'); fbox = q('.asp-fbox'); connb = q('.asp-connb'); acth = q('.asp-acth'); logw = q('.asp-logw');
-    pl = q('.asp-pl'); logOl = q('.asp-log'); sr = q('.asp-sr');
+    tip = q('.asp-tip'); defs = q('.asp-defs defs'); corner = q('.asp-corner');
+    frow = q('.asp-frow'); chip = q('.asp-fchip'); fbox = q('.asp-fbox');
+    rail = q('.asp-rail'); drw = q('.asp-drw'); dsc = q('.asp-dsc'); pbox = q('.asp-panes'); tind = q('.asp-tind'); tabsEl = q('.asp-tabs');
+    tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]')); dpanes = Array.prototype.slice.call(root.querySelectorAll('.asp-dpane')); slotUl = q('.asp-slist'); alertUl = q('.asp-alist');
+    sr = q('.asp-sr');
     wire();
     scan();
-    renderList();
+    renderList(); renderLicense();
+    root.classList.toggle('asp-devgap', !!document.querySelector('nextjs-portal'));
     syncConn();
     refreshListener();
     api('GET', '/api/requests').then(function (j) { reqs = j.requests || []; renderLog(); }, function () { /* the log stays empty */ });
