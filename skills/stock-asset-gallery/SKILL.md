@@ -198,20 +198,39 @@ mention that a gallery page needs Python 3.8 or newer.
 
 ## Gallery behaviour
 
-Click a thumbnail to enlarge it (arrow keys move between images, Escape closes). The
-enlarged view is still the 600px watermarked preview, because the signed URL fixes the
-size, so it is good for judging composition, not detail. Applied and available filters
-are shown as chips. The page is static: to refine a search, ask the agent, which re-runs
-the search and rebuilds the page. The page needs to be online to show its images.
+The page is laid out as a rail and a dock. A short header holds the title, brief and counts. On a
+desktop a sticky rail on the left lists the board's sections with their counts and a dot where
+there are picks (the active section follows the scroll), and holds the crop guide, "Show picks
+only" and, for a single search, the filters as chips worded as changes ("Switch to portrait").
+On a phone the rail becomes a sticky chip bar and the filters and crop guide open as sheets.
 
-The picks bar has tools for choosing, all in the user's browser:
+Each card is led by its image, with a two-line title, a small link icon to Envato and a full-width
+Pick strip. A picked card shows a solid "Picked" strip, a ring and a corner badge. Music and sound
+effects are one-line rows (stacked list items on a phone) with a "Listen on Envato" link.
 
-- **Frame** lays a 16:9, 4:5, 1:1 or 9:16 frame over every preview, showing the whole preview
-  with the area outside the frame lightly veiled, to judge a crop. The preview is not changed
-  and its watermark stays visible.
-- **Compare** shows two to four picked images side by side.
-- **Copy links** copies the picks as a Markdown list of Envato links; **Download CSV** saves
-  them as section, title, author, link and type. Both are links only, never a preview.
+Click a thumbnail to enlarge it. The enlarged view has Pick (also the P key), previous and next
+(arrow keys or a swipe), the crop guide, and an opaque backdrop. It is still the 600px watermarked
+preview, because the signed URL fixes the size, so it is good for judging composition, not
+detail. While any dialog is open the page behind it is inert, and Escape closes the top dialog
+and returns focus to where it was. The page is static: to refine a search, ask the agent, which
+re-runs the search and rebuilds the page. The page needs to be online to show its images.
+
+A dock rises from the bottom once something is picked, with all of the tools in the user's browser:
+
+- **Pick thumbnails**, grouped by section, each removable. Clear and remove offer Undo for 8 seconds.
+- **Compare** shows two to four picked images side by side (one at a time, swipeable, on a phone),
+  with Unpick on each. Music and sound effects cannot be compared and the view says so.
+- **Copy links** copies the picks as a Markdown list of Envato links; **CSV** saves them as
+  section, title, author, link and type. Both are links only, never a preview.
+- **Send picks** is the one solid button. It saves the picks for the agent; the user then types
+  "done" in the chat. If picks change afterwards it says "Send again". Opened from a file, with no
+  server, it opens a dialog with the list to copy instead.
+- Next page, More like this and the filter chips copy a request to paste into the chat, with a toast
+  next to the control (inside the enlarged view when it is open), showing the text and "Copy again".
+  If the browser refuses the clipboard, the text appears in a dialog to copy by hand.
+- The **crop guide** lays a 16:9, 4:5, 1:1 or 9:16 frame over every preview, showing the whole
+  preview with the area outside the frame lightly veiled. The preview is not changed and its
+  watermark stays visible.
 
 There is no sorting by colour and no hiding of near-duplicates: both would mean reading the
 previews' pixels, which is the image extraction Envato's terms forbid. For colour, use the

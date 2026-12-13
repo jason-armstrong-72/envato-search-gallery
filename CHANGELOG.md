@@ -7,6 +7,29 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## Unreleased
+
+### Changed
+
+- The gallery page is rebuilt as design B, "Rail and dock" (#77). Results now start on the first
+  screen on a laptop and a phone: the header is short, and on a desktop a sticky rail on the left
+  lists the sections with their counts and pick dots, follows the scroll, and holds the crop guide,
+  "Show picks only" and, for a single search, the filters. On a phone the rail is a sticky chip bar,
+  with the filters and crop guide in sheets.
+- Cards are denser. Pick is a full-width strip under each card that becomes a solid "Picked" with a
+  check, and a picked card has a ring and a corner badge. Titles take two lines, "View on Envato" is a
+  small link icon, and the focus ring sits outside the card. Music and sound effects are one-line rows,
+  and stacked list items on a phone, with no sideways scroll.
+- A dock rises from the bottom once something is picked, with a removable thumbnail for each pick and
+  Compare, Copy links, CSV, Clear and Send picks (the one solid button). Clear and remove offer Undo.
+  A copied request shows a toast next to the control, inside the enlarged view when it is open, with the
+  text and "Copy again". The copy box is now a dialog, shown only when Send picks cannot reach the
+  local server or the browser refuses the clipboard.
+- The enlarged view has Pick (and the P key), an opaque backdrop, the crop guide and swipe. Compare has
+  Unpick on each column, says why music and sound effects are left out, and shows one item at a time on
+  a phone. While a dialog is open the page behind it is inert. Section headings use the JA heading
+  style, and the filter chips are worded as changes ("Switch to portrait").
+
 ## 0.10.0 (2026-12-13)
 
 This release brings the tool into line with Envato's terms, as far as we can tell from reading

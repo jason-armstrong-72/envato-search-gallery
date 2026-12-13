@@ -40,14 +40,66 @@ class BuiltPage(unittest.TestCase):
         self.assertIn(self.components, self.page)
         self.assertLess(self.page.index(self.tokens), self.page.index(self.components))
 
-    # The page's own rules beyond the recipe's body rules. Each one is something JA cannot express,
-    # and each is written in its variables only: add one here only with a comment in PAGE_CSS saying why.
+    # The page's own rules beyond the recipe's body rules, as the builder writes them (a selector that a
+    # media query repeats is listed once for each time it is written). Each one is something JA cannot
+    # express, and each is written in its variables only: add one here only with a comment in PAGE_CSS
+    # saying why.
     OWN_RULES = [
-        "body", "h1, h2, h3, h4, p", ".t-display, .ds-prose h1",
-        '.ds-media-thumb img[data-ratio="wide"]', '.ds-media-thumb img[data-ratio="cover"]',
-        "#picks", ".ds-media-card.is-picked",
-        ".ds-media-thumb", "body[data-frame] .ds-media-thumb img[data-ratio]", ".frame", ".frame.is-wide",
-        ".frame.is-tall", "#cmp > .ds-stack", "#cmp .ds-media-thumb img[data-ratio]",
+        "body", "h1, h2, h3, h4, p", "[hidden]", ":root", "html", ".vh", ".ico", ".ico *", "body.no-scroll",
+        ".mob-only", '.ds-media-thumb img[data-ratio="wide"]', '.ds-media-thumb img[data-ratio="cover"]',
+        ".ds-media-thumb, .frame-host", "body[data-frame] .ds-media-thumb img[data-ratio]", ".frame",
+        ".frame.is-wide", ".frame.is-tall", ".shell.ds-page", ".t-h2", ".pagehead", ".pagehead .ds-stack",
+        ".brief-line", ".layout", ".rail", "body.has-dock .rail", ".rail-block", ".rail-nav",
+        ".rail-link.ds-nav-link", ".rail-link.ds-nav-link.is-current", ".rail-name", ".rail-meta",
+        ".rail-count, .rail-picks, .chip-count, .chip-picks", ".rail-count", ".rail-picks, .chip-picks",
+        ".dot", ".crop-seg.is-grid", ".crop-seg.is-grid button", ".switch-row", ".rail-filters",
+        ".filter-body, .filter-group", ".filter-group", ".board-sec", ".board-sec + .board-sec", ".sec-head",
+        ".sec-head .ds-stack", ".sec-head > .ds-row", ".next-btn.ds-btn-ghost", ".ds-media-grid", ".thumb-wrap",
+        ".ds-media-card:has(.ds-media-thumb:focus-visible)", ".ds-media-thumb:focus-visible",
+        ".ds-media-card.is-picked", ".badge", ".is-picked .badge", ".ds-media-card figcaption", ".title-row",
+        ".title-row .ds-media-title", ".ext.ds-icon-btn", ".pick-strip.ds-btn-ghost",
+        ".pick-strip.ds-btn-ghost:focus-visible", ".pick-strip.ds-btn-ghost:hover",
+        '.pick-strip.ds-btn-ghost[aria-pressed="true"]:hover',
+        '.pick-strip.ds-btn-ghost[aria-pressed="true"]', ".audio-list", ".audio-row",
+        ".audio-row + .audio-row", ".audio-row.is-picked", ".note-tile", ".audio-title, .audio-author",
+        ".listen.ds-btn-ghost", ".pick-chip.ds-chip.is-action",
+        ".pick-chip.ds-chip.is-action.is-selected, .pick-chip.ds-chip.is-action.is-selected:is(:hover, :focus-visible)",
+        ".page-foot", ".dock", ".dock.is-hidden", ".dock", ".dock.is-hidden", ".dock-count", ".dock-strip",
+        ".dock-group", ".dock-group + .dock-group", ".dock-group-label", ".dock-thumb",
+        ".dock-thumb > button:first-child", ".dock-thumb > button:first-child img",
+        ".dock-thumb > button:first-child:focus-visible", ".dock-x", ".dock-x .ico",
+        ".dock-thumb:hover .dock-x, .dock-thumb:focus-within .dock-x", ".dock-x:focus-visible", ".dock-x",
+        ".dock-actions", ".dock-actions .ds-btn-ghost", ".dock-actions .clear-btn",
+        ".dock-actions .ds-status", ".dock-actions .ds-btn, .sheet-actions .ds-btn, .lb-actions .ds-btn",
+        ".more-btn.ds-icon-btn", ".toasts", "body.has-dock .toasts.page-host", ".toasts .ds-toast",
+        ".ds-toast.is-rich", ".ds-toast .toast-body", ".toast-code, .ds-toast code.inline", ".toast-code",
+        ".ds-toast code.inline", ".overlay-host", "#lb, #cmp", ".ov-head", ".ov-head .ds-row",
+        ".ov-close.ds-icon-btn", ".lb-stage", ".lb-stage > .ds-icon-btn", ".lb-stage > .ds-lightbox-prev",
+        ".lb-stage > .ds-lightbox-next", ".lb-img", "#lb .ds-lightbox-figure", "#lb .ds-lightbox-figure img",
+        "#lb .ds-lightbox-figure figcaption", ".lb-actions", ".lb-actions .ds-btn-ghost",
+        '.lb-pick[aria-pressed="true"]', ".cmp-grid", ".cmp-col", ".cmp-thumb", ".cmp-thumb img",
+        ".cmp-col .ds-media-title", ".cmp-col .ds-btn-ghost", ".cmp-note", ".cmp-dots", ".cmp-dots button",
+        ".cmp-dots button::before", '.cmp-dots button[aria-current="true"]::before',
+        ".cmp-dots button:focus-visible", ".sheet.ds-modal", ".sheet-actions",
+        ".sheet-actions .ds-btn, .sheet-actions .ds-btn-ghost", ".chipbar", ":root", ".desk-only",
+        ".mob-only", ".more-btn.mob-only", ".brief-line", ".shell.ds-page", ".pagehead", ".layout", ".rail",
+        ".chipbar", ".chipbar-in", ".chipbar-in::-webkit-scrollbar", ".chipbar .ds-chip", ".chipbar .sep",
+        ".chip-count", ".board-sec", ".board-sec + .board-sec", ".sec-head", ".next-btn .hint",
+        ".ds-media-grid", ".ds-media-card", ".ds-media-card .ds-media-title", ".ds-media-card figcaption",
+        ".ds-media-card .ds-media-meta", ".pick-strip.ds-btn-ghost", ".audio-row", ".note-tile",
+        ".audio-title", ".audio-author", ".listen.ds-btn-ghost", ".pick-chip.ds-chip.is-action", ".dock",
+        ".dock.is-hidden", ".dock-count, .dock-group-label", ".dock-strip", ".dock-group",
+        ".dock-group + .dock-group", ".dock-thumb", ".dock-actions", ".toasts",
+        "body.has-dock .toasts.page-host", ".overlay-host", ".ov-head", ".ov-head > .ds-row",
+        ".ov-head > :first-child", ".ov-head .ov-close", ".ov-head .crop-wrap",
+        ".ov-head .crop-wrap .ds-segmented", ".lb-stage", ".lb-stage > .ds-icon-btn", ".keys-hint",
+        ".cmp-note", ".cmp-grid", ".cmp-grid::-webkit-scrollbar", ".cmp-col", ".cmp-dots",
+        ".sheet-bd.ds-backdrop", ".sheet.ds-modal",
+    ]
+    # A media query condition cannot hold a variable, so the phone breakpoint is the one literal size.
+    MEDIA = [
+        "@media (hover: hover)", "@media (max-width: 809px)", "@media (pointer: coarse)",
+        "@media (prefers-reduced-motion: no-preference)",
     ]
 
     def test_no_css_of_its_own_beyond_the_recipe_and_the_justified_rules(self):
@@ -55,6 +107,9 @@ class BuiltPage(unittest.TestCase):
         self.assertEqual(len(blocks), 1)
         own = blocks[0].replace(self.tokens, "").replace(self.components, "")
         own = re.sub(r"/\*.*?\*/", "", own, flags=re.S)
+        medias = re.findall(r"(@media[^{]*)\{", own)
+        self.assertEqual(sorted(set(m.strip() for m in medias)), sorted(self.MEDIA))
+        own = re.sub(r"@media[^{]*\{", "", own)  # the conditions are checked above; their rules are checked below
         selectors = sorted(s.strip() for s in re.findall(r"([^{}]+)\{", own))
         self.assertEqual(selectors, sorted(self.OWN_RULES))
         self.assertNotRegex(own, r"#[0-9a-fA-F]{3,8}\b", "no literal colour")
@@ -72,7 +127,7 @@ class BuiltPage(unittest.TestCase):
         self.assertIn("ds-lightbox-figure", self.page)
         self.assertIn("classList.add('is-open')", self.page)
         self.assertIn('class="ds-theme-switch"', self.page)
-        self.assertIn('<main class="ds-page ds-stack is-loose">', self.page)
+        self.assertIn('<div class="ds-page is-app shell" id="app">', self.page)
 
     def test_links_the_fonts_from_theme_json(self):
         theme = json.loads((self.src / "theme.json").read_text(encoding="utf-8"))

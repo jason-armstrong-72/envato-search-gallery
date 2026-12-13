@@ -235,7 +235,7 @@ class Page(unittest.TestCase):
     def test_page_has_the_picks_bar_and_toggles(self):
         _, page, items = build_spec({"query": "q", "mcp": mcp([card(1)])})
         self.assertIn('id="sendPicks"', page)
-        self.assertIn("b.className = 'ds-toggle'", page)
+        self.assertIn("pickButton(it, i, fig, 'ds-btn-ghost pick-strip')", page)
         self.assertIn("fetch('/api/picks'", page)
         self.assertEqual(items[0]["section"], "q")
         self.assertEqual(items[0]["type"], "photos")

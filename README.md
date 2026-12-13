@@ -22,21 +22,26 @@ see [Envato's terms](#envatos-terms) for why it changed and [CHANGELOG.md](CHANG
   sound effects are a list of titles with a link (Envato's MCP gives no audio preview).
 - **Boards.** Give a brief ("a hero photo, some b-roll and a calm track for a pharmacy launch")
   and the agent runs one small search per slot and builds one page with a section for each.
-- **Pick and send.** Press Pick on what you like; a bar that stays in view counts them, and
-  Send picks hands the shortlist back to the agent, which replies with the Envato links. Picks
-  are remembered in the browser if you reload, for that address: if the server comes back on a
-  different port, an unsent shortlist starts empty, but a sent one is safe with the agent. Opened as a file with no server, Send picks
-  copies the list for you to paste into the chat.
-- **Judge and export.** A Frame control lays a 16:9, 4:5, 1:1 or 9:16 frame over every preview
-  to judge a crop, Compare shows two to four picks side by side, and Copy links or Download CSV
-  take your picks away as links (never previews).
+- **Pick and send.** Press the Pick strip under a card; it turns into a solid "Picked" and the card
+  gets a ring and a corner badge. A dock rises from the bottom once something is picked, with a
+  thumbnail for each pick (each removable), Compare, Copy links, CSV, Clear and Send picks, which hands
+  the shortlist back to the agent, which replies with the Envato links. Clear and remove offer Undo.
+  Picks are remembered in the browser if you reload, for that address: if the server comes back on a
+  different port, an unsent shortlist starts empty, but a sent one is safe with the agent. Opened as a
+  file with no server, Send picks opens a box with the list for you to paste into the chat.
+- **Find your way.** A rail on the left (a chip bar on a phone) lists the sections with their counts
+  and a dot where you have picks, follows the scroll, and holds the crop guide, "Show picks only"
+  and, for a single search, the filters.
+- **Judge and export.** The crop guide lays a 16:9, 4:5, 1:1 or 9:16 frame over every preview
+  (in the enlarged view too) to judge a crop, Compare shows two to four picks side by side with
+  Unpick on each, and Copy links or CSV take your picks away as links (never previews).
 - **Refine without retyping.** Next page on each section, More like this on an enlarged image, and
   the values in the filters panel each copy a ready request to paste into the chat. The page never
   searches Envato itself.
 - **Keep a board.** Name a board for a project and keep it, and the 7-day clean-up skips it and its
   picks. `gallery_server.py list` shows the pages on your machine.
-- Click a thumbnail to enlarge it; arrow keys move between images, Escape closes.
-- The filters available for that asset type, and any that were applied, shown as chips.
+- Click a thumbnail to enlarge it; arrow keys move between images (swipe on a phone), P picks, Escape closes.
+- The filters available for that asset type, and any that were applied, shown as chips worded as changes.
 - A "View on Envato" link on every card.
 - A Light, Dark and System switch (System follows the display setting, and the choice is
   remembered), and it holds together at phone width.
@@ -327,7 +332,7 @@ themes/                        theme README: where the look comes from and how t
 
 - Tests: `python3 -m unittest discover -s tests` from the repo root. `tests/test_browser.py` also drives
   the page in a headless browser through [agent-browser](https://github.com/vercel-labs/agent-browser) when it
-  is installed (picking, reload, Send picks, the file fallback, frames and compare), and is skipped when it
+  is installed (picking, reload, Send picks, the dock and Undo, the rail, the enlarged view, the inert page behind a dialog, the file fallback, frames and compare), and is skipped when it
   is not. The other tests build a gallery from
   `references/offline-input.json` (local placeholder images, so no network or Envato account) and check
   the title, one card per item, that the page inlines the JA skill's `tokens.css` and `components.css`

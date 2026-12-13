@@ -164,7 +164,7 @@ class McpOutput(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual([(i["title"], i["author"], i["kind"], i["src"]) for i in items],
                          [("track 1", "composer1", "row", ""), ("track 2", "composer2", "row", "")])
-        self.assertIn('<tbody data-rows="0">', page)
+        self.assertIn('<ul class="audio-list" data-rows="0">', page)
         self.assertNotIn('data-grid="0"', page)
         self.assertIn("0 images, 2 list rows", proc.stdout)
 
@@ -211,12 +211,12 @@ class Board(unittest.TestCase):
         proc, page, items = build_spec(self.SPEC)
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertIn("<title>Asset search: Launch kit</title>", page)
-        self.assertIn("<p>A calm pharmacy launch.</p>", page)
+        self.assertIn(">A calm pharmacy launch.</p>", page)
         for heading in ("Hero photo", "Footage", "Track"):
-            self.assertIn(f"<h2>{heading}</h2>", page)
+            self.assertIn(f">{heading}</h2>", page)
         self.assertEqual([i["s"] for i in items], [0, 0, 1, 2])
         self.assertIn('<div class="ds-media-grid" data-grid="1">', page)
-        self.assertIn('<tbody data-rows="2">', page)
+        self.assertIn('<ul class="audio-list" data-rows="2">', page)
         self.assertIn("<strong>4</strong> results in <strong>3</strong> sections", page)
         self.assertNotIn("Filters available for", page)
 

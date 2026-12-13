@@ -51,7 +51,7 @@ class Refine(unittest.TestCase):
         _, page, _ = build_spec({"query": "q", "asset_type": "photos", "filters": {"orientation": "portrait"},
                                  "mcp": mcp([card(1)])})
         self.assertIn('class="ds-chip is-action is-selected" data-filter-name="orientation" '
-                      'data-filter-value="portrait" aria-pressed="true">portrait</button>', page)
+                      'data-filter-value="portrait" aria-pressed="true">Switch to portrait</button>', page)
         self.assertIn('data-filter-value="landscape" aria-pressed="false"', page)
 
     def test_sections_data_cannot_close_its_script(self):
