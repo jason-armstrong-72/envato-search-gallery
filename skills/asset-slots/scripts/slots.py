@@ -820,7 +820,7 @@ BARE_NAMES = {"a", "article", "aside", "body", "button", "div", "figure", "foote
 
 
 def slot_slug(text):
-    return re.sub(r"[^a-z0-9]+", "-", str(text or "").lower()).strip("-")[:32].strip("-")
+    return re.sub(r"[^a-z0-9]+", "-", re.sub(r"['\u2019]", "", str(text or "").lower())).strip("-")[:32].strip("-")
 
 
 def suggest_slot_id(target, taken):
