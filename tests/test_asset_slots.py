@@ -402,6 +402,22 @@ class Swap(Base):
         self.assertEqual(self.data()["slots"]["hero"]["file"], "public/img/hero-AB00001.jpeg")
         self.assertEqual(self.cli("swap", "--slot", "nope", "--file", str(f))[0], 2)
 
+    def test_slot_file_outside_the_project_agrees_with_check(self):
+        # The slot file lives elsewhere; swap writes under --root and check looks there too.
+        project = self.dir / "site"
+        project.mkdir()
+        (self.dl / "AB00001.jpg").write_bytes(b"1")
+        code, out, _ = run(["swap", "--slots-file", str(self.file), "--root", str(project),
+                            "--from", str(self.dl), "--to", "public/img"], self.dir)
+        self.assertEqual(code, 0, out)
+        s = self.data()["slots"]["hero"]
+        self.assertEqual(s["file"], "public/img/hero-AB00001.jpg")
+        self.assertTrue((project / s["file"]).is_file())
+        code, _, err = run(["check", "--slots-file", str(self.file), "--root", str(project)], self.dir)
+        self.assertEqual(code, 0, err)
+        code, _, err = run(["check", "--slots-file", str(self.file)], project)  # the root defaults to here
+        self.assertEqual(code, 0, err)
+
     def test_draft_slots_are_not_swapped(self):
         d = self.data()
         d["slots"]["hero"]["state"] = "draft"

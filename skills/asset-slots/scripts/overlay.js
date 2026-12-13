@@ -238,6 +238,8 @@
     '#asp-root .asp-row{order:1;padding:6px 10px 8px 6px}',
     '#asp-root .asp-b{width:34px;height:34px}',
     '#asp-root .asp-env{height:28px;padding:0 8px 0 11px}',
+    // Next.js shows a small development button at the bottom left; the sheet floats above it.
+    '#asp-root.asp-devgap .asp-strip{bottom:64px;left:8px!important;right:8px;border:1px solid rgba(238,241,245,.1);border-radius:14px;padding-bottom:0}',
     '#asp-root .asp-exp-in{max-height:52vh;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px;border-top:0;border-bottom:1px solid var(--hair)}',
     '#asp-root .asp-tip{display:none}',
     '#asp-root .asp-foot > span{display:none}',
@@ -665,6 +667,7 @@
     void strip.offsetWidth;
     strip.dataset.state = 'open';
     if (isPhone()) {
+      root.classList.toggle('asp-devgap', !!document.querySelector('nextjs-portal'));
       document.body.classList.add('asp-sheet-open');
       E[id].el.scrollIntoView({ block: 'start', behavior: reduce.matches ? 'auto' : 'smooth' });
     }

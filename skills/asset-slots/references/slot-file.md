@@ -44,6 +44,9 @@
   luminance `feColorMatrix` then a `feComponentTransfer` table from the shadows to the highlights colour.
 - `state`: `draft`, `locked`, `accepted`, `licensed`. Only `swap` sets `licensed`, adding `file`
   (project-relative), `source` (the download's filename) and `licensed_at` (ISO date).
+- "Project-relative" means relative to the project root: `--root`, else `$ENVATO_SLOTS_ROOT`, else the
+  current folder. `swap` writes and records files from it and `check` looks for them there, so a slot
+  file kept outside the project still agrees with itself.
 
 ## The helper
 

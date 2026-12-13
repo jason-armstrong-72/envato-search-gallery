@@ -632,15 +632,22 @@ def install(slot_id, slot, src, dest_dir, resize, dry):
     return dest
 
 
-def rel(path):
+def project_root(a):
+    """The one folder that licensed files are written under, recorded relative to, and checked in:
+    --root, else $ENVATO_SLOTS_ROOT, else the current folder. swap and check both use it, so a slot
+    file kept elsewhere still agrees with itself."""
+    return Path(a.root or os.environ.get("ENVATO_SLOTS_ROOT") or ".").expanduser().resolve()
+
+
+def rel(path, root):
     try:
-        return str(path.resolve().relative_to(Path.cwd().resolve()))
+        return str(path.resolve().relative_to(root))
     except ValueError:
         return str(path)
 
 
-def licence(slot, dest, src):
-    r = rel(dest)
+def licence(slot, dest, src, root):
+    r = rel(dest, root)
     if Path(r).is_absolute() or ".." in Path(r).parts:
         raise SlotError(f"{r} is outside the project; choose a --to folder inside it")
     slot.update({"state": "licensed", "file": r, "source": src.name,
@@ -649,7 +656,10 @@ def licence(slot, dest, src):
 
 def cmd_swap(a):
     data = load(a.file)
+    root = project_root(a)
     dest_dir = Path(a.to).expanduser()
+    if not dest_dir.is_absolute():
+        dest_dir = root / dest_dir
     if a.slot:
         s = data["slots"].get(a.slot)
         if s is None:
@@ -662,9 +672,9 @@ def cmd_swap(a):
         if not chosen(s):
             raise SlotError(f"{a.slot} has no chosen candidate")
         dest = install(a.slot, s, src, dest_dir, a.resize, a.dry_run)
-        print(f"{a.slot}: {src.name} -> {rel(dest)}{' (dry run)' if a.dry_run else ''}")
+        print(f"{a.slot}: {src.name} -> {rel(dest, root)}{' (dry run)' if a.dry_run else ''}")
         if not a.dry_run:
-            licence(s, dest, src)
+            licence(s, dest, src, root)
             save(a.file, data)
         return 0
     if a.file_path:
@@ -691,10 +701,10 @@ def cmd_swap(a):
             unresolved += 1
             print(f"{sid}: {exc}\n    pick one: slots.py swap --slot {sid} --file PATH")
             continue
-        print(f"{sid}: {found[0].name} -> {rel(dest)}{' (dry run)' if a.dry_run else ''}")
+        print(f"{sid}: {found[0].name} -> {rel(dest, root)}{' (dry run)' if a.dry_run else ''}")
         done += 1
         if not a.dry_run:
-            licence(s, dest, found[0])
+            licence(s, dest, found[0], root)
     if done and not a.dry_run:
         save(a.file, data)
     print(f"{done} swapped, {unresolved} left unchanged")
@@ -705,11 +715,12 @@ def cmd_swap(a):
 
 def cmd_check(a):
     data = load(a.file)
+    root = project_root(a)
     problems = []
     for sid, s in data["slots"].items():
         if s["state"] != "licensed":
             problems.append(f"slot {sid} is {s['state']}, not licensed")
-        elif not (Path(a.file).resolve().parent / s["file"]).is_file():
+        elif not (root / s["file"]).is_file():
             problems.append(f"slot {sid}: file {s['file']} is missing")
     for d in a.scan or []:
         root = Path(d)
@@ -734,6 +745,8 @@ def parser():
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--slots-file", dest="file", default=os.environ.get("ENVATO_SLOTS_FILE", DEFAULT_FILE),
                         help=f"the slot file (default {DEFAULT_FILE}, or $ENVATO_SLOTS_FILE)")
+    common.add_argument("--root", default=None,
+                        help="the project folder licensed files live under (default the current folder, or $ENVATO_SLOTS_ROOT)")
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", parents=[common]).set_defaults(fn=cmd_init)
