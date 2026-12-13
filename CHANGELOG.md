@@ -7,6 +7,13 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## Unreleased
+
+### Fixed
+
+- The picks bar no longer shows an empty text box on every page. The box only appears when there is
+  text to copy (#75).
+
 ## 0.10.0 (2026-12-13)
 
 This release brings the tool into line with Envato's terms, as far as we can tell from reading

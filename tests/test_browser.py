@@ -69,6 +69,9 @@ class PageInBrowser(unittest.TestCase):
         self.open(f"http://127.0.0.1:{self.port}/{PAGE}")
         self.js("localStorage.clear(); JSON.stringify(1)")
         self.open(f"http://127.0.0.1:{self.port}/{PAGE}")
+        # The copy box is hidden until there is something to copy, and hidden means it takes no space.
+        box = self.js("JSON.stringify(document.getElementById('pickText').getBoundingClientRect().height)")
+        self.assertEqual(box, 0)
         first = self.js("""(function(){
             var b = document.querySelectorAll('[data-pick]'); b[0].click(); b[1].click();
             return JSON.stringify({cards: document.querySelectorAll('.ds-media-card').length,
@@ -109,7 +112,7 @@ class PageInBrowser(unittest.TestCase):
             localStorage.clear();
             document.querySelectorAll('[data-pick]')[0].click();
             document.getElementById('sendPicks').click();
-            return JSON.stringify({box: !document.getElementById('pickText').hidden,
+            return JSON.stringify({box: document.getElementById('pickText').getBoundingClientRect().height > 0,
               text: document.getElementById('pickText').value});
         })()""")
         self.assertTrue(result["box"])

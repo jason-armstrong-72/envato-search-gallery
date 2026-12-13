@@ -43,7 +43,7 @@ class BuiltPage(unittest.TestCase):
     # The page's own rules beyond the recipe's body rules. Each one is something JA cannot express,
     # and each is written in its variables only: add one here only with a comment in PAGE_CSS saying why.
     OWN_RULES = [
-        "body", "h1, h2, h3, h4, p", ".t-display, .ds-prose h1",
+        "body", "h1, h2, h3, h4, p", "[hidden]", ".t-display, .ds-prose h1",
         '.ds-media-thumb img[data-ratio="wide"]', '.ds-media-thumb img[data-ratio="cover"]',
         "#picks", ".ds-media-card.is-picked",
         ".ds-media-thumb", "body[data-frame] .ds-media-thumb img[data-ratio]", ".frame", ".frame.is-wide",

@@ -384,6 +384,9 @@ PAGE_CSS = """body {
   line-height: var(--t-body-lh);
 }
 h1, h2, h3, h4, p { margin: 0; }
+/* The design system gives some components a display of their own (.ds-textarea is a block), and
+   that beats the browser's rule for the hidden attribute: hidden must always win. */
+[hidden] { display: none !important; }
 .t-display, .ds-prose h1 { overflow-wrap: anywhere; }
 /* A preview keeps the shape Envato serves it in: video covers are 16:9, and the cover images of
    templates, fonts, 3D and so on are 3:2. Photos keep the design system's 4:3. */
