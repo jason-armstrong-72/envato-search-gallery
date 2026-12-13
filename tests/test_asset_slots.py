@@ -718,5 +718,214 @@ class LiveLink(Helper):
         self.assertRegex(name(nearby="Caf\u00e9 & bar | x"), slots.SLOT_ID.pattern)
 
 
+
+
+ROW = "#how-it-works > div > div:nth-of-type(2) > div:nth-of-type({}) > div > div"
+
+
+class Style(Base):
+    """Issue 84: the style note, the avoid filter, the colour mapping and the search context."""
+
+    def style_file(self, style):
+        self.cli("init")
+        d = self.data()
+        d["style"] = style
+        return d
+
+    def test_style_validation(self):
+        good = [{}, {"aim": "calm, warm"}, {"avoid": ["halloween", "polygraph"]}, {"aim": "x" * 120, "avoid": ["a"] * 30},
+                {"avoid": ["y" * 40]}]
+        for st in good:
+            slots.validate({"version": 1, "slots": {}, "style": st})
+        bad = ["text", None, [], {"aim": 5}, {"aim": ""}, {"aim": "x" * 121}, {"aim": "a\nb"}, {"avoid": "halloween"},
+               {"avoid": ["a"] * 31}, {"avoid": [""]}, {"avoid": ["  "]}, {"avoid": ["y" * 41]}, {"avoid": [3]},
+               {"colour": "red"}, {"aim": "ok", "extra": 1}]
+        for st in bad:
+            with self.assertRaises(slots.SlotError, msg=str(st)):
+                slots.validate({"version": 1, "slots": {}, "style": st})
+
+    def test_style_command_sets_shows_and_clears(self):
+        self.cli("init")
+        self.assertEqual(self.cli("style")[1].strip(), "{}")
+        code, out, _ = self.cli("style", "--aim", "calm and warm", "--avoid", "Halloween, polygraph,halloween,")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.data()["style"], {"aim": "calm and warm", "avoid": ["halloween", "polygraph"]})
+        self.cli("style", "--aim", "bright")          # changes only the aim
+        self.assertEqual(self.data()["style"], {"aim": "bright", "avoid": ["halloween", "polygraph"]})
+        self.assertEqual(json.loads(self.cli("style")[1])["aim"], "bright")
+        code, _, err = self.cli("style", "--aim", "x" * 121)
+        self.assertEqual(code, 2)
+        self.assertEqual(self.data()["style"]["aim"], "bright")
+        self.assertEqual(self.cli("style", "--clear", "--aim", "x")[0], 2)
+        self.cli("style", "--clear")
+        self.assertNotIn("style", self.data())
+
+    def test_colour_mapping(self):
+        cases = {"#23272E": "black", "#C1B065": "yellow", "#98873D": "yellow", "#FFFFFF": "white", "#2E7DE6": "blue",
+                 "#000000": "black", "#808080": "grey", "#FF0000": "red", "#00A050": "green", "#6B3A1A": "brown",
+                 "#FF8800": "orange", "#8030D0": "purple", "#F4A6C0": "pink", "#10B0B0": "teal", "#FAFAFA": "white"}
+        for hexcode, name in cases.items():
+            self.assertEqual(slots.colour_name(hexcode), name, hexcode)
+        self.assertEqual(slots.palette_colours(["#23272E", "#C1B065", "#98873D", "#FFFFFF", "#000000"]),
+                         ["black", "yellow", "white"])
+        self.assertEqual(slots.palette_colours(None), [])
+
+    def fill_with(self, titles, *extra):
+        (self.dir / "in.json").write_text(json.dumps([make(i + 1, t) for i, t in enumerate(titles)]))
+        return self.cli("fill", "hero", "in.json", *extra)
+
+    def test_avoid_drops_whole_words_before_dedupe_and_limit(self):
+        self.put()
+        self.cli("style", "--avoid", "clown,security guard")
+        titles = ["Clown at a party", "Clowning around", "Two CLOWNS", "Security guards at a door", "A calm office", "Desk"]
+        code, out, _ = self.fill_with(titles)
+        self.assertEqual(code, 0)
+        self.assertEqual([c["title"] for c in self.data()["slots"]["hero"]["candidates"]], ["Clowning around", "A calm office", "Desk"])
+        self.assertIn("dropped 3", out)
+        self.assertIn("clown", out)
+        self.assertIn("security guard", out)
+        # the keep flag leaves them
+        self.fill_with(titles, "--keep-avoided")
+        self.assertEqual(len(self.data()["slots"]["hero"]["candidates"]), 6)
+        # dropped before the limit: 70 results of which 20 are avoided still fill 50, not 60 minus the drops
+        many = [make(i, "Clown" if i % 7 == 0 else f"Office {i}") for i in range(1, 71)]
+        (self.dir / "big.json").write_text(json.dumps(many))
+        self.cli("fill", "hero", "big.json")
+        got = self.data()["slots"]["hero"]["candidates"]
+        self.assertEqual(len(got), 60)
+        self.assertFalse(any(c["title"] == "Clown" for c in got))
+
+    def test_avoid_applies_to_append_and_all_dropped_is_an_error(self):
+        self.put()
+        self.cli("style", "--avoid", "polygraph")
+        code, out, _ = self.fill_with(["Polygraph test", "Open desk"], "--append")
+        self.assertEqual(code, 0)
+        self.assertIn("dropped 1", out)
+        code, _, err = self.fill_with(["Polygraph test"])
+        self.assertEqual(code, 2)
+        self.assertIn("polygraph", err)
+
+    def test_no_style_means_nothing_dropped(self):
+        self.put()
+        code, out, _ = self.fill_with(["Clown", "Desk"])
+        self.assertNotIn("dropped", out)
+
+    def test_neighbours_positive_and_negative(self):
+        slots_ = {f"card-{n}": {"page": "/", "selector": ROW.format(n)} for n in (1, 2, 3)}
+        slots_["pricing"] = {"page": "/", "selector": "#pricing > div > div:nth-of-type(2) > div:nth-of-type(1) > div > div"}
+        slots_["other-page"] = {"page": "/about", "selector": ROW.format(1)}
+        slots_["shallow"] = {"page": "/", "selector": "#how-it-works > div > div:nth-of-type(2)"}
+        slots_["no-selector"] = {"page": "/"}
+        self.assertEqual(slots.neighbour_ids(slots_, "/", ROW.format(1), "card-1"), ["card-2", "card-3"])
+        self.assertEqual(slots.neighbour_ids(slots_, "/", slots_["pricing"]["selector"], "pricing"), [])
+        self.assertEqual(slots.neighbour_ids(slots_, "/about", ROW.format(1), "other-page"), [])
+        self.assertEqual(slots.neighbour_ids(slots_, "/", "", None), [])
+
+    def rich(self):
+        """Three row slots: card-1 locked, card-2 accepted, card-3 draft, and a pricing slot."""
+        self.cli("init")
+        self.cli("style", "--aim", "calm", "--avoid", "halloween")
+        d = self.data()
+        d["palette"] = ["#23272E", "#C1B065", "#FFFFFF"]
+        titles = {1: "Warm candid cafe meeting with laptop", 2: "Friends laughing in a cafe", 3: "Hand on dashboard"}
+        for n in (1, 2, 3):
+            sl = slots.new_slot("Row", "q", "photos", {}, ROW.format(n), "/")
+            sl["candidates"] = [slots.candidates_from([make(10 * n + k, t)])[0]
+                                for k, t in enumerate([f"Spooky halloween mask {n}", f"Polygraph examiner {n}", titles[n]])]
+            sl["index"] = 2
+            d["slots"][f"card-{n}"] = sl
+        d["slots"]["card-1"]["state"] = "locked"
+        d["slots"]["card-2"]["state"] = "accepted"
+        d["slots"]["pricing"] = slots.new_slot("Pricing", "q", "photos", {}, "#pricing > div > div > div > div > div", "/")
+        self.file.write_text(json.dumps(d))
+        return d
+
+    def test_context_reuse_skip_and_tool(self):
+        self.rich()
+        code, out, err = self.cli("context", "card-3")
+        self.assertEqual(code, 0, err)
+        c = json.loads(out)
+        self.assertEqual((c["slot"], c["type"], c["tool"]), ("card-3", "photo", "search_photos"))
+        self.assertEqual(c["style"], {"aim": "calm", "avoid": ["halloween"]})
+        self.assertEqual(c["colors"], ["black", "yellow", "white"])
+        self.assertEqual(c["colorFilter"], ["yellow"])
+        self.assertEqual([n["slot"] for n in c["neighbours"]], ["card-1", "card-2"])
+        self.assertEqual([x["slot"] for x in c["chosen"]], ["card-1", "card-2"])
+        self.assertEqual(c["reuse"], ["warm", "candid", "cafe", "meeting", "laptop", "friends", "laughing"])
+        self.assertEqual(c["skip"], ["spooky", "halloween", "mask", "polygraph", "examiner"])   # card-3 is a draft, but its index moved past two
+        self.assertEqual(c["limits"], {"searchTerms": 60, "perPage": 20, "filters": ["orientation", "colors", "number_of_people"]})
+        c1 = json.loads(self.cli("context", "card-1")[1])
+        self.assertEqual(c1["chosen"][0]["slot"], "card-1")
+        self.assertEqual(c1["skip"], ["spooky", "halloween", "mask", "polygraph", "examiner"])
+        self.assertNotIn("warm", c1["skip"])
+        self.assertEqual(json.loads(self.cli("context", "pricing")[1])["reuse"], [])
+
+    def test_skip_leaves_out_reuse_words_and_caps(self):
+        d = self.rich()
+        d["slots"]["card-1"]["candidates"][0]["title"] = "Cafe table with coffee"   # passed, but "cafe" is a settled word
+        self.file.write_text(json.dumps(d))
+        c1 = json.loads(self.cli("context", "card-1")[1])
+        self.assertIn("coffee", c1["skip"])
+        self.assertNotIn("cafe", c1["skip"])
+        d["slots"]["card-1"]["candidates"][0]["title"] = " ".join(f"word{chr(97 + i)}" for i in range(20))
+        self.file.write_text(json.dumps(d))
+        c1 = json.loads(self.cli("context", "card-1")[1])
+        self.assertEqual(len(c1["skip"]), 12)
+
+    def test_context_types_and_notes(self):
+        self.rich()
+        d = self.data()
+        d["slots"]["pricing"]["type"] = "illustrations"
+        self.file.write_text(json.dumps(d))
+        c = json.loads(self.cli("context", "pricing")[1])
+        self.assertEqual((c["type"], c["tool"]), ("illustration", "search_graphics"))
+        self.assertIn("search_3d", c["note"])
+        self.assertEqual(json.loads(self.cli("context", "pricing", "--type", "video")[1])["tool"], "search_stock_video")
+        self.assertEqual(json.loads(self.cli("context", "pricing", "--type", "3d")[1])["tool"], "search_3d")
+
+    def test_context_for_a_slot_not_yet_made_and_unknown_errors(self):
+        self.rich()
+        code, out, _ = self.cli("context", "--page", "/", "--selector", ROW.format(4), "--type", "photo")
+        c = json.loads(out)
+        self.assertEqual((code, c["slot"], [n["slot"] for n in c["neighbours"]]), (0, None, ["card-1", "card-2", "card-3"]))
+        self.assertIn("warm", c["reuse"])
+        self.assertEqual(c["skip"], [])
+        code, out, err = self.cli("context", "nope")
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn("no slot nope", err)
+        self.assertEqual(self.cli("context")[0], 2)
+        self.assertEqual(self.cli("context", "--page", "/")[0], 2)
+
+
+class StyleWait(LiveLink):
+    def test_wait_hands_over_the_context_with_the_request(self):
+        self.cli("style", "--aim", "calm")
+        d = self.data()
+        d["slots"]["hero"].update(selector=ROW.format(1), page="/")
+        d["slots"]["hero"]["state"] = "locked"
+        self.file.write_text(json.dumps(d))
+        body = {"action": "more", "type": "photo", "brief": "more", "slot": "hero"}
+        self.call("POST", "/api/requests", body, {"Origin": self.ORIGIN})
+        code, out, err = self.cli("wait", "--port", str(self.port), "--timeout", "5")
+        self.assertEqual(code, 0, err)
+        r = json.loads(out)
+        self.assertEqual((r["action"], r["slot"], r["brief"]), ("more", "hero", "more"))   # the old shape is intact
+        self.assertEqual(r["context"]["slot"], "hero")
+        self.assertEqual(r["context"]["style"], {"aim": "calm"})
+        self.assertEqual(r["context"]["chosen"][0]["slot"], "hero")
+
+    def test_find_request_context_comes_from_the_target(self):
+        d = self.data()
+        d["slots"]["hero"].update(selector=ROW.format(1), page="/", state="locked")
+        self.file.write_text(json.dumps(d))
+        self.req(target=dict(self.TARGET, selector=ROW.format(2), page="/"), type="illustration")
+        code, out, err = self.cli("wait", "--port", str(self.port), "--timeout", "5")
+        self.assertEqual(code, 0, err)
+        c = json.loads(out)["context"]
+        self.assertEqual((c["slot"], c["tool"]), (None, "search_graphics"))
+        self.assertEqual([n["slot"] for n in c["neighbours"]], ["hero"])
+        self.assertTrue(c["reuse"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -28,6 +28,12 @@
   Licensed slots keep their own rule (crop and look only). The overlay disables every control while locked.
 - `palette` (top level, optional): up to 12 `#RRGGBB` colours the overlay offers as swatches for tint,
   shadows and highlights. Without it the overlay uses its own defaults.
+- `style` (top level, optional): the site's style note, `{"aim": "calm, warm, candid", "avoid": ["halloween",
+  "polygraph"]}`. Checked strictly on every write: only `aim` (text, 1 to 120 characters) and `avoid` (at most 30
+  words or short phrases of 1 to 40 characters) are allowed. `slots.py style [--aim T] [--avoid a,b] [--clear]`
+  sets and shows it. `slots.py fill` drops candidates whose title holds an avoid entry: the whole word or
+  phrase, any case, with a plain plural (`clown` drops "Clown" and "Clowns", not "Clowning" or "Clownfish"),
+  before the dedupe and the limit of 60, and prints how many and which. `--keep-avoided` keeps them.
 - `look` (per slot, optional, may be partial; a missing field means its default, shown above). Checked
   strictly on every write: unknown fields, wrong types, out-of-range numbers and any colour that is not
   `#RRGGBB` are refused.
@@ -53,6 +59,34 @@
 - "Project-relative" means relative to the project root: `--root`, else `$ENVATO_SLOTS_ROOT`, else the
   current folder. `swap` writes and records files from it and `check` looks for them there, so a slot
   file kept outside the project still agrees with itself.
+
+## The search context
+
+`slots.py context SLOT` (or `--page P --selector S` for a slot not made yet, `--type photo|illustration|video|3d`
+to override the slot's type) prints JSON, and `slots.py wait` adds the same thing to a request as `context`:
+
+```json
+{"slot": "card-3", "page": "/", "selector": "#how-it-works > div > ...", "type": "photo", "tool": "search_photos",
+ "note": "A brief that asks for 3D uses search_3d.",
+ "style": {"aim": "calm, warm", "avoid": ["halloween"]},
+ "colors": ["black", "yellow", "white"], "colorFilter": ["yellow"],
+ "neighbours": [{"slot": "card-1", "state": "locked", "title": "Warm candid cafe meeting"}],
+ "chosen": [{"slot": "card-1", "title": "Warm candid cafe meeting"}],
+ "reuse": ["warm", "candid", "cafe", "meeting"], "skip": ["spooky", "mask"],
+ "limits": {"searchTerms": 60, "perPage": 20, "filters": ["orientation", "colors", "number_of_people"]}}
+```
+
+- `colors` is the palette as Envato's colour values (`pink red orange yellow green teal blue purple brown
+  black grey white`) by hue, saturation and lightness, no repeats, palette order; `colorFilter` leaves out
+  black, white and grey.
+- `tool`: `photo` (and `photos`) `search_photos`, `illustration` `search_graphics`, `video` `search_stock_video`,
+  `3d` `search_3d`.
+- `neighbours`: slots on the same `page` with a `selector` of the same number of ` > ` segments that shares
+  its leading segments for at least half of them (and at least 2): one row of cards is one section.
+- `chosen`, `reuse`: the chosen candidate of the slot itself and of each neighbour that is locked, accepted or
+  licensed, and its title words (lowercase, without stop words, numbers and generic stock words, at most 12).
+- `skip`: title words of the candidates before this slot's `index` (the ones the person stepped past) that
+  are not in a chosen title, at most 12. Empty until the slot is settled or the index has moved.
 
 ## The helper
 

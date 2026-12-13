@@ -25,7 +25,11 @@ is `envato-slots.json` at the project root (`--slots-file` or `$ENVATO_SLOTS_FIL
 
 ## Steps
 
-1. `slots.py init`, then for each place `slots.py add <slot> --where "Home, hero" --query "..." --type photos`.
+1. `slots.py init`. Then set the site's **style note** once: ask the person for a few words on the look
+   they want and any words to keep out (or propose one from the site: what it is for, the mood, things
+   that would be wrong, such as "halloween" or "polygraph" for an access-control product) and save it with
+   `slots.py style --aim "calm, warm, candid" --avoid halloween,polygraph`. `slots.py style` shows it. Also set
+   the top-level `palette` to the brand colours. Then for each place `slots.py add <slot> --where "Home, hero" --query "..." --type photos`.
 2. Search with the `stock-asset-gallery` skill's tools (`search_photos` and so on) and save the
    tool output as it came back. Fetch **12 to 18 candidates per slot** (two or three result pages), so
    the person has plenty to choose from before they ever need to ask. `slots.py fill <slot> <file|->`
@@ -83,10 +87,14 @@ and **you answer it**: the Envato search tool is yours, and a local script canno
    `find` (a non-slot image: `target` has `page`, `selector`, `kind` img or background, `src`, `alt`,
    `nearby` and the rendered `width` and `height`) or `more` (an existing `slot`). Search Envato **only**
    for what the brief and the image's place ask for; never for anything else.
-3. Write **2 or 3 Envato queries** from the brief, the slot's shape (width and height: landscape,
-   portrait or square) and `nearby`; use the filters (orientation, category) the brief and shape suggest.
-   Run them and keep **12 to 18 results** (the `type` picks the tool: photo, video cover, illustration).
-   Save the tool output as it came back.
+3. Read the request's `context` (the same JSON as `slots.py context <slot>`, or `--page P --selector S` for
+   a new one) and follow `references/search-guide.md`. In short: turn the brief into a scene a camera can
+   capture, add the style `aim` to each query within 60 characters, run **2 or 3 wordings in parallel**
+   with the tool the context names (`search_photos`, `search_graphics`, `search_stock_video`, or `search_3d`
+   when the brief asks for 3D), put the `colorFilter` colours in `colors` on **one** of them only, and use
+   `reuse` words (and leave out `skip` words) so the result sits with the locked neighbours. Keep **12 to 18
+   results** per wording, weed them by title, and save the tool output as it came back. Never look at the
+   images. The `fill` in the next step drops titles with an avoid word and says how many.
 4. `more`: `slots.py fill <slot> <file> --append`. `find`: use the request's `suggest` as the slot id (the helper made it from the nearest heading or the alt text and
    checked it is unused; it is never a bare tag name), then
    `slots.py add <slot> --where "<page and place>" --query "<main query>" --selector "<target.selector>"
@@ -104,4 +112,4 @@ and **you answer it**: the Envato search tool is yours, and a local script canno
 The helper writes its token to `.envato-slots/token` (beside the slot file, 0600) each time it starts, and
 `wait`, `done` and `fail` read it from there: you never handle it. `slots.py requests` lists the queue.
 
-See `references/slot-file.md` for the file format and the helper's rules.
+See `references/search-guide.md` for how to search and `references/slot-file.md` for the file format and the helper's rules.

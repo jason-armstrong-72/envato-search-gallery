@@ -5,6 +5,8 @@ licensed files. Standard library only (Python 3.8+).
     slots.py init                                   create an empty envato-slots.json
     slots.py add SLOT --where TEXT --query TEXT     declare a slot
     slots.py fill SLOT FILE|- [--append]            candidates from raw MCP search output or a JSON list
+    slots.py style [--aim T] [--avoid a,b] [--clear]  set or show the site's style note
+    slots.py context SLOT | --page P --selector S   search context for Claude: style, colours, tool, neighbours, words
     slots.py list                                   every slot, its state, chosen candidate and crop
     slots.py accept SLOT                            mark accepted and print the Envato link
     slots.py serve [--port N] [--origin URL]        local helper the dev overlay talks to
@@ -229,11 +231,99 @@ def check_palette(p):
         _hex(c, "a palette colour")
 
 
+MAX_AIM = 120
+MAX_AVOID = 30
+MAX_AVOID_LEN = 40
+
+
+def check_style(st):
+    """The site's style note: {"aim": text, "avoid": [words]}. Nothing else is allowed."""
+    if not isinstance(st, dict) or set(st) - {"aim", "avoid"}:
+        raise SlotError("style must be an object with only aim and avoid")
+    if "aim" in st:
+        a = st["aim"]
+        if not isinstance(a, str) or not a.strip() or len(a) > MAX_AIM or CTRL.search(a):
+            raise SlotError(f"style.aim must be text of 1 to {MAX_AIM} characters")
+    if "avoid" in st:
+        v = st["avoid"]
+        if not isinstance(v, list) or len(v) > MAX_AVOID:
+            raise SlotError(f"style.avoid must be a list of at most {MAX_AVOID} words")
+        for w in v:
+            if not isinstance(w, str) or not w.strip() or len(w) > MAX_AVOID_LEN or CTRL.search(w):
+                raise SlotError(f"each style.avoid entry must be text of 1 to {MAX_AVOID_LEN} characters")
+
+
+def avoid_pattern(word):
+    """Whole word or phrase, any case, with an optional plain plural: "clown" drops "Clown" and "clowns" but
+    not "clowning" or "clownfish"; "security guard" drops "Security Guards"."""
+    parts = [re.escape(p) for p in word.lower().split()]
+    return re.compile(r"(?<![a-z0-9])" + r"\s+".join(parts) + r"s?(?![a-z0-9])", re.IGNORECASE)
+
+
+def avoided(title, patterns):
+    """The avoid words (as written in the note) found in a title."""
+    return [w for w, pat in patterns if pat.search(title)]
+
+
+NEUTRAL = ("black", "white", "grey")
+
+
+def colour_name(hexcode):
+    """Envato's colors filter value nearest a #RRGGBB colour: pink red orange yellow green teal blue purple
+    brown black grey white."""
+    h = hexcode.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    hi, lo = max(r, g, b), min(r, g, b)
+    light, d = (hi + lo) / 2, hi - lo
+    sat = 0 if d == 0 else d / (1 - abs(2 * light - 1)) if 0 < light < 1 else 0
+    if light <= 0.08:
+        return "black"
+    if light >= 0.95:
+        return "white"
+    if sat < 0.15 or (light < 0.2 and sat < 0.35):
+        return "black" if light < 0.2 else "white" if light > 0.88 else "grey"
+    if hi == r:
+        hue = 60 * (((g - b) / d) % 6)
+    elif hi == g:
+        hue = 60 * ((b - r) / d + 2)
+    else:
+        hue = 60 * ((r - g) / d + 4)
+    if 10 <= hue < 50 and light < 0.4:
+        return "brown"
+    if hue < 15 or hue >= 345:
+        return "pink" if light > 0.75 else "red"
+    if hue < 40:
+        return "orange"
+    if hue < 70:
+        return "yellow"
+    if hue < 165:
+        return "green"
+    if hue < 195:
+        return "teal"
+    if hue < 255:
+        return "blue"
+    if hue < 290:
+        return "purple"
+    return "pink"
+
+
+def palette_colours(palette):
+    """The palette as Envato colour names: no repeats, palette order."""
+    out = []
+    for c in palette or []:
+        n = colour_name(c)
+        if n not in out:
+            out.append(n)
+    return out
+
+
 def validate(data):
     if not isinstance(data, dict) or data.get("version") != VERSION or not isinstance(data.get("slots"), dict):
         raise SlotError(f"not a version {VERSION} slot file")
     if "palette" in data:
         check_palette(data["palette"])
+    if "style" in data:
+        check_style(data["style"])
     for sid, s in data["slots"].items():
         if not SLOT_ID.fullmatch(sid):
             raise SlotError(f"bad slot id {sid!r}: use lowercase letters, digits and hyphens")
@@ -340,8 +430,11 @@ def cmd_add(a):
     print(f"{'updated' if old else 'added'} slot {a.slot}")
 
 
-def candidates_from(raw):
-    """Candidates from a JSON list of {title, author, link, img}, or raw MCP search output."""
+def candidates_from(raw, avoid=(), dropped=None):
+    """Candidates from a JSON list of {title, author, link, img}, or raw MCP search output. Results whose title
+    holds a word in `avoid` are dropped first, before the dedupe and the limit; `dropped` (a list) collects
+    (title, words)."""
+    patterns = [(w, avoid_pattern(w)) for w in avoid]
     if isinstance(raw, dict) and isinstance(raw.get("candidates"), list):
         raw = raw["candidates"]
     if isinstance(raw, list) and raw and all(isinstance(r, dict) and "link" in r for r in raw):
@@ -350,6 +443,11 @@ def candidates_from(raw):
         items = build_gallery.extract_mcp(raw)
     out, seen = [], set()
     for it in items:
+        words = avoided(plain(it.get("title", "")), patterns) if patterns else []
+        if words:
+            if dropped is not None:
+                dropped.append((plain(it.get("title", "")), words))
+            continue
         link = str(it.get("link", "")).strip()
         c = {"id": item_id(link) or "", "title": plain(it.get("title", "")), "author": plain(it.get("author", "")),
              "link": link, "img": str(it.get("img", "")).strip()}
@@ -358,6 +456,9 @@ def candidates_from(raw):
             seen.add(c["id"])
             out.append(c)
     if not out:
+        if dropped:
+            raise SlotError(f"all {len(dropped)} results held a word to avoid ({', '.join(sorted({w for _, ws in dropped for w in ws}))}): "
+                            "search again, or use --keep-avoided")
         raise SlotError("no results with a link and a preview found in that input")
     return out[:MAX_CANDIDATES]
 
@@ -370,12 +471,16 @@ def cmd_fill(a):
     if slot["state"] == "licensed":
         raise SlotError(f"{a.slot} is licensed; it cannot be refilled")
     text = sys.stdin.read() if a.input == "-" else Path(a.input).read_text(encoding="utf-8")
+    avoid = [] if a.keep_avoided else data.get("style", {}).get("avoid", [])
+    dropped = []
     try:
-        cands = candidates_from(json.loads(text))
+        cands = candidates_from(json.loads(text), avoid, dropped)
     except (ValueError, AttributeError, TypeError, RecursionError) as exc:
         if isinstance(exc, SlotError):
             raise
         raise SlotError(f"could not read that input: {exc}")
+    if dropped:
+        print(f"{a.slot}: dropped {len(dropped)} for a word to avoid ({', '.join(sorted({w for _, ws in dropped for w in ws}))})")
     if a.append:  # more pages for the same slot: add the new ones, change nothing else
         have = {c["id"] for c in slot["candidates"]}
         new = [c for c in cands if c["id"] not in have]
@@ -425,6 +530,132 @@ def cmd_accept(a):
     s["state"] = "accepted"
     save(a.file, data)
     print(f"{a.slot} accepted. License and download it on Envato, then run swap:\n{c['link']}")
+
+
+def cmd_style(a):
+    data = load(a.file)
+    if a.clear and (a.aim is not None or a.avoid is not None):
+        raise SlotError("--clear stands alone")
+    if a.clear:
+        data.pop("style", None)
+    elif a.aim is not None or a.avoid is not None:
+        st = dict(data.get("style", {}))
+        if a.aim is not None:
+            st["aim"] = plain(a.aim)
+        if a.avoid is not None:
+            words = []
+            for w in a.avoid.split(","):
+                w = plain(w).lower()
+                if w and w not in words:
+                    words.append(w)
+            st["avoid"] = words
+        data["style"] = st
+    else:
+        print(json.dumps(data.get("style", {}), ensure_ascii=False))
+        return
+    save(a.file, data)
+    print(json.dumps(data.get("style", {}), ensure_ascii=False))
+
+
+# ---- search context -----------------------------------------------------------------------------
+
+LOCKED = ("locked", "accepted", "licensed")
+MAX_WORDS = 12
+LIMITS = {"searchTerms": 60, "perPage": 20, "filters": ["orientation", "colors", "number_of_people"]}
+STOP = set("""a an the and or of in on at to for with from by as is are be it its this that these those into onto over under
+near out up down off than then too very more most some any all one two three four five six photo photos image images
+picture pictures stock shot view concept concepts background backgrounds young happy beautiful modern new old big small
+close closeup copy space isolated white black front side top bottom front-view high low""".split())
+TOOLS = {"photo": "search_photos", "illustration": "search_graphics", "video": "search_stock_video", "3d": "search_3d"}
+KINDS = {"photos": "photo", "photo": "photo", "illustration": "illustration", "illustrations": "illustration",
+         "graphic": "illustration", "graphics": "illustration", "video": "video", "videos": "video", "3d": "3d"}
+
+
+def kind_of(text):
+    return KINDS.get(str(text or "").strip().lower(), "photo")
+
+
+def title_words(title):
+    """Lowercase words of a title worth searching with: no stop words, no numbers, at least 3 letters."""
+    return [w for w in re.findall(r"[a-z0-9]+", str(title).lower()) if len(w) >= 3 and not w.isdigit() and w not in STOP]
+
+
+def uniq(words, cap=MAX_WORDS):
+    out = []
+    for w in words:
+        if w not in out:
+            out.append(w)
+    return out[:cap]
+
+
+def neighbour_ids(slots_, page, selector, exclude=None):
+    """Slots on the same page in the same section as a selector. The rule: split both on " > "; the same number
+    of segments (at least 3), and a shared run of leading segments covering at least half of them (and at
+    least 2). Three cards in one row, `#how-it-works > div > div:nth-of-type(2) > div:nth-of-type(N) > div > div`
+    for N 1 to 3, share 3 of 6 segments, so they are neighbours; a slot under `#pricing` shares none."""
+    mine = [x.strip() for x in selector.split(" > ")] if selector else []
+    if len(mine) < 3:
+        return []
+    out = []
+    for sid, sl in slots_.items():
+        sel = sl.get("selector")
+        if sid == exclude or not sel or sl.get("page", "") != page:
+            continue
+        other = [x.strip() for x in sel.split(" > ")]
+        if len(other) != len(mine) or other == mine:
+            continue
+        shared = 0
+        while shared < len(mine) and mine[shared] == other[shared]:
+            shared += 1
+        if shared >= max(2, (len(mine) + 1) // 2):
+            out.append(sid)
+    return out
+
+
+def search_context(data, slot_id=None, page="", selector="", kind=None):
+    slots_ = data["slots"]
+    own = slots_.get(slot_id) if slot_id else None
+    if slot_id and own is None:
+        raise SlotError(f"no slot {slot_id}")
+    if own:
+        page, selector = own.get("page", ""), own.get("selector", "")
+    kind = kind_of(kind or (own or {}).get("type"))
+    style = data.get("style", {})
+    colours = palette_colours(data.get("palette"))
+    neighbours = neighbour_ids(slots_, page, selector, slot_id)
+    picked = []  # (slot id, title) of what the person settled on: this slot first, then the neighbours
+    for sid in ([slot_id] if own else []) + neighbours:
+        sl = slots_[sid]
+        c = chosen(sl)
+        if sl["state"] in LOCKED and c:
+            picked.append((sid, c["title"]))
+    reuse = uniq(w for _, t in picked for w in title_words(t))
+    skip = []
+    if own and (own["state"] in LOCKED or own["index"] > 0):
+        keep = set(title_words(" ".join(t for _, t in picked)))
+        passed = own["candidates"][:own["index"]]
+        skip = uniq(w for c in passed for w in title_words(c["title"]) if w not in keep)
+    ctx = {"slot": slot_id, "page": page, "selector": selector, "type": kind, "tool": TOOLS[kind],
+           "style": style, "colors": colours, "colorFilter": [c for c in colours if c not in NEUTRAL],
+           "neighbours": [{"slot": sid, "state": slots_[sid]["state"], "title": (chosen(slots_[sid]) or {}).get("title")
+                           if slots_[sid]["state"] in LOCKED else None} for sid in neighbours],
+           "chosen": [{"slot": sid, "title": t} for sid, t in picked], "reuse": reuse, "skip": skip, "limits": LIMITS}
+    if kind == "photo":
+        ctx["note"] = "A brief that asks for 3D uses search_3d."
+    elif kind == "illustration":
+        ctx["note"] = "A brief that asks for 3D uses search_3d, not search_graphics."
+    return ctx
+
+
+def cmd_context(a):
+    data = load(a.file)
+    if a.slot:
+        ctx = search_context(data, a.slot, kind=a.type)
+    elif a.page and a.selector:
+        ctx = search_context(data, None, a.page, a.selector, a.type)
+    else:
+        raise SlotError("give a slot, or --page and --selector for one that does not exist yet")
+    print(json.dumps(ctx, ensure_ascii=False, indent=2))
 
 
 # ---- the helper the overlay talks to ---------------------------------------------------------
@@ -926,6 +1157,18 @@ def cmd_serve(a):
 
 # ---- Claude's side of the queue ----------------------------------------------------------------
 
+def request_context(path, req):
+    """The search context for a request, so Claude needs no second call. A problem is reported, not raised."""
+    try:
+        data = load(path)
+        if req.get("action") == "more":
+            return search_context(data, req.get("slot"), kind=req.get("type"))
+        t = req.get("target") or {}
+        return search_context(data, None, t.get("page", ""), t.get("selector", ""), req.get("type"))
+    except SlotError as exc:
+        return {"error": str(exc)}
+
+
 def cmd_wait(a):
     qdir = queue_dir(a.file)
     deadline = time.time() + a.timeout
@@ -943,7 +1186,9 @@ def cmd_wait(a):
         try:
             with urllib.request.urlopen(req, timeout=min(40, max(1, int(left))) + 15) as r:
                 if r.status == 200:
-                    print(json.dumps(json.loads(r.read().decode("utf-8"))["request"], ensure_ascii=False), flush=True)
+                    req = json.loads(r.read().decode("utf-8"))["request"]
+                    req["context"] = request_context(a.file, req)
+                    print(json.dumps(req, ensure_ascii=False), flush=True)
                     return 0
         except urllib.error.HTTPError as exc:
             if exc.code == 403:
@@ -1202,7 +1447,19 @@ def parser():
     s.add_argument("slot")
     s.add_argument("input", help="a file or - for stdin: raw MCP search output, or a JSON list")
     s.add_argument("--append", action="store_true", help="add these to the slot's candidates (deduped by item code) and change nothing else")
+    s.add_argument("--keep-avoided", action="store_true", help="keep results whose title holds a word from the style note's avoid list")
     s.set_defaults(fn=cmd_fill)
+    s = sub.add_parser("style", parents=[common])
+    s.add_argument("--aim", help="the look in a few words (at most 120 characters)")
+    s.add_argument("--avoid", help="comma separated words or short phrases to keep out of results")
+    s.add_argument("--clear", action="store_true", help="remove the style note")
+    s.set_defaults(fn=cmd_style)
+    s = sub.add_parser("context", parents=[common])
+    s.add_argument("slot", nargs="?")
+    s.add_argument("--page", help="for a slot that does not exist yet: the page path")
+    s.add_argument("--selector", help="for a slot that does not exist yet: the element's CSS path")
+    s.add_argument("--type", help="photo, illustration or video (default: the slot's type)")
+    s.set_defaults(fn=cmd_context)
     sub.add_parser("list", parents=[common]).set_defaults(fn=cmd_list)
     s = sub.add_parser("accept", parents=[common])
     s.add_argument("slot")

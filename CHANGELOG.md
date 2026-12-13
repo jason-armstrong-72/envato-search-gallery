@@ -9,6 +9,20 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: searches that follow the site's style (#84)
+
+- A slot file can carry a style note: an aim in a few words and a list of words to avoid. Claude asks for one
+  (or proposes one from the site) when it sets a site up. `slots.py style` sets and shows it, and a note of the
+  wrong shape is refused.
+- `slots.py fill` drops results whose title holds a word to avoid and says how many it dropped (`--keep-avoided`
+  keeps them).
+- The site's palette becomes Envato's colour filter, used on one search per request.
+- `slots.py context` (and every request Claude receives) gives the style, the colours, the right search tool for
+  photo, illustration, video or 3D, the neighbouring slots in the same section, the words from locked or
+  accepted choices to reuse, and the words from candidates the person passed to skip.
+- A new search guide shows how to turn an abstract brief into a scene a camera can capture, and the limits of
+  Envato search. Claude never looks at the images, so a look is matched from titles and choices only.
+
 ### Added: asset slots, find options and a live link to Claude (#81)
 
 - Any image or CSS background image that is not a slot gets a "Find options" chip on hover in
