@@ -339,5 +339,12 @@
     fetch(BASE + '/slots.json').then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(start).catch(function (e) { console.warn('asset-slots: helper not reachable at ' + BASE + ' (' + e.message + ')'); });
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+  // Wait until the page has loaded and gone idle before touching it: a framework such as React or
+  // Next hydrates the server's HTML after the scripts run, and changing a slot's styles before that
+  // makes it report a hydration mismatch.
+  function later() {
+    if (window.requestIdleCallback) window.requestIdleCallback(boot, { timeout: 1500 });
+    else setTimeout(boot, 300);
+  }
+  if (document.readyState === 'complete') later(); else window.addEventListener('load', later);
 })();
