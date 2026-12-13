@@ -12,14 +12,16 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 ### Added: keep one visual style across a site (#102)
 
 - The style note can hold a look for photos and one for illustrations: a medium (flat vector, isometric), a few
-  words and the search filters to use. Set it with `slots.py style --look`.
-- `slots.py query "scene" --type illustration` gives 2 or 3 wordings within the 60 character search limit, with
-  the look and filters added.
-- Once you lock an image, results by the same author, or with the same style words in the title, come first for
-  the other slots of that type, and each is marked with why. `fill` says how many are by a locked author;
-  `--no-rank` turns it off. The context names locked authors, series and style words.
+  words and the search filters to use. Set it with `slots.py style --look`. Real searches showed that without a
+  look most illustration titles carry no style at all, so Claude proposes one at setup.
+- `slots.py query "scene" --type illustration` gives up to 3 wordings within the 60 character search limit, with
+  the look and filters added (the site-wide aim is left out when the type has its own look). `--pack` adds a
+  wording with `part_of_pack`, which narrows results to one or two large libraries.
+- Once you lock an image, results by the same author that also show the locked style words come first, then
+  style matches by other authors, then the same author alone, then the rest. Each is marked with why. Ranking
+  happens before the 60 candidate limit. `fill` says how many are by a locked author; `--no-rank` turns it off.
 - Still no looking at the images: style comes from titles, authors, filters and your choices only. The search
-  guide explains the method, its limits and Envato's terms.
+  guide explains the method, its limits and what 280 real results showed.
 
 ### Added: license every chosen image in one pass (#83)
 

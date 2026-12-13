@@ -108,7 +108,8 @@ and **you answer it**: the Envato search tool is yours, and a local script canno
    `reuse` words (and leave out `skip` words) so the result sits with the locked neighbours. Keep **12 to 18
    results** per wording, weed them by title, and save the tool output as it came back. Never look at the
    images: Envato's terms do not address a model viewing a preview, and this tool takes the strict reading;
-   style comes from titles, authors, filters and the person's choices. Build the wordings with
+   style comes from titles, authors, filters and the person's choices. Without a look for the type, propose one to the
+   person and set it (`slots.py style --look`). Build the wordings with
    `slots.py query "<scene>" --type <type>` and hold one style as the guide's "Holding one style across a site"
    says. The `fill` in the next step drops titles with an avoid word, ranks locked authors first, and says how many.
 4. `more`: `slots.py fill <slot> <file> --append`. `find`: use the request's `suggest` as the slot id (the helper made it from the nearest heading or the alt text and

@@ -75,11 +75,13 @@
 
 A candidate may carry `why`: `author` (same author as a locked image of that type), `series` (title shares a
 locked author's two-word-or-longer prefix or suffix) or `terms` (shares a style term such as flat, isometric,
-candid). Anything else is refused; it is absent when nothing matched. `fill` sets it and orders by it: author
-(most locked first), series, terms, then the rest, each group in arrival order. The slot's own choice is left
-out of the lock so a refill never moves it, `--append` ranks only the new results, and `--no-rank` skips it.
+candid). Anything else is refused; it is absent when nothing matched. `fill` sets it and orders by it: (1) a locked author and a locked style term or series, (2) a term or series
+without the author, (3) a locked author with no matching term, (4) the rest; with no locked terms at all an
+author alone is group 1. Each group is in arrival order, and ranking happens before the 60 candidate cut. The
+slot's own choice is left out of the lock so a refill never moves it, `--append` ranks only the new results, and
+`--no-rank` skips it.
 The context's `lock` key: `authors` (with counts), `medium`, `mediumFrom`, `terms`, `series`, `packWords`,
-`source`, `filters`, `suffix`.
+`source`, `filters`, `suffix`, and a `hint` when the type has no look.
 
 ## The search context
 

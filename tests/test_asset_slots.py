@@ -1062,9 +1062,21 @@ class StyleLock(Base):
             self.assertEqual(w["filters"]["categories"], "Illustrations")
             self.assertTrue(w["filters"]["is_vector"])
             self.assertNotIn("colors", w["filters"])
-        self.assertEqual(sum("part_of_pack" in w["filters"] for w in out["wordings"]), 1)
+        self.assertEqual(sum("part_of_pack" in w["filters"] for w in out["wordings"]), 0)    # only with --pack
+        self.assertNotIn("calm", " ".join(w["searchTerms"] for w in out["wordings"]))     # a look for the type: no site-wide aim
+        self.assertNotIn("hint", out)
+        packed = json.loads(self.cli("query", "dna lab", "--type", "illustration", "--pack")[1])["wordings"]
+        self.assertEqual(sum("part_of_pack" in w["filters"] for w in packed), 1)
+        self.assertEqual(json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])["wordings"][1]["searchTerms"],
+                         "dna lab flat vector")                                             # the second wording: medium only
         short = json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])["wordings"]
         self.assertEqual(short[0]["searchTerms"], "dna lab flat vector warm gold")
+        d["style"] = {"aim": "calm, warm"}                                                  # no look for illustration: aim and a hint
+        self.file.write_text(json.dumps(d))
+        nolook = json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])
+        self.assertIn("calm", " ".join(w["searchTerms"] for w in nolook["wordings"]))
+        self.assertIn("--look illustration", nolook["hint"])
+        self.assertIn("hint", json.loads(self.cli("context", "open")[1])["lock"])
         self.assertEqual(self.cli("query", "x", "--type", "video")[0], 2)
         self.assertEqual(self.cli("query", "  ")[0], 2)
         bare = Path(self.dir / "bare")
@@ -1082,14 +1094,32 @@ class StyleLock(Base):
         self.site()
         items = [self.mk(10, "Plain office", "z1"), self.mk(11, "Flat Cartoon Team", "z2"), self.mk(12, "Office work", "hoangpts"),
                  self.mk(13, "Another thing", "z3"), self.mk(14, "Vector Desk", "z4"), self.mk(15, "Third by author", "hoangpts"),
-                 self.mk(16, "Female Scientist Doing Lab Things", "z5")]
+                 self.mk(16, "Female Scientist Doing Lab Things", "z5"), self.mk(17, "Flat Hero", "hoangpts")]
         code, out, _ = self.fill_list("open", items)
         self.assertEqual(code, 0)
         cs = self.data()["slots"]["open"]["candidates"]
-        self.assertEqual([c["title"] for c in cs], ["Office work", "Third by author", "Female Scientist Doing Lab Things",
-                                                    "Flat Cartoon Team", "Plain office", "Another thing", "Vector Desk"])   # vector is not a locked term
-        self.assertEqual([c.get("why") for c in cs], ["author", "author", "series", "terms", None, None, None])
-        self.assertIn("2 by a locked author, 2 match the look, 3 other", out)
+        # 1 author and a locked term, 2 term or series without the author, 3 author alone, 4 the rest (vector is not a locked term)
+        self.assertEqual([c["title"] for c in cs], ["Flat Hero", "Flat Cartoon Team", "Female Scientist Doing Lab Things",
+                                                    "Office work", "Third by author", "Plain office", "Another thing", "Vector Desk"])
+        self.assertEqual([c.get("why") for c in cs], ["author", "terms", "series", "author", "author", None, None, None])
+        self.assertIn("3 by a locked author (1 also match the look), 2 more match the look, 3 other", out)
+
+    def test_author_alone_leads_when_the_lock_has_no_terms(self):
+        d = self.site()
+        d["slots"]["a"]["candidates"][0]["title"] = "Plain one"
+        d["slots"]["b"]["candidates"][0]["title"] = "Plain two"
+        self.file.write_text(json.dumps(d))
+        self.fill_list("open", [self.mk(70, "Flat thing", "zz"), self.mk(71, "Whatever", "hoangpts")])
+        cs = self.data()["slots"]["open"]["candidates"]
+        self.assertEqual([c["title"] for c in cs], ["Whatever", "Flat thing"])      # no locked terms: nothing "matches"
+        self.assertEqual([c.get("why") for c in cs], ["author", None])
+
+    def test_ranking_happens_before_the_candidate_cut(self):
+        self.site()
+        items = [self.mk(100 + i, f"Plain {i}", "zz") for i in range(70)] + [self.mk(300, "Late one", "hoangpts")]
+        self.fill_list("open", items)
+        cs = self.data()["slots"]["open"]["candidates"]
+        self.assertEqual((len(cs), cs[0]["title"]), (60, "Late one"))
 
     def test_most_locked_author_first_and_stable(self):
         d = self.site()
@@ -1178,6 +1208,7 @@ class StyleLock(Base):
         ctx = json.loads(self.cli("context", "hero")[1])
         self.assertEqual(ctx["lock"]["authors"], [])
         self.assertEqual(ctx["lock"]["filters"], {})
+        self.assertIn("hint", ctx["lock"])
 
 
 class StyleWait(LiveLink):

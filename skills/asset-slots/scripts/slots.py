@@ -533,7 +533,7 @@ def cmd_add(a):
     print(f"{'updated' if old else 'added'} slot {a.slot}")
 
 
-def candidates_from(raw, avoid=(), dropped=None):
+def candidates_from(raw, avoid=(), dropped=None, limit=MAX_CANDIDATES):
     """Candidates from a JSON list of {title, author, link, img}, or raw MCP search output. Results whose title
     holds a word in `avoid` are dropped first, before the dedupe and the limit; `dropped` (a list) collects
     (title, words)."""
@@ -563,7 +563,7 @@ def candidates_from(raw, avoid=(), dropped=None):
             raise SlotError(f"all {len(dropped)} results held a word to avoid ({', '.join(sorted({w for _, ws in dropped for w in ws}))}): "
                             "search again, or use --keep-avoided")
         raise SlotError("no results with a link and a preview found in that input")
-    return out[:MAX_CANDIDATES]
+    return out[:limit]
 
 
 def cmd_fill(a):
@@ -577,7 +577,7 @@ def cmd_fill(a):
     avoid = [] if a.keep_avoided else data.get("style", {}).get("avoid", [])
     dropped = []
     try:
-        cands = candidates_from(json.loads(text), avoid, dropped)
+        cands = candidates_from(json.loads(text), avoid, dropped, limit=10 ** 6)   # cut after ranking
     except (ValueError, AttributeError, TypeError, RecursionError) as exc:
         if isinstance(exc, SlotError):
             raise
@@ -590,6 +590,7 @@ def cmd_fill(a):
         if lock["authors"] or lock["terms"]:
             cands, counts = rank_candidates(cands, lock)
             note = rank_line(counts)
+    cands = cands[:MAX_CANDIDATES]
     if a.append:  # more pages for the same slot: add the new ones, change nothing else
         have = {c["id"] for c in slot["candidates"]}
         new = [c for c in cands if c["id"] not in have]
@@ -870,30 +871,42 @@ def look_filters(data, kind, lock):
     return f
 
 
-def wordings(data, scene, kind):
-    """2 or 3 wordings to search, each within 60 characters, each with its filters. A type with no look and no
-    locked image yet gets the scene alone (plus the style aim)."""
+NO_LOOK_HINT = ("No {kind} look is set, so most titles carry no style signal. Propose one to the person and set it: "
+                "slots.py style --look {kind} --medium \"flat vector\" --words warm,gold" +
+                " --filter categories=Illustrations --filter is_vector=true")
+
+
+def has_look(data, kind):
+    look = data.get("style", {}).get("looks", {}).get(kind, {})
+    return bool(look.get("medium") or look.get("words"))
+
+
+def wordings(data, scene, kind, pack=False):
+    """1 to 3 wordings to search, each within 60 characters, each with its filters. With a look for the type: the
+    look's medium and words (never the site-wide aim). Without: the medium found in locked titles, and the aim."""
     lock = collect_lock(data, kind)
     look = data.get("style", {}).get("looks", {}).get(kind, {})
-    aim = data.get("style", {}).get("aim", "")
+    own = has_look(data, kind)
+    aim = "" if own else data.get("style", {}).get("aim", "")
     base = look_filters(data, kind, lock)
     colours = [c for c in palette_colours(data.get("palette")) if c not in NEUTRAL]
     medium, words = lock["medium"], look.get("words", [])
     extra_terms = [t for t in lock["terms"] if t not in style_terms(medium)]
     room = len(medium) + 1 if medium else 0
     plans = [(build_query(scene, medium, *words, reserve=room), dict(base)),
-             (build_query(scene, medium, *extra_terms, *words[:1], reserve=room), dict(base)),
-             (build_query(scene, *words, aim, reserve=len(" ".join(words)) + 1 if words else 0), dict(base))]
+             (build_query(scene, medium, reserve=room), dict(base)),
+             (build_query(scene, *extra_terms, *words, aim, reserve=len(" ".join(extra_terms + words)) + 1), dict(base))]
     if kind == "photo" and colours:
         plans[0][1].setdefault("colors", colours[0] if len(colours) == 1 else colours)
+    if pack and kind == "illustration":   # narrows to one or two big libraries: only when asked
+        plans.append((plans[0][0], dict(base, part_of_pack=True)))
     out, seen = [], set()
     for q, f in plans:
-        if q and q.lower() not in seen:
-            seen.add(q.lower())
+        key = (q.lower(), json.dumps(f, sort_keys=True))
+        if q and key not in seen:
+            seen.add(key)
             out.append({"searchTerms": q, "length": len(q), "filters": f})
-    if kind == "illustration" and len(out) > 1:
-        out[1]["filters"].setdefault("part_of_pack", True)   # packs share a style: try it on one wording only
-    return out[:3]
+    return out[:4] if pack else out[:3]
 
 
 def cmd_query(a):
@@ -904,44 +917,53 @@ def cmd_query(a):
     scene = plain(a.scene)
     if not scene:
         raise SlotError("give the scene words to search for")
-    out = {"type": kind, "tool": TOOLS[kind], "limit": QUERY_MAX, "wordings": wordings(data, scene, kind)}
+    out = {"type": kind, "tool": TOOLS[kind], "limit": QUERY_MAX, "wordings": wordings(data, scene, kind, a.pack)}
+    if not has_look(data, kind):
+        out["hint"] = NO_LOOK_HINT.format(kind=kind)
     if len(out["wordings"]) < 2:
         out["note"] = "No look is set and nothing is locked for this type yet: set one with `slots.py style --look`, or lock an image first."
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
 def rank_candidates(cands, lock):
-    """Order candidates for consistency and record why on each (`why`, or none). The rule, in order: by a locked
-    author of this type (most locked images first); then in a locked series (a title starting or ending with a locked
-    author's shared phrase of two or more words) or sharing a style term with the locked look; then the rest. Each
-    group keeps the order the results came in. Returns (ordered list, counts)."""
+    """Order candidates for consistency and record why on each (`why`, or none). The rule, in order:
+    1. a locked author of this type AND a locked series or style term in the title (`author`; most locked first);
+    2. a locked series or style term without the author (`series` or `terms`);
+    3. a locked author with no matching term (`author`; most locked first);
+    4. the rest.
+    When the lock holds no style terms at all, a locked author alone ranks first (group 1) and group 3 is empty.
+    A series is a title starting or ending with a locked author's shared phrase of two or more words. Each group keeps
+    the order the results came in. Returns (ordered list, counts)."""
     boss = {a["author"].lower(): i for i, a in enumerate(lock["authors"])}
     phrases = [(h.get("prefix"), h.get("suffix")) for h in lock["series"]]
     terms = set(lock["terms"])
-    groups = {"author": [], "series": [], "terms": [], "": []}
+    groups = {1: [], 2: [], 3: [], 4: []}
     for c in cands:
         c = dict(c)
         c.pop("why", None)
         t = norm_title(c["title"])
         who = c.get("author", "").strip().lower()
+        series = any((pre and t.startswith(pre + " ")) or (suf and t.endswith(" " + suf)) for pre, suf in phrases)
+        termed = bool(terms and terms & set(style_terms(c["title"])))
         if who in boss:
-            why = "author"
-        elif any((pre and t.startswith(pre + " ")) or (suf and t.endswith(" " + suf)) for pre, suf in phrases):
-            why = "series"
-        elif terms and terms & set(style_terms(c["title"])):
-            why = "terms"
+            c["why"] = "author"
+            groups[1 if (series or termed or not terms) else 3].append((boss[who], c))
+        elif series or termed:
+            c["why"] = "series" if series else "terms"
+            groups[2].append((0, c))
         else:
-            why = ""
-        if why:
-            c["why"] = why
-        groups[why].append((boss.get(who, 0), c))
-    groups["author"].sort(key=lambda p: p[0])   # a stable sort: ties keep their arrival order
-    ordered = [c for k in ("author", "series", "terms", "") for _, c in groups[k]]
-    return ordered, {k: len(v) for k, v in groups.items()}
+            groups[4].append((0, c))
+    for g in (1, 3):
+        groups[g].sort(key=lambda p: p[0])   # a stable sort: ties keep their arrival order
+    ordered = [c for g in (1, 2, 3, 4) for _, c in groups[g]]
+    both = len(groups[1]) if terms else 0
+    return ordered, {"author": len(groups[1]) + len(groups[3]), "both": both, "match": len(groups[2]), "other": len(groups[4])}
 
 
 def rank_line(n):
-    return (f"{n['author']} by a locked author, {n['series'] + n['terms']} match the look, {n['']} other")
+    also = f" ({n['both']} also match the look)" if n["both"] else ""
+    return f"{n['author']} by a locked author{also}, {n['match']} more match the look, {n['other']} other"
+
 
 
 # ---- search context -----------------------------------------------------------------------------
@@ -1033,6 +1055,8 @@ def search_context(data, slot_id=None, page="", selector="", kind=None):
         look = style.get("looks", {}).get(kind, {})
         lock["suffix"] = cut_words(" ".join([lock["medium"], *look.get("words", [])]).strip(), 40)
         lock["howTo"] = "run `slots.py query \"<scene>\" --type " + kind + "` for the wordings; say in done how many results are by a locked author"
+        if not has_look(data, kind):
+            lock["hint"] = NO_LOOK_HINT.format(kind=kind)
         ctx["lock"] = lock
         ctx["limits"] = dict(LIMITS, filters=list(LOOK_FILTERS[kind]))
     if kind == "photo":
@@ -2210,6 +2234,7 @@ def parser():
     s = sub.add_parser("query", parents=[common])
     s.add_argument("scene", help="the scene words, as a camera would capture them")
     s.add_argument("--type", default="photo", help="photo or illustration (default photo)")
+    s.add_argument("--pack", action="store_true", help="illustrations: add one wording with part_of_pack (narrows to one or two big libraries)")
     s.set_defaults(fn=cmd_query)
     sub.add_parser("list", parents=[common]).set_defaults(fn=cmd_list)
     s = sub.add_parser("accept", parents=[common])
