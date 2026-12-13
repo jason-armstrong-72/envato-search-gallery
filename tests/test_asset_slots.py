@@ -1433,7 +1433,12 @@ class LicenseHelper(Base):
         reply = sk.recv(4096).decode()
         sk.close()
         self.assertIn(" 400 ", reply.split("\r\n")[0])
-        self.assertEqual((self.data()["slots"]["hero"]["state"], list((self.dir / ".envato-slots").glob("up-*"))), ("locked", []))
+        left = lambda: list((self.dir / ".envato-slots").glob("up-*"))
+        for _ in range(40):   # the helper answers first and removes its temporary folder a moment later
+            if not left():
+                break
+            time.sleep(0.05)
+        self.assertEqual((self.data()["slots"]["hero"]["state"], left()), ("locked", []))
 
     def test_webp_and_tiff_pass_their_magic_bytes(self):
         self.assertTrue(slots.magic_ok(".webp", b"RIFF\x10\x00\x00\x00WEBPVP8 "))
