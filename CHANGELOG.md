@@ -7,6 +7,13 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## Unreleased
+
+- New skill `asset-slots` (#78): try Envato previews in place on a page under construction with a
+  development-only overlay (cycle, crop, lock, accept), a local helper that saves the choices, `swap`
+  to bring in the licensed downloads, and `check` to block a production build while any slot is not
+  licensed. Previews are only hotlinked, never copied.
+
 ## 0.10.0 (2026-12-13)
 
 This release brings the tool into line with Envato's terms, as far as we can tell from reading
