@@ -116,7 +116,7 @@ and **you answer it**: the Envato search tool is yours, and a local script canno
    background) and, for production, the site's slot component (`SlotImage`) around the image so a licensed
    file ships. The dev server hot reloads, and the page opens the new slot's strip on its first candidate.
 5. Report: `slots.py done <id> --slot <slot> --added <N> --query "<main query>" [--message "..."]`. The
-   page shows "N added" and "Claude searched: <query>". If you cannot do it, `slots.py fail <id>
+   page shows "N added" and the query, with a search icon. If you cannot do it, `slots.py fail <id>
    --message "<why>"`. A request the person cancelled is never returned by `wait`, and `done` on one
    says so and records nothing.
 6. Tell the person in the chat, in one line, what you searched. Then **immediately start `slots.py wait`

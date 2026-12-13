@@ -9,6 +9,22 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Changed: a cleaner asset slots interface (#101)
+
+- Less small text. The slot count shows once (on the tabs and the tab on the left edge), not three times. Labels that
+  repeated their own options are gone ("Fit", "Tone", "Colour", "Type"), "Corner radius" is "Radius", and the
+  connection line is a dot with "Listening" or "Offline". Activity shows the query alone beside a search icon.
+- Helper sentences moved to a tooltip on a small info mark: the Position hint, the Find options sentence and the
+  Envato project name hint. Reset, Copy and the Find options chip on a page image are icons with a tooltip and keep
+  their names for screen readers. On a touch screen a tap on an info mark shows it; Reset and Find options keep their
+  words on a phone.
+- One tooltip for the whole overlay: it shows on hover and on keyboard focus for any control, stays in the window
+  and clear of the panel, and closes on Escape, scroll or moving away.
+- A small "Preview" mark stays on the corner of every watermarked preview, on desktop and phone, so the terms are
+  visible without a hover. A licensed slot has none.
+- Shorter status lines: "Locked", "Filled; page not marked yet", "All N in place" (the rest is a tooltip),
+  "Watching <folder>". Warnings, errors and the pop-up help are unchanged.
+
 ### Added: license every chosen image in one pass (#83)
 
 - The License tab now lists every locked or accepted slot, and every licensed one, with its picture and crop,
