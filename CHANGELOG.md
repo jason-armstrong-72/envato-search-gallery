@@ -30,6 +30,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 - The image drawer always returns to its natural height after overlapping resizes: a resize started from inside another one, or while a tool switch is fading, no longer leaves it at a fixed height or drops the switch (#117).
 
+- Tearing the overlay down (the `asp-teardown` event) now removes every listener, timer, observer and pending request it added to the page, so loading the script again starts clean and does not handle each event twice (#104).
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's
