@@ -2631,6 +2631,11 @@ class StylesPage(Base):
     def by(self, j):
         return {s["id"]: s for s in j["styles"]}
 
+    def test_an_explicit_false_turns_off_a_filter_the_medium_implies(self):
+        st = {"kind": "illustration", "medium": "flat vector", "filters": {"is_vector": False}}
+        self.assertEqual(slots.kind_filters("illustration", st, st["medium"]), {"categories": "Illustrations"})
+        self.assertEqual(slots.kind_filters("illustration", dict(st, filters={}), st["medium"]), {"categories": "Illustrations", "is_vector": True})
+
     def test_resolved_matches_kind_filters(self):
         j = self.get()[1]
         for sid, s in self.by(j).items():

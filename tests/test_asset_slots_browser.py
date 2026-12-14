@@ -2383,6 +2383,199 @@ class StylesTabInBrowser(unittest.TestCase):
         self.assertGreaterEqual(moved, 1, "at least one of the two changes should change the height")
 
 
+@unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
+class StylesPartBInBrowser(unittest.TestCase):
+    """Issue 118, part B: the style picker on each image, choosing images from the tab, labels on the page, resolved pills."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        cls.file = d / "envato-slots.json"
+        site = d / "site"
+        site.mkdir()
+        slots.save(cls.file, {"version": 1, "slots": {}})
+        data = slots.load(cls.file)
+        data.update(json.loads(json.dumps(STYLE_FILE)))
+        for sid, kind in (("one", "photos"), ("two", "photos"), ("three", "illustrations"), ("four", "photos")):
+            s = slots.new_slot("Home, " + sid, "q", kind, {})
+            s["candidates"] = [dict(make(i), id=slots.item_id(make(i)["link"])) for i in range(1, 5)]
+            data["slots"][sid] = s
+        data["slots"]["one"]["style"] = "moody"
+        data["slots"]["four"]["state"] = "locked"
+        slots.save(cls.file, data)
+        cls.page_port, cls.helper_port = StripInBrowser._free(), StripInBrowser._free()
+        cls.helper = slots.serve(cls.file, cls.helper_port, {f"http://127.0.0.1:{cls.page_port}"}, 3600)
+        threading.Thread(target=cls.helper.serve_forever, daemon=True).start()
+        page = PANEL_PAGE.replace("HELPER", str(cls.helper_port)).replace(
+            "<div class=tall></div>", '<div class=box><img id=d data-envato-slot="four" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" style="width:100%;height:100%"></div><div class=tall></div>')
+        (site / "index.html").write_text(page)
+        cls.web = http.server.ThreadingHTTPServer(("127.0.0.1", cls.page_port), functools.partial(Quiet, directory=str(site)))
+        threading.Thread(target=cls.web.serve_forever, daemon=True).start()
+        cls.env = {**os.environ, "AGENT_BROWSER_SESSION": f"styles-b-test-{os.getpid()}"}
+        cls.run_browser("open", f"http://127.0.0.1:{cls.page_port}/index.html")
+        cls.run_browser("set", "viewport", "1440", "900")
+        time.sleep(2)
+        cls.run_browser("eval", HELPERS)
+
+    tearDownClass = classmethod(StylesTabInBrowser.tearDownClass.__func__)
+    run_browser = classmethod(StripInBrowser.run_browser.__func__)
+    js = StripInBrowser.js
+    wait = StripInBrowser.wait
+    trace_check = KeepersInBrowser.trace_check
+    styles, until, click, editing, open_styles, open_editor = (StylesTabInBrowser.styles, StylesTabInBrowser.until, StylesTabInBrowser.click,
+                                                               StylesTabInBrowser.editing, StylesTabInBrowser.open_styles, StylesTabInBrowser.open_editor)
+
+    def open_slot(self, el_id, tool=None):
+        self.js(f"document.getElementById('{el_id}').click(); '1'")
+        self.wait(0.4)
+        if tool:
+            self.js(f"T.tool('{tool}'); '1'")
+            self.wait(0.6)
+
+    def slot_style(self, sid):
+        time.sleep(0.8)
+        return json.loads(self.file.read_text())["slots"][sid].get("style", "<follow>")
+
+    def picker(self):
+        return self.js("""JSON.stringify((function () { var s = T.q('#asp-root .asp-pks'); return {opts: Array.prototype.map.call(s.options, function (o) { return o.textContent; }), value: s.value,
+            disabled: s.disabled, name: T.q('#asp-root .asp-snm').textContent, tip: s.parentNode.dataset.tip || ''}; })())""")
+
+    def choose(self, sel, value):
+        self.js(f"var s = T.q('#asp-root {sel}'); s.value = {json.dumps(value)}; s.dispatchEvent(new Event('change', {{bubbles: true}})); '1'")
+
+    def test_01_the_picker_lists_the_kinds_styles_and_saves(self):
+        self.open_slot("b")
+        p = self.picker()
+        self.assertEqual(p["opts"], ["Candid (Default)", "Moody", "Default (Candid)", "No style"])
+        self.assertEqual((p["value"], p["name"], p["disabled"]), ("", "Home, two", False))
+        self.choose(".asp-pks", "moody")
+        self.assertEqual(self.slot_style("two"), "moody")
+        self.choose(".asp-pks", "none")
+        self.assertEqual(self.slot_style("two"), "none")
+        self.choose(".asp-pks", "")
+        self.assertEqual(self.slot_style("two"), "<follow>")
+        self.assertEqual(self.picker()["value"], "")
+
+    def test_02_the_picker_and_the_search_pane_stay_in_step(self):
+        self.open_slot("b", "search")
+        self.until("T.q('#asp-root .asp-sel') && T.q('#asp-root .asp-sel').value === 'cand'")
+        self.choose(".asp-pks", "moody")
+        self.until("T.q('#asp-root .asp-sel').value === 'moody'")
+        self.choose(".asp-sel", "none")
+        self.until("T.q('#asp-root .asp-pks').value === 'none'")
+        self.assertEqual(self.slot_style("two"), "none")
+        self.choose(".asp-pks", "")
+        self.until("T.q('#asp-root .asp-sel').value === 'cand'")
+        self.assertEqual(self.slot_style("two"), "<follow>")
+
+    def test_03_the_picker_is_off_when_the_image_is_locked(self):
+        self.open_slot("d")
+        p = self.picker()
+        self.assertEqual((p["disabled"], p["tip"]), (True, "Locked. Unlock to change the style."))
+        self.assertEqual(self.slot_style("four"), "<follow>")
+
+    def test_04_search_starts_from_the_resolved_pills_and_an_inferred_one_can_be_turned_off(self):
+        pressed = "JSON.stringify(T.qa('#asp-root .asp-crit .asp-pill[aria-pressed=\"true\"]').map(function (b) { return b.textContent; }))"
+        self.open_slot("c", "search")
+        self.until("T.q('#asp-root .asp-crit .asp-pill')")
+        self.assertIn("Vector only", self.js(pressed))
+        self.open_styles()
+        self.open_editor("flat")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-spills .asp-pill[data-crit=\"is_vector\"]').getAttribute('aria-pressed'))"), "true")
+        self.click('.asp-spills .asp-pill[data-crit="is_vector"]')
+        self.assertEqual(self.styles()["flat"]["filters"], {"is_vector": False})
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-spills .asp-pill[data-crit=\"is_vector\"]').getAttribute('aria-pressed'))"), "false")
+        self.click('[data-sa="back"]')
+        self.click("#asp-t0")                                       # away and back: the styles are fetched again
+        self.click("#asp-t3")
+        self.open_editor("flat")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-spills .asp-pill[data-crit=\"is_vector\"]').getAttribute('aria-pressed'))"), "false")
+        self.click('.asp-spills .asp-pill[data-crit="is_vector"]')    # on again: the explicit false goes
+        self.assertNotIn("filters", self.styles()["flat"])
+        self.click('.asp-spills .asp-pill[data-crit="is_vector"]')
+        self.click('[data-sa="back"]')
+        self.js("T.tool('search'); T.tool('search'); '1'")                # closed and opened again: built from the styles as they are now
+        self.wait(0.8)
+        self.until("T.q('#asp-root .asp-crit .asp-pill')")
+        self.assertNotIn("Vector only", self.js(pressed))
+
+    def test_05_labels_show_with_the_tab_open_and_move_nothing(self):
+        box = "JSON.stringify(['a', 'b', 'c', 'd'].map(function (i) { var r = document.getElementById(i).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(function (v) { return +v.toFixed(2); }).concat([document.documentElement.scrollHeight]); }))"
+        labels = "JSON.stringify(T.qa('.asp-pgst').map(function (l) { return [l.textContent, getComputedStyle(l).opacity, getComputedStyle(l).position]; }))"
+        self.js("T.esc(); '1'")
+        self.click("#asp-t0") if self.js("JSON.stringify(!!T.q('#asp-root .asp-rail[aria-expanded=\"true\"]'))") else None
+        self.open_styles()
+        self.click("#asp-t0")
+        time.sleep(0.6)
+        before = self.js(box)
+        self.assertTrue(all(l[1] == "0" for l in self.js(labels)))
+        self.click("#asp-t3")
+        time.sleep(0.6)
+        on = self.js(labels)
+        self.assertEqual([l[0] for l in on], ["Moody", "Candid (Default)", "Flat (Default)", "Candid (Default)"])
+        self.assertTrue(all(l[1] == "1" and l[2] == "absolute" for l in on))
+        self.assertEqual(self.js(box), before)
+        self.click("#asp-t1")
+        time.sleep(0.6)
+        self.assertTrue(all(l[1] == "0" for l in self.js(labels)))
+        self.assertEqual(self.js(box), before)
+        self.click("#asp-t3")
+        self.click(".asp-rail")
+        time.sleep(0.8)
+        self.assertTrue(all(l[1] == "0" for l in self.js(labels)))
+
+    def test_06_choose_images_adds_removes_dims_and_leaves_with_done(self):
+        self.open_styles()
+        self.open_editor("moody")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-simg .asp-sn').textContent)"), "1 image")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"pick\"]').textContent)"), "Choose images")
+        self.click('[data-sa="pick"]')
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root [data-sa=\"pick\"]').textContent, T.q('#asp-root .asp-sh').hidden, T.q('#asp-root .asp-sh').textContent])"),
+                         ["Done", False, "Click images to add or remove them"])
+        cls = "JSON.stringify(['a', 'b', 'c', 'd'].map(function (i) { var e = document.getElementById(i); return [e.classList.contains('asp-pk'), e.classList.contains('asp-pkoff'), e.title]; }))"
+        state = self.js(cls)
+        self.assertEqual([x[:2] for x in state], [[True, False], [True, False], [False, True], [False, True]])
+        self.assertIn("illustration", state[2][2])
+        self.assertIn("Locked", state[3][2])
+        self.assertTrue(self.js("JSON.stringify(T.qa('.asp-mbox').map(function (m) { return m.classList.contains('asp-dim'); }))") == [False, False, True, True])
+        self.assertEqual(self.js("JSON.stringify(T.qa('.asp-pvh').map(function (v) { return v.classList.contains('asp-pkon'); }))"), [True, False, False, False])
+        self.js("document.getElementById('b').click(); '1'")
+        self.assertEqual(self.slot_style("two"), "moody")
+        self.until("T.q('#asp-root .asp-simg .asp-sn').textContent === '2 images'")
+        self.assertEqual(self.js("JSON.stringify(T.qa('.asp-pvh').map(function (v) { return v.classList.contains('asp-pkon'); }))"), [True, True, False, False])
+        self.js("document.getElementById('b').click(); '1'")
+        self.assertEqual(self.slot_style("two"), "<follow>")
+        self.until("T.q('#asp-root .asp-simg .asp-sn').textContent === '1 image'")
+        self.js("document.getElementById('a').click(); '1'")
+        self.assertEqual(self.slot_style("one"), "<follow>")
+        self.until("T.q('#asp-root .asp-simg .asp-sn').textContent === '0 images'")
+        self.js("document.getElementById('c').click(); document.getElementById('d').click(); '1'")
+        self.assertEqual((self.slot_style("three"), self.slot_style("four")), ("<follow>", "<follow>"))
+        self.click('[data-sa="pick"]')
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root [data-sa=\"pick\"]').textContent, T.q('#asp-root .asp-sh').hidden])"), ["Choose images", True])
+        state = self.js(cls)
+        self.assertEqual([x[:2] for x in state], [[False, False]] * 4)
+        self.assertEqual(state[2][2], "")
+
+    def test_07_choosing_images_opens_and_closes_with_no_step_at_the_end(self):
+        self.open_styles()
+        self.open_editor("moody")
+        trace = ("var el = T.q('#asp-root .asp-panes'), out = [], t0 = performance.now(); window.__trace = out; "
+                 "(function f() { out.push(+el.getBoundingClientRect().height.toFixed(3)); if (performance.now() - t0 < 700) requestAnimationFrame(f); })();")
+        for what in ("choose", "done"):
+            self.js(f"{trace} T.q('#asp-root [data-sa=\"pick\"]').click(); '1'")
+            time.sleep(1.0)
+            samples = self.js("JSON.stringify(window.__trace)")
+            final = samples[-1]
+            n = next(i for i, v in enumerate(samples) if abs(v - final) < 0.01)
+            self.assertTrue(all(abs(v - final) < 0.01 for v in samples[n:]), f"{what}: something moved after the motion stopped")
+            self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-panes').style.height)"), "")
+            if abs(samples[0] - final) > 4:
+                self.assertGreaterEqual(len(samples), 8, f"{what}: the motion should span several frames")
+                self.trace_check(samples, what, final > samples[0])
+
+
 @unittest.skipUnless(BROWSER, "agent-browser is not installed: the license browser test is skipped")
 class LicenseInBrowser(unittest.TestCase):
     """Issue 83: the License tab, in a real headless browser. The tests run in order and share the page."""

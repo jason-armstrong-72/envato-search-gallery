@@ -1296,7 +1296,7 @@ def kind_filters(kind, style, medium=""):
     f.update((style or {}).get("filters", {}))
     if kind == "infographic":
         f["categories"] = "Infographics"
-    return f
+    return {k: v for k, v in f.items() if v is not False}   # a style's own false turns off a default (vector from the medium) and is never sent
 
 
 NO_STYLE_HINT = ("No {kind} style applies, so the search is the brief alone. Propose one to the person and set it: "
