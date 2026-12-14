@@ -81,18 +81,6 @@
     "retina_ready": "boolean",
     "sketch_files_included": "boolean"
   },
-  "3d": {
-    "categories": ["Models", "Pixelsquid", "Templates"],
-    "three_d_themes": ["Technology", "Characters", "Architecture", "Animals", "Design", "Seasons", "Nature", "Furniture", "Abstract", "Adventure", "Agriculture", "Arts", "Business", "Celebrations", "Construction", "Education", "Fashion", "Finance", "Food", "Gaming", "Health", "Kids", "Marketing", "Medical", "Military", "Places", "Retail", "Science", "Sports", "Tools and Appliances", "Transportation"],
-    "three_d_file_types": ["OBJ", "BLEND", "GLB", "FBX", "GLTF", "SPLINE"],
-    "min_polycount": "integer, 0-50,000,000+",
-    "max_polycount": "integer, 0-50,000,000+",
-    "three_d_has_animation": "boolean",
-    "three_d_has_interaction": "boolean",
-    "three_d_has_textures": "boolean",
-    "three_d_rigging": "boolean",
-    "part_of_pack": "boolean"
-  },
   "add-ons": {
     "categories": ["Actions and Presets", "Brushes", "Layer Styles", "Palettes"],
     "add_ons_applications_supported": ["Adobe Photoshop", "Adobe Lightroom", "Adobe Illustrator", "Procreate", "Figma", "Sketch"]

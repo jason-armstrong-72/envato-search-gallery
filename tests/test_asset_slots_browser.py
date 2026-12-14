@@ -28,8 +28,63 @@ from test_asset_slots import make  # noqa: E402
 
 BROWSER = shutil.which("agent-browser")
 
+# Issue 104: counts what the overlay holds on page objects. Installed before the overlay loads; only calls made
+# from overlay.js (found in the stack) are recorded, and each listener is wrapped so its runs can be counted.
+PROBE = """<script>
+(function () {
+  var mine = function () { return /overlay\\.js/.test(new Error().stack || ''); };
+  var L = [], runs = {}, timers = {}, obs = [];
+  var add = EventTarget.prototype.addEventListener, rem = EventTarget.prototype.removeEventListener;
+  var capOf = function (o) { return typeof o === 'object' && o ? !!o.capture : !!o; };
+  EventTarget.prototype.addEventListener = function (type, fn, o) {
+    if (fn && mine()) {
+      if (L.some(function (r) { return r.t === this && r.type === type && r.fn === fn && r.cap === capOf(o); }, this)) return add.call(this, type, fn, o);
+      var w = function (ev) { runs[type] = (runs[type] || 0) + 1; return fn.call(this, ev); };
+      L.push({ t: this, type: type, fn: fn, cap: capOf(o), w: w });
+      return add.call(this, type, w, o);
+    }
+    return add.call(this, type, fn, o);
+  };
+  EventTarget.prototype.removeEventListener = function (type, fn, o) {
+    for (var i = 0; i < L.length; i++) if (L[i].t === this && L[i].type === type && L[i].fn === fn && L[i].cap === capOf(o)) { var w = L[i].w; L.splice(i, 1); return rem.call(this, type, w, o); }
+    return rem.call(this, type, fn, o);
+  };
+  var st = window.setTimeout, ct = window.clearTimeout, si = window.setInterval, ci = window.clearInterval;
+  window.setTimeout = function (fn, ms) { if (!mine()) return st.apply(window, arguments); var id = st(function () { delete timers[id]; fn(); }, ms); timers[id] = 't'; return id; };
+  window.clearTimeout = function (id) { delete timers[id]; return ct(id); };
+  window.setInterval = function (fn, ms) { if (!mine()) return si.apply(window, arguments); var id = si(fn, ms); timers[id] = 'i'; return id; };
+  window.clearInterval = function (id) { delete timers[id]; return ci(id); };
+  ['MutationObserver', 'ResizeObserver', 'IntersectionObserver'].forEach(function (n) {
+    var Orig = window[n]; if (!Orig) return;
+    window[n] = function (cb, o) {
+      var inst = new Orig(cb, o);
+      if (mine()) { var rec = { n: n, live: true }, d = inst.disconnect; obs.push(rec); inst.disconnect = function () { rec.live = false; return d.call(inst); }; }
+      return inst;
+    };
+    window[n].prototype = Orig.prototype;
+  });
+  window.__probe = {
+    counts: function () {
+      // only listeners on page objects count: window, document, html, body, media queries and the page's slot elements.
+      // Listeners on the overlay's own nodes go with those nodes.
+      var by = {}, n = 0;
+      L.forEach(function (r) {
+        var t = r.t, page = t === window || t === document || t === document.body || t === document.documentElement || (window.MediaQueryList && t instanceof MediaQueryList) || (t.hasAttribute && t.hasAttribute('data-envato-slot'));
+        if (!page) return;
+        var k = (t === window ? 'window' : t === document ? 'document' : 'page') + ':' + r.type; by[k] = (by[k] || 0) + 1; n++;
+      });
+      return { listeners: n, by: by, intervals: Object.keys(timers).filter(function (k) { return timers[k] === 'i'; }).length,
+        timeouts: Object.keys(timers).filter(function (k) { return timers[k] === 't'; }).length, observers: obs.filter(function (r) { return r.live; }).length };
+    },
+    runs: function () { return JSON.parse(JSON.stringify(runs)); }, reset: function () { runs = {}; }
+  };
+})();
+</script>"""
+
+
 PAGE = """<!doctype html><meta charset=utf-8><title>fixture</title>
 <script>
+window.__ASP_TEST__ = true;   // lets a test start the overlay's height animations directly (window.__aspTest)
 // hydration safety: nothing in the document may change before the page has loaded
 window.__first = null; window.__loadAt = null;
 addEventListener('load', function () { window.__loadAt = performance.now(); });
@@ -796,6 +851,58 @@ class KeepersInBrowser(unittest.TestCase):
         self.close_strip()
         self.run_browser("set", "viewport", "1280", "720")
 
+    def reload_page(self):
+        """A real reload: the page's in-memory undo stack is gone, the helper's record is not."""
+        self.run_browser("open", f"http://127.0.0.1:{self.page_port}/index.html")
+        time.sleep(2)
+        self.run_browser("eval", HELPERS)
+        self.run_browser("eval", KEEP_JS.replace("HELPER", str(self.helper_port)))
+        self.images_open()
+
+    def images_open(self):
+        """The Images pane open on slot one, whatever the last test left (T.tool toggles a pane that is already open)."""
+        if not self.js("JSON.stringify(!!T.q('#asp-root .asp-strip:not([hidden])'))"):
+            self.js("document.getElementById('a').click(); '1'"); self.wait(0.4)
+        if not self.js("JSON.stringify(!!T.q('#asp-root .asp-grid'))"):
+            self.js("T.tool('images'); '1'")
+        self.until_grid()
+
+    def until_grid(self, secs=8):
+        end = time.time() + secs
+        while time.time() < end:
+            if self.js("JSON.stringify(!!T.q('#asp-root .asp-grid') && !!T.q('#asp-root .asp-rmt'))"):
+                self.wait(0.3)
+                return
+            time.sleep(0.2)
+        self.fail("the Images pane never opened")
+
+    def test_13_undo_after_a_reload_restores_the_whole_last_removal(self):
+        """Issue 111: Clear the rest, reload, one Undo brings all back; then a single removal, reload, Undo restores just that one."""
+        self.images_open()
+        if self.st()["rm"] != "Nothing removed":
+            self.js("T.act('restoreall'); '1'"); self.wait(0.8)
+        if not self.st()["kept"]:
+            self.js("K.pin('AB00002'); '1'"); self.wait(0.4)
+        kept = len(self.st()["kept"])
+        self.js("T.act('clear'); '1'"); self.wait(0.6)
+        self.assertEqual(len(self.st()["all"]), kept)
+        self.saved("one")
+        self.reload_page()
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["undo"]), (kept, False))
+        self.js("T.act('undo'); '1'"); self.wait(0.9)
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["rm"]), (18, "Nothing removed"))
+        self.assertEqual(s["all"], ["AB%05d" % i for i in range(1, 19)])
+        # a single removal, then a reload: Undo puts back only that one
+        self.js("K.x('AB00017'); '1'"); self.wait(0.5)
+        self.saved("one")
+        self.reload_page()
+        self.assertEqual(self.st()["rm"], "1 removed from this slot")
+        self.js("T.act('undo'); '1'"); self.wait(0.9)
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["rm"]), (18, "Nothing removed"))
+
 
 LIVE_PAGE = """<!doctype html><meta charset=utf-8><title>live fixture</title>
 <style>body{margin:0;font-family:sans-serif}.sec{margin:40px}#plain{display:block;width:400px;height:240px;background:#789}
@@ -813,6 +920,72 @@ LIVE_PAGE = """<!doctype html><meta charset=utf-8><title>live fixture</title>
 <section class=sec><h2>Hot reload</h2><img id=rel src="/plain.jpg" alt="Reload" style="display:block;width:300px;height:200px"></section>
 <div style="height:600px"></div>
 <script src="http://127.0.0.1:HELPER/overlay.js" defer></script>"""
+
+
+@unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
+class TeardownInBrowser(unittest.TestCase):
+    """Issue 104: asp-teardown lets go of every listener, timer and observer the overlay holds on the page."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        cls.file = d / "envato-slots.json"
+        site = d / "site"
+        site.mkdir()
+        slots.save(cls.file, {"version": 1, "slots": {}, "palette": ["#112233"]})
+        data = slots.load(cls.file)
+        s = slots.new_slot("fixture one", "q", "photos", {})
+        cs = [make(i) for i in range(1, 5)]
+        for c in cs:
+            c["id"] = slots.item_id(c["link"])
+        s["candidates"] = cs
+        data["slots"]["one"] = s
+        slots.save(cls.file, data)
+        cls.page_port = StripInBrowser._free()
+        cls.helper_port = StripInBrowser._free()
+        origin = f"http://127.0.0.1:{cls.page_port}"
+        cls.helper = slots.serve(cls.file, cls.helper_port, {origin}, 3600)
+        threading.Thread(target=cls.helper.serve_forever, daemon=True).start()
+        page = PAGE.replace("HELPER", str(cls.helper_port)).replace("<style>", PROBE + "<style>", 1)
+        (site / "index.html").write_text(page)
+        cls.web = http.server.ThreadingHTTPServer(("127.0.0.1", cls.page_port), functools.partial(Quiet, directory=str(site)))
+        threading.Thread(target=cls.web.serve_forever, daemon=True).start()
+        cls.env = {**os.environ, "AGENT_BROWSER_SESSION": f"teardown-test-{os.getpid()}"}
+        cls.run_browser("open", f"http://127.0.0.1:{cls.page_port}/index.html")
+        time.sleep(2.5)
+        cls.run_browser("eval", HELPERS)
+
+    tearDownClass = classmethod(StripInBrowser.tearDownClass.__func__)
+    run_browser = classmethod(StripInBrowser.run_browser.__func__)
+    js = StripInBrowser.js
+
+    def test_teardown_releases_everything_and_a_restart_is_not_doubled(self):
+        first = self.js("JSON.stringify(__probe.counts())")
+        self.assertGreater(first["listeners"], 10)
+        self.assertGreaterEqual(first["intervals"], 1)
+        self.assertGreaterEqual(first["observers"], 1)
+        self.js("__probe.reset(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); '1'")
+        esc_once = self.js("JSON.stringify(__probe.runs())")["keydown"]
+        self.assertEqual(esc_once, first["by"]["document:keydown"])
+
+        self.js("window.dispatchEvent(new Event('asp-teardown')); '1'")
+        time.sleep(0.3)
+        gone = self.js("JSON.stringify({c: __probe.counts(), root: !!document.getElementById('asp-root')})")
+        self.assertFalse(gone["root"])
+        self.assertEqual((gone["c"]["listeners"], gone["c"]["intervals"], gone["c"]["timeouts"], gone["c"]["observers"]), (0, 0, 0, 0), gone["c"])
+
+        self.js("var s = document.createElement('script'); s.src = 'http://127.0.0.1:%d/overlay.js?again=1'; document.body.appendChild(s); '1'" % self.helper_port)
+        time.sleep(2.5)
+        again = self.js("JSON.stringify(__probe.counts())")
+        first["by"].pop("window:load", None)   # added only while the page was still loading
+        self.assertEqual(again["by"], first["by"])
+        self.assertEqual(again["intervals"], first["intervals"])
+        self.assertEqual(again["observers"], first["observers"])
+        self.js("__probe.reset(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); '1'")
+        self.assertEqual(self.js("JSON.stringify(__probe.runs())")["keydown"], esc_once)
+        self.js("__probe.reset(); " + over("#asp-root .asp-pv, #asp-root [data-tip]"))
+        self.assertEqual(self.js("JSON.stringify(__probe.runs())")["pointerover"], first["by"]["document:pointerover"])
 
 
 class Claude(threading.Thread):
@@ -1785,16 +1958,76 @@ class SearchInBrowser(unittest.TestCase):
         self.assertGreaterEqual(m["font"], 16, m)
         self.run_browser("set", "viewport", "1280", "800")
 
-    def test_22_overlapping_height_animations_still_settle_to_auto(self):
+    SPY = """var x = T.q('#asp-root .asp-exp'), add = x.addEventListener, rem = x.removeEventListener; window.__live = 0;
+        x.addEventListener = function (t, f, o) { if (t === 'transitionend') window.__live++; return add.call(x, t, f, o); };
+        x.removeEventListener = function (t, f, o) { if (t === 'transitionend') window.__live--; return rem.call(x, t, f, o); };
+        window.__grow = function (px) { var d = document.createElement('div'); d.className = 'asp-spacer'; d.style.height = px + 'px'; window.__aspTest.expIn().appendChild(d); }; '1'"""
+
+    def drawer_open(self, tool="images"):
         self.run_browser("set", "viewport", "1280", "800")
         self.js("T.qa('#asp-root .asp-strip').length; document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); '1'")
         self.wait(0.5)
-        self.js("document.getElementById('a').click(); '1'"); self.wait(0.5)
-        self.js("T.tool('images'); '1'"); self.wait(0.8)
-        self.js("""var x = T.q('#asp-root .asp-exp'), add = x.addEventListener, rem = x.removeEventListener; window.__live = 0; window.__overlap = 0;
-            x.addEventListener = function (t, f, o) { if (t === 'transitionend') { if (window.__live > 0) window.__overlap++; window.__live++; } return add.call(x, t, f, o); };
-            x.removeEventListener = function (t, f, o) { if (t === 'transitionend') window.__live--; return rem.call(x, t, f, o); }; '1'""")
-        # a second change at every stage of the first one's fade, swap and height motion, so animations replace each other
+        self.js("if (!T.q('#asp-root .asp-strip') || T.q('#asp-root .asp-strip').hidden) document.getElementById('a').click(); '1'")
+        self.wait(0.5)
+        sel = json.dumps(f'#asp-root [data-tool="{tool}"]')
+        self.js(f"var b = T.q({sel}); if (b.getAttribute('aria-expanded') !== 'true') b.click(); '1'")
+        self.wait(0.9)
+        self.assertEqual(self.js(f"JSON.stringify(T.q({sel}).getAttribute('aria-expanded'))"), "true")
+        self.js("T.qa('#asp-root .asp-spacer').forEach(function (d) { d.remove(); }); '1'")
+        self.js("var x = T.q('#asp-root .asp-exp'); delete x.addEventListener; delete x.removeEventListener; '1'")
+        self.js("T.q('#asp-root .asp-exp').style.height = 'auto'; '1'")
+        self.assertTrue(self.js("JSON.stringify(!!window.__aspTest)"), "the test hook is missing: the page sets __ASP_TEST__ before the overlay loads")
+        self.js(self.SPY)
+
+    def settled(self, what):
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-exp').style.height)"), "auto", f"{what}: the drawer kept a fixed height")
+        self.assertEqual(self.js("JSON.stringify(window.__live)"), 0, f"{what}: a transitionend listener was left on the drawer")
+
+    def drawer_done(self):
+        self.js("T.qa('#asp-root .asp-spacer').forEach(function (d) { d.remove(); }); var x = T.q('#asp-root .asp-exp'); delete x.addEventListener; delete x.removeEventListener; x.style.height = 'auto'; '1'")
+
+    def test_22_overlapping_height_animations_still_settle_to_auto(self):
+        # (a) a second animation replaces one that is still running: only the second one's listener may be left, and it ends
+        self.drawer_open()
+        self.js("var A = window.__aspTest; A.animateHeight(400, 200, 'ease', A.gen(), A.settle); A.animateHeight(260, 200, 'ease', A.gen(), A.settle); '1'")
+        time.sleep(0.7)
+        self.settled("a second height animation replaced a running one")
+        # and again, three in a row, each 40 ms after the last
+        self.js("var A = window.__aspTest; A.animateHeight(380, 200, 'ease', A.gen(), A.settle); setTimeout(function () { A.animateHeight(300, 200, 'ease', A.gen(), A.settle); }, 40); setTimeout(function () { A.animateHeight(340, 200, 'ease', A.gen(), A.settle); }, 80); '1'")
+        time.sleep(0.9)
+        self.settled("three overlapping height animations")
+        self.drawer_done()
+
+    def test_22b_a_resize_started_inside_another_resize_still_settles(self):
+        self.drawer_open()
+        # inside the callback that changes the content, as a pane redraw does
+        self.js("var A = window.__aspTest; A.softReflow(function () { window.__grow(40); A.softReflow(function () { window.__grow(30); }); }); '1'")
+        time.sleep(0.9)
+        self.settled("a resize inside a resize's content callback")
+        self.drawer_done()
+        # inside the end callback of the first animation
+        self.js("var A = window.__aspTest; var n = 0; A.animateHeight(T.q('#asp-root .asp-exp').getBoundingClientRect().height + 30, 200, 'ease', A.gen(), function () { A.softReflow(function () { window.__grow(25); }); }); '1'")
+        time.sleep(1.0)
+        self.settled("a resize inside an end callback")
+        self.drawer_done()
+        # the ease still ends without a step
+        self.js("T.qa('#asp-root .asp-spacer').forEach(function (d) { d.remove(); }); '1'")
+        samples = self.settle_trace("var A = window.__aspTest; A.softReflow(function () { window.__grow(30); A.softReflow(function () { window.__grow(40); }); })")
+        self.trace_check(samples, "nested resize", True)
+        self.settled("the nested resize after its trace")
+        self.drawer_done()
+
+    def test_22c_a_resize_while_a_tool_switch_fades_still_settles_and_the_switch_completes(self):
+        self.drawer_open("images")
+        # in one page call, so the 20 ms gap does not depend on the browser's round trip: the old pane is fading out (80 ms)
+        self.js("var A = window.__aspTest; T.tool('search'); setTimeout(function () { A.softReflow(function () { window.__grow(40); }); }, 20); '1'")
+        time.sleep(1.2)
+        self.settled("a resize while a tool switch fades")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-tool=\"search\"]').getAttribute('aria-expanded'))"), "true")
+        self.assertTrue(self.js("JSON.stringify(!!T.q('#asp-root [data-pane=\"search\"]'))"), "the switch to Search never completed")
+        self.assertEqual(self.js("JSON.stringify(getComputedStyle(T.q('#asp-root [data-pane=\"search\"]')).opacity)"), "1")
+        self.drawer_done()
+        # the real thing: the Search pane's own redraws during a switch, at several moments
         for gap in (0, 30, 70, 110, 150, 200, 260, 330):
             self.js("T.tool('images'); '1'")
             time.sleep(0.9)
@@ -1804,8 +2037,8 @@ class SearchInBrowser(unittest.TestCase):
             time.sleep(gap / 2000)
             self.js("var b = T.q('#asp-root [data-kind=\"photo\"]'); if (b) b.click(); '1'")
             time.sleep(1.3)
-            self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-exp').style.height)"), "auto", f"the drawer did not settle after a second change {gap} ms in")
-        self.assertEqual(self.js("JSON.stringify(window.__live)"), 0, "a transitionend listener leaked on the drawer")
+            self.settled(f"a second change {gap} ms into a tool switch")
+        self.drawer_done()
 
     def test_23_the_chosen_kind_shows_and_each_label_sits_on_its_control_s_first_line(self):
         self.run_browser("set", "viewport", "1280", "900")
@@ -2055,6 +2288,45 @@ class PanelInBrowser(unittest.TestCase):
         trace("T.q('#asp-root .asp-rail').click()", 700, 360)
         trace("T.q('#asp-root .asp-dx').click()", 700, 0)
         self.assertEqual(self.js("JSON.stringify([document.documentElement.className, document.documentElement.getAttribute('style')])"), ["", None])
+
+    def test_07b_absolute_elements_anchored_to_the_root_move_with_the_push(self):
+        """Issue 91: an absolute element placed against the root stays under the drawer unless it is pushed; one in a positioned parent rides the page."""
+        self.js("""var h = '<div id=absroot style="position:absolute;left:0;top:200px;width:90px;height:30px;background:#fc9"></div>'
+            + '<div id=posparent style="position:relative;height:60px;margin:0 0 0 0"><div id=absin style="position:absolute;left:0;top:0;width:90px;height:30px;background:#9cf"></div></div>';
+            var w = document.createElement('div'); w.id = 'abswrap'; w.innerHTML = h; document.body.appendChild(w); '1'""")
+        L = "JSON.stringify([+T.q('#absroot').getBoundingClientRect().left.toFixed(3), +T.q('#absin').getBoundingClientRect().left.toFixed(3), +T.q('#fixedside').getBoundingClientRect().left.toFixed(3), +document.documentElement.getBoundingClientRect().left.toFixed(3)])"
+        try:
+            self.assertEqual(self.js(L), [0, 0, 10, 0])
+            self.open_panel()
+            self.assertEqual(self.js(L), [360, 360, 370, 360])                     # the root-anchored one clears the drawer; the inner one moved only with the page; the fixed one as before
+            self.assertEqual(self.js("JSON.stringify([T.q('#absroot').hasAttribute('data-asp-fx'), T.q('#absin').hasAttribute('data-asp-fx')])"), [True, False])
+            self.close_panel()
+            self.assertEqual(self.js(L), [0, 0, 10, 0])                            # back exactly where it started
+            self.assertEqual(self.js("JSON.stringify([T.q('#absroot').getAttribute('style').indexOf('--asp'), T.q('#absroot').hasAttribute('data-asp-fx')])"), [-1, False])
+            def trace(action, ms, final):
+                self.js(f"""window.__at = []; (function () {{ var a = T.q('#absroot'), h = document.documentElement, t0 = performance.now();
+                    (function f() {{ window.__at.push([Math.round(performance.now() - t0), +a.getBoundingClientRect().left.toFixed(3), +h.getBoundingClientRect().left.toFixed(3)]);
+                    if (performance.now() - t0 < {ms}) requestAnimationFrame(f); }})(); }})(); {action}; '1'""")
+                self.wait(ms / 1000 + 0.5)
+                s = self.js("JSON.stringify(window.__at)")
+                self.assertGreaterEqual(len(s), 8)
+                for t, a, hl in s:
+                    self.assertLessEqual(abs(a - hl), 1, f"the root-anchored element and the page differ at {t} ms: {a} vs {hl}")
+                vals = [x[1] for x in s]
+                self.assertEqual(vals[-1], final)
+                n = next(i for i, v in enumerate(vals) if abs(v - final) < 0.01)
+                self.assertTrue(all(abs(v - final) < 0.01 for v in vals[n:]), "something moved after the motion stopped")
+                steps = [abs(vals[i] - vals[i - 1]) for i in range(1, n + 1)]
+                self.assertGreater(len(steps), 4)
+                self.assertLessEqual(steps[-1], steps[-2] + 0.75, f"a step at the very end ({steps[-4:]})")
+                self.assertLess(steps[-1], 2.0)
+                if os.environ.get("STRIP_TRACE"):
+                    print(f"\n{action[:30]}: {len(s)} frames, last frames {s[max(0, n - 3):n + 2]}, last steps {[round(x, 2) for x in steps[-4:]]}")
+            trace("T.q('#asp-root .asp-rail').click()", 700, 360)
+            trace("T.q('#asp-root .asp-dx').click()", 700, 0)
+            self.assertEqual(self.js(L), [0, 0, 10, 0])
+        finally:
+            self.js("var w = document.getElementById('abswrap'); if (w) w.remove(); '1'")
 
     def test_08_phone_sheet_does_not_push(self):
         self.run_browser("set", "viewport", "390", "844"); self.wait(0.8)
@@ -2342,16 +2614,10 @@ class StylesTabInBrowser(unittest.TestCase):
         self.click('[data-sa="back"]')
         self.assertEqual((self.row("moody")["badge"], self.row("cand")["badge"], self.row("flat")["badge"]), (True, False, True))
 
-    def test_07_remove_is_off_while_linked_and_works_when_unused(self):
+    def test_07_remove_works_when_unused(self):
         self.open_styles()
-        self.open_editor("moody")
-        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'), T.q('#asp-root [data-sa=\"rm\"]').dataset.tip])"),
-                         ["true", "Assign its images to another style first"])
-        self.click('[data-sa="rm"]')
-        self.click('[data-sa="rm"]')
-        self.assertIn("moody", self.styles())
         self.open_editor("tile")
-        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'))"), "false")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'))"), None)
         self.click('[data-sa="rm"]')
         self.assertIn("tile", self.styles())                                   # the first click only asks
         self.click('[data-sa="rm"]')
@@ -2359,6 +2625,61 @@ class StylesTabInBrowser(unittest.TestCase):
         self.assertIsNone(self.row("tile"))
         self.assertFalse(self.editing())
         self.assertEqual(self.js("JSON.stringify(T.q('#asp-root #asp-t3 .asp-tn').textContent)"), "5")
+
+    def reload_with(self, mutate):
+        """Change the slot file, then load the page afresh so it reads the change."""
+        before = self.file.read_text()
+        self.addCleanup(lambda: (self.file.write_text(before), self.reload()))
+        data = json.loads(before)
+        mutate(data)
+        self.file.write_text(json.dumps(data))
+        self.reload()
+
+    def reload(self):
+        self.run_browser("open", f"http://127.0.0.1:{self.page_port}/index.html")
+        time.sleep(2)
+        self.run_browser("eval", HELPERS)
+        self.open_styles()
+
+    def test_07b_remove_a_style_in_use_sends_its_images_to_the_default(self):
+        def two_linked(d):
+            d["styles"]["temp"] = {"name": "Temp", "kind": "photo", "medium": "temp", "words": [], "avoid": []}
+            d["slots"]["one"]["style"] = d["slots"]["two"]["style"] = "temp"
+        self.reload_with(two_linked)
+        self.open_editor("temp")
+        rm = '#asp-root [data-sa="rm"]'
+        self.assertEqual(self.js(f"JSON.stringify(T.q('{rm}').getAttribute('aria-disabled'))"), None)
+        h0 = self.js(f"JSON.stringify(T.q('#asp-root [data-v=\"edit\"]').getBoundingClientRect().height)")
+        self.click('[data-sa="rm"]')
+        self.assertEqual(self.js(f"JSON.stringify(T.q('{rm}').textContent)"), "Remove? 2 to default")
+        self.assertEqual(self.js(f"JSON.stringify(T.q('#asp-root [data-v=\"edit\"]').getBoundingClientRect().height)"), h0)   # the longer label moves nothing
+        self.assertTrue(self.js(f"JSON.stringify(T.q('{rm}').scrollWidth <= T.q('{rm}').clientWidth + 1)"))
+        self.assertIn("2 linked images", self.js(f"JSON.stringify(T.q('{rm}').dataset.tip)"))
+        self.assertIn("temp", self.styles())                                    # the first click only asks
+        self.click('[data-sa="rm"]')
+        self.assertNotIn("temp", self.styles())
+        slots_now = json.loads(self.file.read_text())["slots"]
+        self.assertEqual((slots_now["one"].get("style"), slots_now["two"].get("style")), (None, None))
+        self.assertIsNone(self.row("temp"))
+        self.assertFalse(self.editing())
+
+    def test_07c_a_locked_linked_image_keeps_the_style_and_says_why(self):
+        def one_locked(d):
+            d["styles"]["held"] = {"name": "Held", "kind": "photo", "medium": "held", "words": [], "avoid": []}
+            d["slots"]["one"]["style"] = d["slots"]["two"]["style"] = "held"
+            d["slots"]["two"]["state"] = "locked"
+        self.reload_with(one_locked)
+        self.open_editor("held")
+        rm = '#asp-root [data-sa="rm"]'
+        self.click('[data-sa="rm"]')
+        self.click('[data-sa="rm"]')
+        self.until("T.q('#asp-root .asp-fsave').textContent.indexOf('locked') >= 0")
+        self.assertIn("two", self.js("JSON.stringify(T.q('#asp-root .asp-fsave').textContent)"))
+        self.assertIn("held", self.styles())
+        d = json.loads(self.file.read_text())["slots"]
+        self.assertEqual((d["one"].get("style"), d["two"].get("style")), ("held", "held"))   # nothing changed
+        self.assertTrue(self.editing())
+        self.assertEqual(self.js(f"JSON.stringify(T.q('{rm}').textContent)"), "Remove")
 
     def test_08_list_to_editor_and_back_ease_with_no_step_at_the_end(self):
         self.open_styles()
@@ -2941,7 +3262,9 @@ class LicenseInBrowser(unittest.TestCase):
         self.assertEqual(self.rows()["alpha"]["st"], "opened")
         (self.dl / "photo-number-1-AB00001-original.png.crdownload").rename(self.dl / "photo-number-1-AB00001-original.png")
         self.until(lambda: self.rows()["alpha"]["st"] == "placed", what="alpha in place")
-        self.assertEqual(self.js("JSON.stringify(window.__seq)"), ["opened", "downloaded", "placed"])
+        seq = self.js("JSON.stringify(window.__seq)")
+        # Under load the swap can finish between two observations, so "downloaded" may be seen or skipped.
+        self.assertIn(seq, (["opened", "downloaded", "placed"], ["opened", "placed"]))   # in order, ends in place, never a click
         r = self.rows()["alpha"]
         self.assertEqual((r["chip"], r["btn"]), ("In place", "open"))
         s = self.saved("alpha")
@@ -3064,6 +3387,41 @@ class LicenseInBrowser(unittest.TestCase):
         self.assertTrue(self.js("JSON.stringify(T.q('#asp-root').classList.contains('asp-devgap'))"))
         self.assertGreaterEqual(self.js("JSON.stringify(parseFloat(getComputedStyle(T.q('#asp-root .asp-lft')).paddingBottom))"), 56)
         self.js("T.q('nextjs-portal').remove(); '1'")
+
+    def _foot_gap(self, tab, badge):
+        """Open a tab, put a tall last row at its end (License: its footer button), scroll to the end, and give
+        the last row's bottom minus the badge's top (zero or less means clear), and the pane's bottom padding."""
+        self.js(f"""T.q('#asp-root #asp-t{tab}').click(); '1'""")
+        self.wait(0.6)
+        return self.js(f"""var pane = T.q('#asp-root #asp-p{tab}'), sc = T.q('#asp-root .asp-dsc'), last;
+            if ({tab} === 2) {{ last = T.q('#asp-root .asp-lft .asp-lpri'); }}
+            else {{ T.qa('.x-last').forEach(function (n) {{ n.remove(); }}); last = document.createElement('div'); last.className = 'x-last'; last.style.cssText = 'height:300px';
+              pane.appendChild(last); }}
+            sc.scrollTop = sc.scrollHeight;
+            JSON.stringify({{gap: last.getBoundingClientRect().bottom - (innerHeight - {badge}), pad: parseFloat(getComputedStyle(pane).paddingBottom), scrolls: sc.scrollHeight > sc.clientHeight}})""")
+
+    def test_14b_every_tab_scrolls_clear_of_the_next_dev_badge(self):
+        self.run_browser("set", "viewport", "1280", "480"); self.wait(0.8)
+        self.js("var p = document.createElement('nextjs-portal'); document.body.appendChild(p); R.q('.asp-rail').click(); '1'")
+        self.wait(0.8)
+        self.js("""var b = document.createElement('div'); b.id = 'x-badge'; b.style.cssText = 'position:fixed;left:16px;bottom:16px;width:40px;height:40px;border-radius:50%;background:#000;pointer-events:none';
+            document.body.appendChild(b); '1'""")
+        self.open_license()
+        self.assertTrue(self.js("JSON.stringify(T.q('#asp-root').classList.contains('asp-devgap'))"))
+        self.assertTrue(self.js("JSON.stringify(T.q('#x-badge').getBoundingClientRect().top === innerHeight - 56)"))
+        for tab in (0, 1, 2, 3):
+            r = self._foot_gap(tab, 56)
+            self.assertTrue(r["scrolls"] or tab == 2, (tab, r))
+            self.assertLessEqual(r["gap"], 0, (tab, r))
+        # without the badge the panes keep their normal 16 px foot
+        self.js("T.q('nextjs-portal').remove(); T.q('#x-badge').remove(); R.q('.asp-dx').click(); '1'"); self.wait(0.6)
+        self.js("R.q('.asp-rail').click(); '1'"); self.wait(0.8)
+        self.assertFalse(self.js("JSON.stringify(T.q('#asp-root').classList.contains('asp-devgap'))"))
+        for tab in (0, 1, 3):
+            r = self._foot_gap(tab, 56)
+            self.assertEqual(r["pad"], 16, (tab, r))
+        self.js("R.q('.asp-dx').click(); '1'"); self.wait(0.5)
+        self.run_browser("set", "viewport", "1440", "900"); self.wait(0.8)
 
     def test_15_reduced_motion_is_instant(self):
         self.run_browser("set", "media", "light", "reduced-motion"); self.wait(0.4)
