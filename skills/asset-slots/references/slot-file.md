@@ -28,6 +28,15 @@
   Licensed slots keep their own rule (crop and look only). The overlay disables every control while locked.
 - `kept` (per candidate, optional): `true` when the person kept it with the bookmark. Anything else is refused;
   absent means not kept.
+- `searches` (per slot, optional, written by `slots.py done`): the slot's search history, newest first, at most 20
+  entries of `{"query", "added", "when" (UTC), "kind", "style" (an id, `"none"` or null), "action" (find, more or like), "brief" (the request's brief, may be empty; older entries lack it)}`.
+  A cancelled request records nothing. Files without it load as before. For a slot with no `searches` yet, the page
+  is shown the history its answered requests left in the request log (`/slots.json` adds it; the file is not rewritten),
+  and the first new search keeps those entries under it.
+- `type` and `style` (per slot) can also be set from the page with `POST /api/slots/<id>`: `type` is photo,
+  illustration or infographic; `style` is a style id of the slot's kind, `"none"`, or null to follow the default.
+  A locked, accepted or licensed slot refuses both; a style of another kind is refused; changing the kind drops a
+  style link of the old kind.
 - `removed` (per slot, optional): up to 300 item codes the person took out of this slot, oldest first. `fill`
   and `fill --append` never bring one back (they say how many they skipped). The full record of each removed
   candidate lives in `.envato-slots/removed.json` (0600, by slot: `{"at": position, "c": candidate}`), not in
@@ -148,7 +157,8 @@ slots with the same style as this one (the default counts for an unlinked slot);
 ## The search context
 
 `slots.py context SLOT` (or `--page P --selector S` for a slot not made yet, `--type photo|illustration|infographic|video`
-to override the slot's type) prints JSON, and `slots.py wait` adds the same thing to a request as `context`:
+to override the slot's type; `video` is there for old video slots only, since the page no longer asks for video) prints
+JSON, and `slots.py wait` adds the same thing to a request as `context`:
 
 ```json
 {"slot": "card-3", "page": "/", "selector": "#how-it-works > div > ...", "type": "photo", "tool": "search_photos",
@@ -165,7 +175,7 @@ to override the slot's type) prints JSON, and `slots.py wait` adds the same thin
   black grey white`) by hue, saturation and lightness, no repeats, palette order; `colorFilter` leaves out
   black, white and grey.
 - `tool`: `photo` `search_photos`, `illustration` `search_graphics`, `infographic` `search_graphic_templates`, `video`
-  `search_stock_video`; `3d` has none (`null`). `slotStyle` is the style that applies (`how`: `slot`, `default`) or null.
+  `search_stock_video` (old video slots only); `3d` has none (`null`). `slotStyle` is the style that applies (`how`: `slot`, `default`) or null.
 - `neighbours`: slots on the same `page` with a `selector` of the same number of ` > ` segments that shares
   its leading segments for at least half of them (and at least 2): one row of cards is one section.
 - `chosen`, `reuse`: the chosen candidate of the slot itself and of each neighbour that is locked, accepted or
@@ -209,13 +219,17 @@ project's `.gitignore`. A request:
             "src": "/images/hero.jpg", "alt": "...", "nearby": "Heading | text near it", "width": 400, "height": 240}}
 ```
 
-`action` is `find` (with `target`) or `more` (with `slot`); `type` is `photo`, `video` or `illustration`;
-`brief` is at most 300 characters; `state` is `pending`, `claimed`, `done`, `cancelled` or `failed`. A
+`action` is `find` (with `target`), `more` (with `slot`) or `like` (with `slot`, refused when the slot has no kept
+image); `type` is `photo`, `illustration` or `infographic` (`video` is refused; old entries still load). Optional:
+`style` (an id of that kind, or `none`), `criteria` (filters of that kind, each checked) and `sort` (`relevance`,
+`popular`, `latest`). `brief` is at most 600 characters; `state` is `pending`, `claimed`, `done`, `cancelled` or `failed`. A
 finished request also carries `added`, `query`, `slot` and `message`. Strings are capped and cleaned
 server-side (`alt` and `nearby` are cut, the rest refused when too long); at most 20 are open at once.
 
 Helper endpoints. The page (the named `--origin` only): `POST /api/requests`, `GET /api/requests` (the
-last 20), `POST /api/requests/<id>/cancel`, `GET /api/listener` (`{"listening": bool}`: true while a
+last 20), `POST /api/requests/<id>/cancel`, `GET /api/styles` and `GET /api/compose?slot=&kind=&style=&brief=` (read only: the styles, per-kind criteria,
+sorts and limits; and the first wording for a brief with its parts, length against 60, overflow and filters),
+`GET /api/listener` (`{"listening": bool}`: true while a
 long-poll is open or one was answered in the last 75 seconds). The listener (header `X-Slots-Token`, no
 `Origin`; a wrong or missing token, or any browser origin, gets 403): `GET /api/next?wait=S` (long-poll up
 to 50 s: the oldest pending request, now claimed, or 204), `POST /api/requests/<id>/done` and `/fail`.

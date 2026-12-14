@@ -33,8 +33,8 @@ in the site's `avoid` list (or the style's own) so `fill` drops it.
 - There is no exclusion operator. Avoid words are removed after the search, by `slots.py fill`.
 - Photographer names in a query are ignored, so "same photographer" cannot be done through search.
 - Three kinds, matching Envato's own categories: photos use `search_photos`, illustrations `search_graphics`,
-  infographics `search_graphic_templates` (always `categories: "Infographics"`); video covers use
-  `search_stock_video`. The context's `tool` says which. Envato's 3D search returns model files, not images, so
+  infographics `search_graphic_templates` (always `categories: "Infographics"`). Video covers are no longer
+  searched. The context's `tool` says which. Envato's 3D search returns model files, not images, so
   nothing here uses it: "3D look" is a preset illustration style (medium "3d render") searched in graphics.
 
 ## What worked

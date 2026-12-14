@@ -43,7 +43,7 @@
     scrim: ['scrimOn', 'scrimAngle', 'scrimStrength', 'scrimReach'],
     effects: ['opacity', 'blur', 'vignette']
   };
-  var TOOL_NAMES = { images: 'Images', position: 'Position', colour: 'Colour', scrim: 'Scrim', effects: 'Effects' };
+  var TOOL_NAMES = { images: 'Images', search: 'Search', position: 'Position', colour: 'Colour', scrim: 'Scrim', effects: 'Effects' };
   var EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)', EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
   var DUR = { open: 220, close: 200, swap: 240, resize: 200, out: 80, item: 140, stagger: 20 };
   var DRW = { open: 280, close: 240, swap: 200, fadeOut: 120, fadeIn: 180, row: 160, stagger: 30 };   // the side panel
@@ -113,8 +113,9 @@
     '#asp-root [hidden]{display:none!important}',
     '#asp-root svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}',
     '#asp-root .asp-defs{position:absolute;width:0;height:0;overflow:hidden}',
-    '#asp-root .asp-strip{position:absolute;z-index:2;width:min(368px,calc(100vw - 24px));opacity:0;transform:translateY(-4px);transition:opacity 160ms var(--ease-out),transform 200ms var(--ease-out)}',
+    '#asp-root .asp-strip{position:absolute;z-index:2;width:min(368px,calc(100vw - 24px));opacity:0;transform:translateY(-4px);transition:opacity 160ms var(--ease-out),transform 200ms var(--ease-out),width 220ms var(--ease-drawer)}',
     '#asp-root .asp-strip[data-state="open"]{opacity:1;transform:none}',
+    '#asp-root .asp-strip[data-slide="1"]{transition:opacity 160ms var(--ease-out),transform 200ms var(--ease-out),width 220ms var(--ease-drawer),left 220ms var(--ease-drawer)}',
     '#asp-root .asp-strip[data-state="leave"]{transition-duration:120ms,120ms}',
     '#asp-root .asp-panel{display:flex;flex-direction:column;background:var(--bg);border:1px solid rgba(238,241,245,.1);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.2),0 8px 20px -6px rgba(0,0,0,.32),0 24px 48px -18px rgba(0,0,0,.4)}',
     '#asp-root .asp-row{display:flex;align-items:center;gap:2px;padding:5px}',
@@ -174,7 +175,7 @@
     '#asp-root input[type="range"]:disabled{opacity:.35;cursor:not-allowed}',
     '#asp-root .asp-seg{display:inline-flex;gap:2px;padding:2px;border-radius:7px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair)}',
     '#asp-root .asp-seg button{height:22px;padding:0 9px;border-radius:5px;color:var(--ink2);font-size:12px;font-weight:500;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease}',
-    '#asp-root .asp-seg button[aria-pressed="true"]{background:rgba(238,241,245,.16);color:#fff}',
+    '#asp-root .asp-seg button[aria-pressed="true"],#asp-root .asp-seg button[aria-checked="true"]{background:rgba(238,241,245,.16);color:#fff}',
     '#asp-root .asp-swi{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:24px;color:var(--ink2);font-size:12px;border-radius:6px}',
     '#asp-root .asp-trk{position:relative;flex:none;width:26px;height:16px;border-radius:999px;background:rgba(238,241,245,.18);transition:background-color 160ms ease}',
     '#asp-root .asp-trk::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#EEF1F5;box-shadow:0 1px 2px rgba(0,0,0,.4);transition:transform 180ms var(--ease-out),background-color 160ms ease}',
@@ -264,7 +265,7 @@
     '#asp-root .asp-corner[data-bad="1"]{color:#FFD7D7;box-shadow:0 0 0 1px rgba(255,140,140,.5)}',
     '@media (hover:hover) and (pointer:fine){',
     '#asp-root .asp-b:hover:not([aria-pressed="true"]):not([aria-expanded="true"]),#asp-root .asp-ib:hover:not(:disabled):not([aria-pressed="true"]),#asp-root .asp-tx:hover:not([aria-pressed="true"]){background:var(--hov);color:#fff}',
-    '#asp-root .asp-seg button:hover:not([aria-pressed="true"]){color:#fff}',
+    '#asp-root .asp-seg button:hover:not([aria-pressed="true"]):not([aria-checked="true"]){color:#fff}',
     '#asp-root .asp-env:hover{background:#CBBB72}',
     '#asp-root .asp-env:hover svg{transform:translate(1px,-1px)}',
     '}',
@@ -291,6 +292,64 @@
     '#asp-root .asp-corner{right:8px;top:8px}',
     '}',
     '#asp-root .asp-lockn{margin:0 0 8px;color:var(--mute)}',
+    '@media (min-width:641px){#asp-root .asp-strip[data-wide="1"]{width:min(720px,calc(100vw - 24px))}}',
+    '#asp-root{--warn:#E8A15A}',
+    '#asp-root .asp-sch{display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:0 20px;width:min(696px,calc(100vw - 48px))}',
+    '#asp-root .asp-sform{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;align-items:start;min-width:0}',
+    '#asp-root .asp-sl{display:flex;align-items:center;min-height:26px;color:var(--mute);line-height:16px}',
+    '#asp-root .asp-sl.asp-lf{min-height:32px}',
+    '#asp-root .asp-sl.asp-lq{min-height:18px;margin-top:10px}',
+    '#asp-root .asp-sl.asp-lp{min-height:22px}',
+    '#asp-root .asp-sbr{padding-right:10px}',
+    '#asp-root .asp-sin{flex:1;min-width:0;height:30px;border:0;padding:0;background:transparent;font-size:12px;color:var(--ink)}',
+    '#asp-root .asp-sin::placeholder{color:var(--mute);opacity:1}',
+    '#asp-root .asp-sin:focus-visible{outline:none}',
+    '#asp-root .asp-snum{flex:none;color:var(--mute);font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-snum[data-over="1"],#asp-root .asp-slen[data-over="1"]{color:var(--warn)}',
+    '#asp-root .asp-sel{appearance:none;-webkit-appearance:none;height:26px;max-width:220px;padding:0 24px 0 8px;border:0;border-radius:7px;background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23C3C8D0\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'m7 10 5 5 5-5\'/%3E%3C/svg%3E") no-repeat right 5px center/14px;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;font-weight:500;cursor:pointer}',
+    '#asp-root .asp-sel option{background:#22262C;color:#EEF1F5}',
+    '#asp-root .asp-sel:disabled{opacity:.45}',
+    '#asp-root .asp-avoid{color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '#asp-root .asp-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}',
+    '#asp-root .asp-chips:empty{display:none}',
+    '#asp-root .asp-chip{display:inline-flex;align-items:center;height:22px;padding:0 8px;border-radius:6px;background:transparent;box-shadow:inset 0 0 0 1px rgba(238,241,245,.3);color:var(--ink);font-weight:500;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}',
+    '#asp-root .asp-qbox{padding:10px 12px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair)}',
+    '#asp-root .asp-qtx{min-height:18px;font-size:13px;line-height:18px;color:#fff;overflow-wrap:anywhere}',
+    '#asp-root .asp-qtx .asp-s{color:var(--ink2);text-decoration:underline dotted rgba(238,241,245,.5);text-underline-offset:3px}',
+    '#asp-root .asp-qtx .asp-e{color:var(--warn)}',
+    '#asp-root .asp-qtx .asp-hint{color:var(--mute)}',
+    '#asp-root .asp-meter{height:2px;margin:9px 0 7px;border-radius:1px;background:rgba(238,241,245,.14);overflow:hidden}',
+    '#asp-root .asp-meter i{display:block;height:100%;background:rgba(238,241,245,.7);transform-origin:left;transition:transform 160ms var(--ease-out),background-color 160ms ease}',
+    '#asp-root .asp-meter[data-over="1"] i{background:var(--warn)}',
+    '#asp-root .asp-leg{display:flex;align-items:center;gap:12px;color:var(--mute);font-size:11px}',
+    '#asp-root .asp-leg span{display:inline-flex;align-items:center;gap:5px}',
+    '#asp-root .asp-leg em{width:8px;height:8px;border-radius:2px;background:#fff}',
+    '#asp-root .asp-leg u{width:12px;height:0;border-top:1px dotted var(--ink2)}',
+    '#asp-root .asp-slen{font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-swarn{margin-top:6px;color:var(--warn);font-size:11px}',
+    '#asp-root .asp-crit{display:contents}',
+    '#asp-root .asp-pills{display:flex;flex-wrap:wrap;gap:6px;min-width:0}',
+    '#asp-root .asp-pill{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;background:transparent;box-shadow:inset 0 0 0 1px rgba(238,241,245,.2);color:var(--ink2);font-size:12px;font-weight:500;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease,box-shadow 120ms ease}',
+    '#asp-root .asp-pill[aria-pressed="true"]{background:rgba(238,241,245,.16);box-shadow:inset 0 0 0 1px rgba(238,241,245,.4);color:#fff}',
+    '#asp-root .asp-pill:disabled{opacity:.4}',
+    '#asp-root .asp-cnote{padding-top:3px;color:var(--mute);line-height:16px}',
+    '@media (hover:hover) and (pointer:fine){#asp-root .asp-pill:hover:not([aria-pressed="true"]):not(:disabled){color:#fff}}',
+    '#asp-root .asp-sside{display:flex;flex-direction:column;gap:8px;padding-left:20px;border-left:1px solid var(--hair);min-width:0}',
+    '#asp-root .asp-sside .asp-btn{width:100%;height:32px}',
+    '#asp-root .asp-sside .asp-btn[hidden]{display:none}',
+    '#asp-root .asp-btn.asp-pri{background:#EEF1F5;color:#1B1E23;box-shadow:none}',
+    '#asp-root .asp-hist{display:flex;flex-direction:column;gap:4px;margin-top:6px;min-width:0}',
+    '#asp-root .asp-hist[hidden]{display:none}',
+    '#asp-root .asp-hh{min-height:0;padding-top:0}',
+    '#asp-root .asp-hl{display:flex;flex-direction:column;gap:2px;max-height:132px;overflow-y:auto}',
+    '#asp-root .asp-he{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;min-width:0;padding:5px 8px;border-radius:7px;background:transparent;text-align:left;color:var(--ink);transition:background-color 120ms ease}',
+    '#asp-root .asp-he:disabled{opacity:.45;cursor:not-allowed}',
+    '#asp-root .asp-he:hover:not(:disabled){background:var(--hov)}',
+    '#asp-root .asp-hq{display:block;width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;font-weight:600}',
+    '#asp-root .asp-hm{display:block;color:var(--mute);font-size:11px}',
+    '#asp-root .asp-snote{margin:auto 0 0;padding-top:8px;color:var(--mute);font-size:11px;line-height:1.4}',
+    '@media (hover:hover) and (pointer:fine){#asp-root .asp-btn.asp-pri:hover:not([aria-disabled="true"]){background:#fff}}',
+    '@media (max-width:640px){#asp-root .asp-sch{width:auto;grid-template-columns:minmax(0,1fr)}#asp-root .asp-sform{grid-template-columns:minmax(0,1fr);gap:6px}#asp-root .asp-sl,#asp-root .asp-sl.asp-lf,#asp-root .asp-sl.asp-lq,#asp-root .asp-sl.asp-lp{min-height:0;margin-top:0;padding-top:6px}#asp-root .asp-sside{padding:14px 0 0;margin-top:14px;border-left:0;border-top:1px solid var(--hair)}#asp-root .asp-sin{font-size:16px}#asp-root .asp-sel{max-width:none}}',
     '#asp-root .asp-pane :disabled{cursor:not-allowed}',
     '#asp-root .asp-pane .asp-ib:disabled,#asp-root .asp-pane .asp-tx:disabled,#asp-root .asp-pane .asp-swi:disabled,#asp-root .asp-pane .asp-seg button:disabled,#asp-root .asp-pane .asp-sws button:disabled{opacity:.4}',
     '#asp-root .asp-frow{display:flex;align-items:center;gap:8px;height:40px;padding:5px 5px 5px 11px}',
@@ -542,6 +601,7 @@
     '<button type="button" class="asp-ib" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>' +
     '<div class="asp-row" role="toolbar" aria-label="Slot tools">' +
     '<button type="button" class="asp-b" data-tool="images" data-tip="Images" aria-label="Images" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg><span class="asp-badge" hidden></span></button>' +
+    '<button type="button" class="asp-b" data-tool="search" data-tip="Search" aria-label="Search" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M15.75 15.75L20.5 20.5"/></svg></button>' +
     '<button type="button" class="asp-b" data-tool="position" data-tip="Position" aria-label="Position" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/><path d="M12 2.75v3M12 18.25v3M2.75 12h3M18.25 12h3"/></svg></button>' +
     '<button type="button" class="asp-b" data-tool="colour" data-tip="Colour" aria-label="Colour" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><path d="M12 3.5c3.25 3.6 6 6.9 6 10.25a6 6 0 0 1-12 0C6 10.4 8.75 7.1 12 3.5z"/><path d="M9.25 14.25a2.9 2.9 0 0 0 2.5 2.75"/></svg></button>' +
     '<button type="button" class="asp-b" data-tool="scrim" data-tip="Scrim" aria-label="Scrim" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="url(#asp-gs)" stroke="none"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg></button>' +
@@ -677,7 +737,7 @@
     var anchor = active ? E[active].el : (fctx && fctx.el);
     if (!anchor || isPhone()) { strip.style.left = ''; strip.style.top = ''; return; }
     var r = anchor.getBoundingClientRect(), o = root.getBoundingClientRect();
-    var vw = document.documentElement.clientWidth, w = strip.offsetWidth, rowH = (active ? row : frow).offsetHeight || 44;
+    var vw = document.documentElement.clientWidth, w = Math.min(strip.dataset.wide === '1' ? 720 : 368, vw - 24), rowH = (active ? row : frow).offsetHeight || 44;
     var minLeft = Math.max(Math.max(0, html.getBoundingClientRect().left), rail.getBoundingClientRect().right) + 12;   // never under the drawer or the tab
     var left = Math.max(minLeft, Math.min(r.left, vw - w - 12));
     var top = r.bottom + 8;   // always below the image: the page scrolls to make room (reveal), the strip never moves over it
@@ -732,6 +792,21 @@
         '<div class="asp-kf" data-r><button type="button" class="asp-btn" data-act="clear" aria-disabled="true"><span class="asp-clr"></span></button><span class="asp-grow"></span>' +
         '<button type="button" class="asp-btn" data-act="more" aria-expanded="false" aria-controls="asp-exp">' + I.search + 'Search again</button></div>';
     },
+    search: function () {
+      var seg = KINDS3.map(function (k) { return '<button type="button" role="radio" data-kind="' + k[0] + '" aria-checked="false" tabindex="-1">' + k[1] + '</button>'; }).join('');
+      return '<div class="asp-sch"><div class="asp-sform">' +
+        '<span class="asp-sl" id="asp-skl">Kind</span><div class="asp-line" data-r><div class="asp-seg" role="radiogroup" aria-labelledby="asp-skl">' + seg + '</div>' + info(TIP_KIND) + '</div>' +
+        '<label class="asp-sl asp-lf" for="asp-sin">This image</label><div class="asp-fld asp-sbr" data-r><input class="asp-sin" id="asp-sin" type="text" autocomplete="off" spellcheck="false" placeholder="Say what this image shows"><span class="asp-snum" data-tip="Characters used of the brief limit"></span></div>' +
+        '<label class="asp-sl" for="asp-ssel">Style</label><div data-r><div class="asp-line"><select class="asp-sel" id="asp-ssel"></select><span class="asp-avoid"></span></div><div class="asp-chips"></div></div>' +
+        '<span class="asp-sl asp-lq">Searching for</span><div class="asp-qbox" data-r><div class="asp-qtx" aria-live="polite"></div><div class="asp-meter"><i></i></div>' +
+        '<div class="asp-leg"><span><em></em>Yours</span><span><u></u>From the style</span><span class="asp-grow"></span><span class="asp-slen"></span></div><div class="asp-swarn" hidden></div></div>' +
+        '<div class="asp-crit"></div>' +
+        '</div><div class="asp-sside"><div class="asp-sst" data-r hidden></div>' +
+        '<button type="button" class="asp-btn asp-pri" data-act="send" id="asp-sgo" data-r>' + I.search + 'Search again</button>' +
+        '<button type="button" class="asp-btn" data-act="like" id="asp-slike" data-r></button>' +
+        '<div class="asp-hist" hidden><span class="asp-sl asp-hh"></span><div class="asp-hl" role="list"></div></div>' +
+        '<p class="asp-snote">Claude runs the search and adds what it finds to this image. An image holds up to 60.</p></div></div>';
+    },
     position: function () {
       return '<div class="asp-g">' + rng('zoom', 'Zoom', 100, 300, 5) + rng('radius', 'Radius', 0, 48, 1) + '</div>' +
         '<div class="asp-line" data-r>' + seg('Fit', 'fit', [['cover', 'Fill'], ['contain', 'Fit']]) +
@@ -775,6 +850,7 @@
     p.querySelectorAll('[data-when]').forEach(function (el) { el.hidden = t.tone !== el.dataset.when; });
     if (gridEl()) { syncGrid(); refreshCurate(); }
     var locked = !draft;
+    if (q('[data-pane="search"]', p)) syncSearch();
     p.querySelectorAll('input[data-k],[data-set],[data-act="reset"],[data-act="scrimoff"]').forEach(function (b) { b.disabled = locked; });
     var ln = q('.asp-lockn', p); if (ln) ln.hidden = !locked;
     var dial = q('.asp-dial', p);
@@ -801,11 +877,12 @@
     expIn.appendChild(p);
     exp.setAttribute('aria-label', TOOL_NAMES[name]);
     if (name === 'images') buildThumbs();
+    if (name === 'search') initSearch();
     syncPane();
     if (name === 'images' && curC(slots[active])) scrollToTile(curC(slots[active]).id, false);
   }
   function showExp() { exp.style.visibility = 'visible'; exp.inert = false; }
-  function hideExp() { exp.style.transition = 'none'; exp.style.height = '0px'; exp.style.visibility = 'hidden'; exp.inert = true; expIn.textContent = ''; }
+  function hideExp() { strip.dataset.wide = ''; exp.style.transition = 'none'; exp.style.height = '0px'; exp.style.visibility = 'hidden'; exp.inert = true; expIn.textContent = ''; }
   function freeze() {
     var hh = exp.getBoundingClientRect().height;
     clearTimeout(endTimer);
@@ -816,6 +893,10 @@
     return hh;
   }
   function animateHeight(to, dur, ease, my, done) {
+    // an animation still running is replaced: drop its listener and timer, or its stale handler would later
+    // remove this one's and the drawer would never settle back to auto
+    if (endHandler) { exp.removeEventListener('transitionend', endHandler); endHandler = null; }
+    clearTimeout(endTimer);
     var fin = function () {
       if (endHandler) { exp.removeEventListener('transitionend', endHandler); endHandler = null; }
       clearTimeout(endTimer);
@@ -847,7 +928,7 @@
     a.onfinish = function () { if (my === gen && then) then(); };
   }
   var toolBtn = function (name) { return q('[data-tool="' + name + '"]', row); };
-  function focusFirst() { var f = expIn.querySelector("button:not(:disabled),input:not(:disabled),[tabindex='0']"); if (f) f.focus({ preventScroll: true }); }
+  function focusFirst() { var f = expIn.querySelector('.asp-sin:not(:disabled)') || expIn.querySelector("button:not(:disabled),input:not(:disabled),[tabindex='0']"); if (f) f.focus({ preventScroll: true }); }
   /* A drawer that would open past the bottom of the window scrolls the page just enough to show it. */
   function keepInView(targetH) {
     var sr = strip.getBoundingClientRect();
@@ -855,12 +936,23 @@
     var over = bottom - (window.innerHeight - 16);
     if (over > 0 && !isPhone()) window.scrollBy({ top: over, behavior: reduce.matches ? 'auto' : 'smooth' });
   }
+  var slideTimer = 0;
   function setTool(next, opts) {
     opts = opts || {};
     if (!active) return;
     if (next === tool && !opts.force) next = null;
     var my = ++gen, prev = tool;
     tool = next;
+    var wide = next === 'search' ? '1' : '';
+    if (wide !== strip.dataset.wide && !reduce.matches && !opts.instant && !isPhone()) {
+      // the strip's left edge eases with its width (same time and curve), so the right edge never leads or lags it
+      strip.dataset.slide = '1';
+      clearTimeout(slideTimer);
+      slideTimer = setTimeout(function () { delete strip.dataset.slide; }, 320);
+    }
+    strip.dataset.wide = wide;
+    place();
+    if (next === 'search') loadStyles().catch(function () {});
     if (next === 'images') ms(active).fresh = 0;
     updateBadge();
     hideCap(true);
@@ -873,6 +965,18 @@
       else hideExp();
       return;
     }
+    // the first Search open waits (at most 400 ms) for the styles, so the drawer eases once to its full height
+    // and does not ease to a short pane and then again to the full one when they arrive
+    if (next === 'search' && !SEARCH.styles && SEARCH.loading) {
+      freeze();                                        // the old pane keeps its height while the strip widens under it
+      var ran = false, run = function () { if (ran || my !== gen) return; ran = true; swap(next, opts, my); };
+      SEARCH.loading.then(run, run);
+      setTimeout(run, 400);
+      return;
+    }
+    swap(next, opts, my);
+  }
+  function swap(next, opts, my) {
     var from = freeze();
     if (next && (!pane() || from < 1)) {
       showExp(); renderPane(next);
@@ -1046,14 +1150,10 @@
     };
     try { navigator.clipboard.writeText(text).catch(fallback); } catch (x) { fallback(); }
   }
-  /* "Search again" opens today's Find more field: it asks Claude for more candidates, which simply join the grid */
+  /* "Search again" on the Images pane opens the Search tool, where the words, kind and style are set */
   function more() {
     if (slots[active].state !== 'draft') return;
-    var c = ms(active);
-    if (c.fr === 'status') return;
-    c.fr = c.fr === 'field' ? 'none' : 'field';
-    reflow(function () { renderFr(); refreshCurate(); });
-    if (c.fr === 'field') { var inp = q('.asp-in', expIn); if (inp) inp.focus({ preventScroll: true }); }
+    setTool('search', { kbd: true });
   }
   function setFilter(f) {
     var c = ms(active); if (c.flt === f) return;
@@ -1127,10 +1227,12 @@
   /* the slot as the helper has it: used after a restore, and to recover when a save did not go through */
   function adopt(id, n) {
     var s = slots[id]; if (!s || !n || !Array.isArray(n.candidates)) return;
+    if (n.searches) s.searches = n.searches;
     s.candidates = n.candidates; s.removed = n.removed || []; s.index = Math.min(Math.max(0, n.index || 0), Math.max(0, n.candidates.length - 1));
     if (E[id]) draw(id);
     if (active === id) {
       renderStrip(); renderList();
+      if (tool === 'search' && q('[data-pane="search"]', expIn)) softReflow(function () { paintHist(id); });
       if (tool === 'images' && gridEl()) {
         curateChange(function () { syncGrid(); refreshCurate(); });
         var cc = curC(s); if (cc) scrollToTile(cc.id, false);
@@ -1160,6 +1262,7 @@
     if (active) close(false, true);
     clearTimeout(leaveTimer);
     active = id; compare = false;
+    loadStyles().catch(function () {});
     strip.dataset.mode = 'slot';
     hideChip(true); refreshListener();
     E[id].el.classList.add('asp-sel');
@@ -1351,7 +1454,7 @@
     strip.addEventListener('click', function (ev) {
       var ty = ev.target.closest('[data-type]');
       if (ty && fctx) { fctx.c.type = ty.dataset.type; ty.parentNode.querySelectorAll('[data-type]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === ty)); }); return; }
-      var la = ev.target.closest('[data-act="send"],[data-act="cancel"],[data-act="dismiss"],[data-act="close"]');
+      var la = ev.target.closest('[data-act="send"],[data-act="like"],[data-act="cancel"],[data-act="dismiss"],[data-act="close"]');
       if (la) { ev.preventDefault(); hideTip(); liveAct(la.dataset.act); return; }
       var tb = ev.target.closest('.asp-row [data-tool]');
       if (tb) { hideTip(); setTool(tb.dataset.tool, { kbd: ev.detail === 0 }); return; }
@@ -2034,7 +2137,8 @@
   I.x = '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>';
   I.check = '<svg viewBox="0 0 24 24"><path d="M5.5 12.5l4.25 4.25L18.5 7.5"/></svg>';
   I.chev = '<svg viewBox="0 0 24 24"><path d="M9.5 6.5l5.5 5.5-5.5 5.5"/></svg>';
-  var TYPES = [['photo', 'Photo'], ['video', 'Video cover'], ['illustration', 'Illustration']];
+  var TYPES = [['photo', 'Photo'], ['illustration', 'Illustration'], ['infographic', 'Infographic']];
+  var KINDS3 = TYPES;
   var MS = {};                       // slot id -> its Find more state (fr: none, field, status, added, copied, failed, note)
   var FC = new WeakMap();            // page element -> its Find options state
   var fctx = null;                   // the open Find options strip: {el, c}
@@ -2043,7 +2147,7 @@
   var chipEl = null, kbEl = null, tapEl = null, chipTimer = 0, moveQ = false, lastPt = [0, 0], copiedTimer = 0;
   var squash = function (t) { return String(t || '').replace(/\s+/g, ' ').trim(); };
   var ms = function (id) { return MS[id] || (MS[id] = { flt: 'all', undo: [], fr: 'none', draft: '', fresh: 0, reqId: '', phase: '', lastQ: '', added: 0, msg: '', ph: 'More like 3, warmer, with people' }); };
-  function slotType(id) { var t = String(slots[id].type || '').toLowerCase(); return /video/.test(t) ? 'video' : /illus|vector/.test(t) ? 'illustration' : 'photo'; }
+  function slotType(id) { var t = String(slots[id].type || '').toLowerCase(); return /illus|vector/.test(t) ? 'illustration' : /info/.test(t) ? 'infographic' : 'photo'; }
 
   function api(method, path, body) {
     return fetch(BASE + path, { method: method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined })
@@ -2334,6 +2438,7 @@
   function refreshView(c) {
     if (fctx && fctx.c === c) reflow(renderFindPane);
     else if (active && !fctx && ms(active) === c && tool === 'images') reflow(function () { renderFr(); refreshCurate(); });
+    else if (active && !fctx && ms(active) === c && tool === 'search') paintStatus();
   }
 
   /* opening and closing the Find options strip */
@@ -2382,8 +2487,313 @@
     b.hidden = false;
   }
 
+  /* ---------- the Search tool: kind, words, style, and what will be searched ---------- */
+  var TIP_KIND = 'Kind decides which styles apply. A photo, an illustration and an infographic are searched differently.';
+  var SEARCH = { styles: null, loading: null };
+  var SS = {};                       // slot id -> {brief, view, key, seq, t}
+  var ss = function (id) { return SS[id] || (SS[id] = { brief: null, view: null, key: '', seq: 0, t: 0, ck: '', touched: {}, sort: null }); };
+  function loadStyles() {
+    if (SEARCH.styles) return Promise.resolve(SEARCH.styles);
+    return SEARCH.loading || (SEARCH.loading = api('GET', '/api/styles').then(function (j) { SEARCH.styles = j; return j; }, function (e) { SEARCH.loading = null; throw e; }));
+  }
+  var styleOf = function (sid) { var l = SEARCH.styles ? SEARCH.styles.styles : []; for (var i = 0; i < l.length; i++) if (l[i].id === sid) return l[i]; return null; };
+  var briefMax = function () { return (SEARCH.styles && SEARCH.styles.briefLimit) || 600; };
+  var queryMax = function () { return (SEARCH.styles && SEARCH.styles.queryLimit) || 60; };
+  function styleFor(id) {
+    var s = slots[id], k = slotType(id);
+    if (s.style === 'none') return 'none';
+    if (s.style && SEARCH.styles && styleOf(s.style) && styleOf(s.style).kind === k) return s.style;
+    return (SEARCH.styles && SEARCH.styles.defaults[k]) || 'none';
+  }
+  function searchBody(action) {
+    var id = active, st = ss(id), b = (st.brief || '').trim();
+    if (b.length > briefMax()) return null;
+    var body = { action: action || 'more', type: slotType(id), brief: b, slot: id, style: styleFor(id) }, sort = sortNow(id);
+    body.criteria = critNow(id);
+    if (sort) body.sort = sort;
+    return body;
+  }
+  /* criteria and sort pills: what the style and kind start with, then the person's own changes for this slot */
+  var CRIT_SHOW = { photo: ['colors', 'orientation', 'number_of_people'], illustration: ['categories', 'is_vector', 'is_layered', 'part_of_pack'], infographic: ['orientation', 'is_vector', 'is_layered'] };
+  var CRIT_LABEL = { colors: 'Colour', orientation: 'Orientation', number_of_people: 'People', categories: 'Category', is_vector: 'Vector only', is_layered: 'Layered', part_of_pack: 'Part of a pack' };
+  var CRIT_NOTE = { illustration: 'No colour filter for illustrations. Put the colour in the words.' };
+  var upFirst = function (t) { t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); };
+  var critLabel = function (n) { return CRIT_LABEL[n] || upFirst(n.replace(/^is_/, '').replace(/_/g, ' ')); };
+  /* what the current style starts from: the kind's fixed defaults, then the style's own filters and sort (never the compose reply, which needs a brief) */
+  function styleStart(id) {
+    var k = slotType(id), st = styleOf(styleFor(id)), f = {};
+    if (k === 'illustration') { f.categories = 'Illustrations'; if (st && /vector/i.test(st.medium || '')) f.is_vector = true; }
+    if (st && st.filters) Object.keys(st.filters).forEach(function (n) { f[n] = st.filters[n]; });
+    if (k === 'infographic') f.categories = 'Infographics';
+    return { filters: f, sort: (st && st.sort) || null };
+  }
+  function critSpecs(k, id) {
+    var all = (SEARCH.styles && SEARCH.styles.criteria && SEARCH.styles.criteria[k]) || [], names = CRIT_SHOW[k].slice();
+    if (id) {
+      var f = styleStart(id).filters;      // a criterion the style sets is shown even when it is not in the usual list (infographic category stays fixed and hidden)
+      Object.keys(f).forEach(function (n) { if (names.indexOf(n) < 0 && !(k === 'infographic' && n === 'categories') && f[n] != null && f[n] !== false) names.push(n); });
+    }
+    return names.map(function (n) { return all.filter(function (c) { return c.name === n; })[0]; }).filter(Boolean);
+  }
+  function critNow(id) {
+    var st = ss(id), k = slotType(id), v = styleStart(id).filters, out = {};
+    critSpecs(k, id).forEach(function (c) {
+      var x = c.name in st.touched ? st.touched[c.name] : v[c.name];
+      if (x == null || x === false || (Array.isArray(x) && !x.length)) return;
+      out[c.name] = c.type === 'many' ? [].concat(x) : c.type === 'one' ? [].concat(x)[0] : true;
+    });
+    return out;
+  }
+  function sortNow(id) { return ss(id).sort || styleStart(id).sort; }
+  function pill(label, attrs) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'asp-pill'; b.textContent = label; b.setAttribute('aria-pressed', 'false');
+    Object.keys(attrs).forEach(function (a) { b.dataset[a] = attrs[a]; });
+    return b;
+  }
+  function critRow(box, label, pills) {
+    var l = document.createElement('span'); l.className = 'asp-sl asp-lp'; l.textContent = label;
+    var d = document.createElement('div'); d.className = 'asp-pills'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', label);
+    pills.forEach(function (b) { d.appendChild(b); });
+    box.appendChild(l); box.appendChild(d);
+  }
+  function paintCrit(id) {
+    var box = searchEl('.asp-crit'); if (!box || !SEARCH.styles) return;
+    var st = ss(id), k = slotType(id);
+    var specs = critSpecs(k, id), sig = specs.map(function (c) { return c.name; }).join(',');
+    if (st.ck !== k) { st.ck = k; st.touched = {}; st.sort = null; box.textContent = ''; }
+    if (st.cs !== sig) { st.cs = sig; box.textContent = ''; }
+    if (!box.firstChild) {
+      var bools = [];
+      specs.forEach(function (c) {
+        if (c.type === 'bool') { bools.push(c); return; }
+        var ps = c.type === 'one' ? [pill('Any', { crit: c.name, val: '' })] : [];
+        c.values.forEach(function (x) { ps.push(pill(upFirst(x), { crit: c.name, val: x })); });
+        critRow(box, critLabel(c.name), ps);
+      });
+      critRow(box, 'Sort', (SEARCH.styles.sorts || []).map(function (x) { return pill(x.label, { sort: x.id }); }));
+      if (bools.length) critRow(box, 'Only', bools.map(function (c) { return pill(critLabel(c.name), { crit: c.name, val: 'on' }); }));
+      if (CRIT_NOTE[k]) { var l = document.createElement('span'); l.className = 'asp-sl asp-lp'; l.textContent = 'Colour'; var n = document.createElement('span'); n.className = 'asp-cnote'; n.textContent = CRIT_NOTE[k]; box.appendChild(l); box.appendChild(n); }
+    }
+    var now = critNow(id), srt = sortNow(id) || 'relevance', lk = slots[id].state !== 'draft', kinds = {};
+    specs.forEach(function (c) { kinds[c.name] = c.type; });
+    box.querySelectorAll('.asp-pill').forEach(function (b) {
+      var on;
+      if (b.dataset.sort) on = b.dataset.sort === srt;
+      else if (kinds[b.dataset.crit] === 'bool') on = !!now[b.dataset.crit];
+      else if (kinds[b.dataset.crit] === 'many') on = (now[b.dataset.crit] || []).indexOf(b.dataset.val) >= 0;
+      else on = b.dataset.val === '' ? !(b.dataset.crit in now) : now[b.dataset.crit] === b.dataset.val;
+      b.setAttribute('aria-pressed', String(on)); b.disabled = lk;
+    });
+  }
+  function pressPill(id, b) {
+    var st = ss(id), k = slotType(id);
+    if (b.dataset.sort) { st.sort = b.dataset.sort; paintCrit(id); return; }
+    var name = b.dataset.crit, c = critSpecs(k, id).filter(function (x) { return x.name === name; })[0], cur = critNow(id)[name];
+    if (!c) return;
+    if (c.type === 'bool') st.touched[name] = !cur;
+    else if (c.type === 'one') st.touched[name] = b.dataset.val === '' || cur === b.dataset.val ? null : b.dataset.val;
+    else { var l = (cur || []).slice(), i = l.indexOf(b.dataset.val); if (i < 0) l.push(b.dataset.val); else l.splice(i, 1); st.touched[name] = l.length ? l : null; }
+    paintCrit(id);
+  }
+  var searchEl = function (sel) { return q(sel, expIn); };
+  function softReflow(fn) {
+    if (reduce.matches || !exp.offsetHeight) { fn(); return; }
+    var my = ++gen, from = freeze();
+    fn();
+    var to = expIn.getBoundingClientRect().height;
+    if (Math.abs(to - from) < 0.5) { exp.style.height = 'auto'; return; }
+    keepInView(to);
+    animateHeight(to, DUR.resize, EASE_DRAWER, my, settle);
+  }
+  function paintStyle(id) {
+    var sel = searchEl('.asp-sel'), k = slotType(id), cur = styleFor(id), list = SEARCH.styles ? SEARCH.styles.styles.filter(function (x) { return x.kind === k; }) : [];
+    sel.textContent = '';
+    list.forEach(function (x) { var o = document.createElement('option'); o.value = x.id; o.textContent = x.name + (x.default ? ' (Default)' : ''); sel.appendChild(o); });
+    var none = document.createElement('option'); none.value = 'none'; none.textContent = 'No style'; sel.appendChild(none);
+    sel.value = cur;
+    var st = styleOf(cur), chips = searchEl('.asp-chips');
+    searchEl('.asp-avoid').textContent = st ? (st.avoid.length ? 'Avoids ' + st.avoid.join(', ') : '') : 'Only your words are searched';
+    chips.textContent = '';
+    (st ? st.words : []).forEach(function (w) { var c = document.createElement('span'); c.className = 'asp-chip'; c.textContent = w; chips.appendChild(c); });
+    paintCrit(id);
+    searchEl('.asp-seg').querySelectorAll('[data-kind]').forEach(function (b) { var on = b.dataset.kind === k; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
+  }
+  function paintWords(id) {
+    if (!active || active !== id || tool !== 'search' || !searchEl('.asp-qtx')) return;
+    var st = ss(id), v = st.view, lim = queryMax(), box = searchEl('.asp-qtx');
+    box.textContent = '';
+    if (!v || !(st.brief || '').trim()) {
+      var hint = document.createElement('span'); hint.className = 'asp-hint'; hint.textContent = 'Type what this image shows'; box.appendChild(hint);
+    } else {
+      v.parts.forEach(function (p, i) {
+        if (i) box.appendChild(document.createTextNode(' '));
+        var cut = Math.max(0, Math.min(p.text.length, (v.limit || lim) - p.start)), wrap = box;
+        if (p.from !== 'brief') { wrap = document.createElement('span'); wrap.className = 'asp-s'; box.appendChild(wrap); }
+        if (cut) wrap.appendChild(document.createTextNode(p.text.slice(0, cut)));
+        if (cut < p.text.length) { var o = document.createElement('span'); o.className = 'asp-e'; o.textContent = p.text.slice(cut); wrap.appendChild(o); }
+      });
+    }
+    var len = v ? v.length : 0, over = !!v && !v.fits;
+    var ln = searchEl('.asp-slen'); ln.textContent = len + ' of ' + (v ? v.limit : lim); ln.dataset.over = over ? '1' : '0';
+    ln.dataset.tip = over ? 'The search takes ' + lim + ' characters. Words in colour are left out.' : 'Characters searched, of ' + lim;
+    var m = searchEl('.asp-meter'); m.dataset.over = over ? '1' : '0'; searchEl('.asp-meter i').style.transform = 'scaleX(' + Math.min(1, len / (v ? v.limit : lim)) + ')';
+    paintCrit(id);
+    var w = searchEl('.asp-swarn'); w.hidden = !(v && v.briefTooLong); w.textContent = 'Your words alone are over ' + lim + '. Shorten them.';
+  }
+  function paintStatus() {
+    var box = searchEl('.asp-sst'), go = searchEl('#asp-sgo');
+    if (!box || !active) return;
+    var c = ms(active);
+    box.textContent = '';
+    var idle = c.fr === 'none' || c.fr === 'field';
+    box.hidden = idle;
+    if (!idle) box.appendChild(frNode(c, false));
+    go.hidden = c.fr === 'status';
+    var lk = searchEl('#asp-slike'); if (lk) lk.hidden = go.hidden;
+  }
+  /* the like button and the history of past searches (kept count and slot.searches) */
+  function relTime(iso) {
+    var t = Date.parse(iso), now = new Date(), d = new Date(t), mins = Math.floor((now - t) / 60000);
+    if (isNaN(t)) return '';
+    if (mins < 1) return 'just now';
+    if (mins < 60) return mins + ' min ago';
+    if (mins < 1440) return Math.floor(mins / 60) + ' h ago';
+    var y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (d.getFullYear() === y.getFullYear() && d.getMonth() === y.getMonth() && d.getDate() === y.getDate()) return 'Yesterday';
+    return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+  }
+  function paintHist(id) {
+    var p = q('[data-pane="search"]', expIn); if (!p || !slots[id]) return;
+    var s = slots[id], list = s.searches || [], lk = s.state !== 'draft', n = tally(s).kept;
+    var like = q('#asp-slike', p);
+    like.textContent = ''; like.insertAdjacentHTML('afterbegin', I.pin || '');
+    like.appendChild(document.createTextNode(n ? 'Find more like the ' + n + ' kept' : 'Find more like the kept'));
+    like.setAttribute('aria-disabled', String(lk || !n));
+    like.dataset.tip = lk ? 'Unlock this image to search' : n ? 'Ask Claude for more like the kept images' : 'Keep an image first';
+    var box = q('.asp-hist', p), hl = q('.asp-hl', p), sig = list.map(function (e) { return e.when + e.query; }).join('|') + (lk ? 'L' : '');
+    box.hidden = !list.length;
+    if (hl.dataset.sig === sig) return;
+    hl.dataset.sig = sig; hl.textContent = '';
+    q('.asp-hh', p).textContent = 'History for this image (' + list.length + ')';
+    list.forEach(function (e, i) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'asp-he'; b.dataset.i = String(i); b.disabled = lk; b.setAttribute('role', 'listitem');
+      b.dataset.tip = e.query;
+      var a = document.createElement('span'); a.className = 'asp-hq'; a.textContent = e.query;
+      var m = document.createElement('span'); m.className = 'asp-hm'; m.textContent = e.added + ' added \u00b7 ' + relTime(e.when);
+      b.appendChild(a); b.appendChild(m); hl.appendChild(b);
+    });
+  }
+  function useHist(id, i) {
+    var s = slots[id], e = s && s.searches && s.searches[i], st = ss(id);
+    if (!e || s.state !== 'draft') return;
+    st.brief = e.brief || '';
+    var inp = searchEl('#asp-sin'); if (inp) inp.value = st.brief;
+    if (e.kind !== slotType(id) && SEARCH.styles && ['photo', 'illustration', 'infographic'].indexOf(e.kind) >= 0) {
+      var was = { type: s.type, style: s.style };
+      s.type = e.kind; st.touched = {}; st.sort = null; saveSlot(id, { type: e.kind }, was);
+    }
+    var sty = e.style, k = slotType(id);
+    if (sty && (sty === 'none' || (styleOf(sty) && styleOf(sty).kind === k)) && sty !== styleFor(id)) {
+      var back = { style: s.style }; s.style = sty; st.touched = {}; st.sort = null; saveSlot(id, { style: sty }, back);
+    }
+    softReflow(function () { paintStyle(id); paintHist(id); syncSearch(); });
+    runCompose(id, true);
+  }
+  function syncSearch() {
+    var p = q('[data-pane="search"]', expIn); if (!p || !active) return;
+    var lk = slots[active].state !== 'draft', st = ss(active), n = (st.brief || '').length, over = n > briefMax();
+    p.querySelectorAll('input,select,.asp-seg button,.asp-pill').forEach(function (b) { b.disabled = lk; });
+    var num = q('.asp-snum', p); num.textContent = n + '/' + briefMax(); num.dataset.over = over ? '1' : '0';
+    paintHist(active);
+    var go = q('#asp-sgo', p);
+    go.setAttribute('aria-disabled', String(lk || over));
+    go.dataset.tip = lk ? 'Unlock this image to search again' : over ? 'The brief is over ' + briefMax() + ' characters. Shorten it to search' : 'Ask Claude for more images';
+  }
+  function runCompose(id, now) {
+    var st = ss(id); clearTimeout(st.t);
+    var here = function () { return active === id && tool === 'search' && !!q('[data-pane="search"]', expIn); };
+    var repaint = function () { if (here()) softReflow(function () { paintWords(id); }); };   // never resize another pane's drawer
+    var go = function () {
+      if (!SEARCH.styles) return;
+      var kind = slotType(id), style = styleFor(id), brief = (st.brief || '').trim();
+      if (!brief) { st.view = null; st.key = ''; repaint(); return; }
+      if (brief.length > briefMax()) return;           // never cut the text: the words shown stay as they were
+      var key = kind + '|' + style + '|' + brief;
+      if (key === st.key && st.view) return;
+      var n = ++st.seq;
+      api('GET', '/api/compose?slot=' + encodeURIComponent(id) + '&kind=' + kind + '&style=' + encodeURIComponent(style) + '&brief=' + encodeURIComponent(brief)).then(function (j) {
+        if (n !== st.seq) return;
+        st.view = j; st.key = key; repaint();
+      }, function () { if (n !== st.seq) return; st.view = null; st.key = ''; repaint(); });
+    };
+    if (now) go(); else st.t = setTimeout(go, 150);
+  }
+  function saveSlot(id, body, back) {
+    api('POST', '/api/slots/' + encodeURIComponent(id), body).catch(function (err) {
+      Object.keys(back).forEach(function (k) { if (back[k] === undefined) delete slots[id][k]; else slots[id][k] = back[k]; });
+      if (active === id && tool === 'search') softReflow(function () { paintStyle(id); syncSearch(); });
+      runCompose(id, true);
+      status('Not saved: ' + err.message, true); setTimeout(function () { status(''); }, 5000);
+    });
+  }
+  function pickKind(k) {
+    var id = active, s = slots[id];
+    if (!s || s.state !== 'draft' || k === slotType(id)) return;
+    var d = (SEARCH.styles && SEARCH.styles.defaults[k]) || 'none', back = { type: s.type, style: s.style };
+    s.type = k; s.style = d;
+    ss(id).touched = {}; ss(id).sort = null;
+    softReflow(function () { paintStyle(id); syncSearch(); });
+    saveSlot(id, { type: k, style: d }, back);
+    runCompose(id, true);
+  }
+  function pickStyle(v) {
+    var id = active, s = slots[id];
+    if (!s || s.state !== 'draft') return;
+    var back = { style: s.style };
+    s.style = v;
+    ss(id).touched = {}; ss(id).sort = null;
+    softReflow(function () { paintStyle(id); });
+    saveSlot(id, { style: v }, back);
+    runCompose(id, true);
+  }
+  function initSearch() {
+    var id = active, s = slots[id], st = ss(id), p = q('[data-pane="search"]', expIn);
+    if (st.brief == null) st.brief = String((s.searches && s.searches[0] && s.searches[0].brief) || '');
+    var inp = q('.asp-sin', p), seg = q('.asp-seg', p);
+    inp.value = st.brief;
+    paintStyle(id); paintStatus(); syncSearch();
+    if (st.view && st.key) paintWords(id); else paintWords(id);
+    inp.addEventListener('input', function () { st.brief = inp.value; syncSearch(); runCompose(id, false); });
+    inp.addEventListener('keydown', function (ev) {
+      if (ev.key !== 'Enter' || ev.isComposing) return;
+      ev.preventDefault();
+      var go = q('#asp-sgo', p);
+      if (go.getAttribute('aria-disabled') !== 'true' && !go.hidden) liveAct('send');
+    });
+    q('.asp-hl', p).addEventListener('click', function (ev) { var b = ev.target.closest('.asp-he'); if (b && !b.disabled) useHist(id, +b.dataset.i); });
+    q('.asp-crit', p).addEventListener('click', function (ev) { var b = ev.target.closest('.asp-pill'); if (b && !b.disabled && slots[id].state === 'draft') pressPill(id, b); });
+    q('.asp-sel', p).addEventListener('change', function (ev) { pickStyle(ev.target.value); });
+    seg.addEventListener('click', function (ev) { var b = ev.target.closest('[data-kind]'); if (b && !b.disabled) pickKind(b.dataset.kind); });
+    seg.addEventListener('keydown', function (ev) {
+      var d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
+      if (!d) return;
+      ev.preventDefault();
+      var ks = KINDS3.map(function (k) { return k[0]; }), i = ks.indexOf(slotType(id)), n = ks[(i + d + ks.length) % ks.length];
+      if (slots[id].state !== 'draft') return;
+      pickKind(n);
+      var b = q('[data-kind="' + n + '"]', seg); if (b) b.focus({ preventScroll: true });
+    });
+    loadStyles().then(function () {
+      if (active !== id || tool !== 'search' || !q('[data-pane="search"]', expIn)) return;
+      softReflow(function () { paintStyle(id); });
+      runCompose(id, true);
+    }, function () {});
+    runCompose(id, true);
+  }
+
   /* sending, cancelling, and the plain-text fallback when no Claude session is listening */
   function requestText(b) {
+    if (b.action === 'like') return 'More like the kept images for slot ' + b.slot + ' (' + b.type + ')' + (b.brief ? ': ' + b.brief : '');
     if (b.action === 'more') return 'More candidates for slot ' + b.slot + ' (' + b.type + ')' + (b.brief ? ': ' + b.brief : '');
     var t = b.target;
     return 'Asset slots request: find options for an image\nPage: ' + t.page + '\nElement: ' + t.selector + ' (' + t.kind + ', ' + t.width + 'x' + t.height + ')\nImage: ' + t.src +
@@ -2403,10 +2813,20 @@
       }, function (err) { status('Not cancelled: ' + err.message, true); setTimeout(function () { status(''); }, 4000); });
       return;
     }
-    var inp = q('.asp-in', expIn);
-    if (!inp) return;
-    c.draft = inp.value.trim().slice(0, 300);
-    var self = fctx, sid = active, body = find ? { action: 'find', type: c.type, brief: c.draft, target: targetOf(self.el) } : { action: 'more', type: slotType(sid), brief: c.draft, slot: sid };
+    var sp = !find && tool === 'search' && q('[data-pane="search"]', expIn), body;
+    if (sp && slots[active].state !== 'draft') return;      // locked: neither Search again nor Find more like goes out, whatever the button says
+    if (a === 'like' && (!sp || !tally(slots[active]).kept)) return;
+    if (sp) {
+      body = searchBody(a === 'like' ? 'like' : 'more');
+      if (!body) return;
+      c.draft = body.brief;
+    } else {
+      var inp = q('.asp-in', expIn);
+      if (!inp) return;
+      c.draft = inp.value.trim().slice(0, 300);
+    }
+    var self = fctx, sid = active;
+    if (!sp) body = find ? { action: 'find', type: c.type, brief: c.draft, target: targetOf(self.el) } : { action: 'more', type: slotType(sid), brief: c.draft, slot: sid };
     refreshListener().then(function (on) {
       if (!on) {
         copyText(requestText(body));
@@ -2445,19 +2865,20 @@
   }
   function applySlots(data) {
     var inc = data.slots || {};
-    var sig = function (x) { return x.candidates.map(function (c) { return c.id + (c.kept ? '*' : ''); }).join(',') + '|' + (x.removed || []).join(','); };
+    var sig = function (x) { return x.candidates.map(function (c) { return c.id + (c.kept ? '*' : ''); }).join(',') + '|' + (x.removed || []).join(',') + '|' + (x.searches || []).map(function (e) { return e.when + e.query; }).join(','); };
     Object.keys(inc).forEach(function (id) {
       var cur = slots[id], n = inc[id];
       if (!cur) { slots[id] = n; renderList(); return; }
       if (cur.state === 'licensed' || busy[id] || sig(n) === sig(cur)) return;
       var grown = n.candidates.length - cur.candidates.length, was = curC(cur) && curC(cur).id;
-      cur.candidates = n.candidates; cur.removed = n.removed || [];
+      cur.candidates = n.candidates; cur.removed = n.removed || []; cur.searches = n.searches || [];
       var at = cur.candidates.map(function (c) { return c.id; }).indexOf(was);
       cur.index = at > -1 ? at : Math.min(n.index || 0, cur.candidates.length - 1);
       if (grown > 0) ms(id).fresh += grown;
       if (E[id]) draw(id);
       if (active === id) {
         renderStrip();
+        if (tool === 'search' && q('[data-pane="search"]', expIn)) softReflow(function () { paintHist(id); });
         if (tool === 'images') { ms(id).fresh = 0; curateChange(function () { syncGrid(); refreshCurate(); }); }
       }
       renderList();

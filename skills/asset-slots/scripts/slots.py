@@ -69,11 +69,14 @@ DEFAULT_FILE = "envato-slots.json"
 DEFAULT_PORT = 47616
 DEFAULT_ORIGIN = "http://localhost:3000"
 DEFAULT_IDLE = 4 * 3600
-MAX_BODY = 4096
+MAX_BODY = 8192
 REQ_DIR = ".envato-slots"
 REQ_STATES = ("pending", "claimed", "done", "cancelled", "failed")
-REQ_TYPES = ("photo", "video", "illustration", "infographic")
-MAX_BRIEF = 300
+REQ_TYPES = ("photo", "illustration", "infographic")   # video slots and old queue entries still load; new requests are not video
+REQ_ACTIONS = ("find", "more", "like")
+MAX_BRIEF = 600          # three or four spoken sentences
+MAX_SEARCHES = 20        # per slot, newest first
+SORT_LABELS = {"relevance": "Best match", "popular": "Popular", "latest": "Newest"}
 MAX_REQUESTS = 200       # kept in the queue file
 MAX_OPEN = 20            # pending or claimed at once
 LISTEN_WINDOW = 75       # seconds a listener counts as listening after its last poll
@@ -563,6 +566,21 @@ def palette_colours(palette):
     return out
 
 
+def check_searches(sid, items):
+    """A slot's search history: newest first, at most MAX_SEARCHES, each {query, added, when, kind, style, action, brief}."""
+    if not isinstance(items, list) or len(items) > MAX_SEARCHES:
+        raise SlotError(f"slot {sid}: searches must be a list of at most {MAX_SEARCHES}")
+    for e in items:
+        if (not isinstance(e, dict) or not {"query", "added", "when", "kind", "style", "action"} <= set(e) <= {"query", "added", "when", "kind", "style", "action", "brief"}
+                or not isinstance(e.get("brief", ""), str) or len(e.get("brief", "")) > MAX_BRIEF
+                or not isinstance(e["query"], str) or len(e["query"]) > 300
+                or isinstance(e["added"], bool) or not isinstance(e["added"], int) or not 0 <= e["added"] <= MAX_CANDIDATES
+                or not isinstance(e["when"], str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", e["when"])
+                or e["kind"] not in KIND3 or e["action"] not in REQ_ACTIONS
+                or not (e["style"] is None or (isinstance(e["style"], str) and 0 < len(e["style"]) <= 60))):
+            raise SlotError(f"slot {sid}: each search needs query, added, when (UTC time), kind, style (id, none or null) and action (find, more or like), and optionally a brief of at most {MAX_BRIEF} characters")
+
+
 def validate(data):
     if not isinstance(data, dict) or data.get("version") != VERSION or not isinstance(data.get("slots"), dict):
         raise SlotError(f"not a version {VERSION} slot file")
@@ -593,6 +611,8 @@ def validate(data):
                     raise SlotError(f"slot {sid}: style must be a style id or none")
                 if body["kind"] != kind:
                     raise SlotError(f"slot {sid} is {kind}: it cannot use the {body['kind']} style {link}")
+        if "searches" in s:
+            check_searches(sid, s["searches"])
         for k in ("selector", "page"):
             if k in s and (not isinstance(s[k], str) or len(s[k]) > 300):
                 raise SlotError(f"slot {sid}: {k} must be text of at most 300 characters")
@@ -1480,7 +1500,7 @@ def neighbour_ids(slots_, page, selector, exclude=None):
     return out
 
 
-def search_context(data, slot_id=None, page="", selector="", kind=None, removed=()):
+def search_context(data, slot_id=None, page="", selector="", kind=None, removed=(), style_id=_DEFAULT, criteria=None, sort=None):
     """`removed`: the titles of the candidates the person took out of this slot (from the private removed record)."""
     slots_ = data["slots"]
     own = slots_.get(slot_id) if slot_id else None
@@ -1504,7 +1524,12 @@ def search_context(data, slot_id=None, page="", selector="", kind=None, removed=
     if own and removed:
         wanted = set(reuse)
         skip = uniq(w for t in removed for w in title_words(t) if w not in wanted)
-    sid, sbody, how = slot_style(data, own if own and kind_of(own.get("type")) == kind else None, kind)
+    if style_id is _DEFAULT or style_id is None:
+        sid, sbody, how = slot_style(data, own if own and kind_of(own.get("type")) == kind else None, kind)
+    elif style_id == "none":
+        sid, sbody, how = None, None, "none"
+    else:
+        sid, sbody, how = style_id, style_book(data)[0].get(style_id), "request"
     ctx = {"slot": slot_id, "page": page, "selector": selector, "type": kind, "tool": TOOLS.get(kind),
            "style": style, "colors": colours, "colorFilter": [c for c in colours if c not in NEUTRAL],
            "neighbours": [{"slot": sid, "state": slots_[sid]["state"], "title": (chosen(slots_[sid]) or {}).get("title")
@@ -1514,6 +1539,11 @@ def search_context(data, slot_id=None, page="", selector="", kind=None, removed=
     if kind in KIND3:
         lock = collect_lock(data, kind, slot_id, sid)
         lock["filters"] = kind_filters(kind, sbody, lock["medium"])
+        lock["filters"].update(criteria or {})
+        if kind == "infographic":
+            lock["filters"]["categories"] = "Infographics"
+        ctx["search"] = {"kind": kind, "style": sid, "criteria": dict(criteria or {}),
+                         "sort": sort or (sbody or {}).get("sort") or "relevance", "filters": dict(lock["filters"])}
         lock["suffix"] = cut_words(" ".join([lock["medium"], *(sbody or {}).get("words", [])]).strip(), 40)
         lock["howTo"] = ("run `slots.py query \"<scene>\"" + (f" --slot {slot_id}" if own else f" --type {kind}")
                          + "` for the wordings; say in done how many results are by a locked author")
@@ -1623,21 +1653,21 @@ def curate(slot, body, records):
     return cands, removed, idx
 
 
-def apply_update(slot, body, records=None):
+def apply_update(slot, body, records=None, data=None):
     """Apply a POSTed change to one slot in place. Raises SlotError.
 
     A licensed slot may still change its crop and look (they are CSS on the licensed file), but never
     its index or state: those are settled by swap. keep, unkeep, remove and restore follow the lock like
     index does; `records` is the slot's removed records (see read_removed), changed in place.
     """
-    if not isinstance(body, dict) or not body or set(body) - {"index", "crop", "state", "look", *CURATE_OPS}:
-        raise SlotError("send an object with any of index, crop, state, look, keep, unkeep, remove, restore")
-    if slot["state"] == "licensed" and set(body) & {"index", "state"}:
+    if not isinstance(body, dict) or not body or set(body) - {"index", "crop", "state", "look", "type", "style", *CURATE_OPS}:
+        raise SlotError("send an object with any of index, crop, state, look, type, style, keep, unkeep, remove, restore")
+    if slot["state"] == "licensed" and set(body) & {"index", "state", "type", "style"}:
         raise SlotError("this slot is licensed: only its crop and look can change here")
     ops = set(body) & set(CURATE_OPS)
     if ops and slot["state"] == "licensed":
         raise SlotLocked("this slot is licensed: its images can no longer be kept or removed")
-    if slot["state"] in ("locked", "accepted") and body.get("state") != "draft" and set(body) & {"index", "crop", "look", *CURATE_OPS}:
+    if slot["state"] in ("locked", "accepted") and body.get("state") != "draft" and set(body) & {"index", "crop", "look", "type", "style", *CURATE_OPS}:
         raise SlotLocked(f"this slot is {slot['state']}: unlock it (send state draft, alone or with the change) to change its image, position or look")
     if "index" in body and not ops:
         i = body["index"]
@@ -1650,6 +1680,21 @@ def apply_update(slot, body, records=None):
     if "state" in body and body["state"] not in SETTABLE:
         raise SlotError("state must be draft, locked or accepted: licensed is set only by swap")
     look = merge_look(slot.get("look"), body["look"]) if "look" in body else None
+    kind_set, style_set = None, _DEFAULT   # a new kind and/or style link, checked before anything changes
+    if "type" in body or "style" in body:
+        kind_set = body.get("type", kind_of(slot.get("type")))
+        if kind_set not in KIND3:
+            raise SlotError("type must be " + ", ".join(KIND3))
+        if "style" in body:
+            style_set = body["style"]
+        elif slot.get("style") not in (None, "none"):
+            style_set = slot["style"] if kind_set == kind_of(slot.get("type")) else None   # a link of the old kind goes
+        if style_set not in (_DEFAULT, None, "none"):
+            styles = style_book(data)[0] if data is not None else {}
+            if not isinstance(style_set, str) or style_set not in styles:
+                raise SlotError("style must be a style id, none, or null to follow the default")
+            if styles[style_set]["kind"] != kind_set:
+                raise SlotError(f"this slot is {kind_set}: it cannot use the {styles[style_set]['kind']} style {style_set}")
     new = curate(slot, body, records if records is not None else {}) if ops else None
     if new and "index" in body:   # with a list change, index counts in the list as it will be
         i = body["index"]
@@ -1671,6 +1716,13 @@ def apply_update(slot, body, records=None):
         slot["state"] = body["state"]
     if look is not None:
         slot["look"] = look
+    if kind_set:
+        slot["type"] = kind_set
+    if style_set is not _DEFAULT:
+        if style_set is None:
+            slot.pop("style", None)
+        else:
+            slot["style"] = style_set
 
 
 def update_slot(path, data, sid, body):
@@ -1678,20 +1730,68 @@ def update_slot(path, data, sid, body):
     slot = data["slots"][sid]
     ops = set(body) & set(CURATE_OPS) if isinstance(body, dict) else set()
     if not ops:
-        apply_update(slot, body)
+        apply_update(slot, body, data=data)
         save(path, data)
         return
     qdir = queue_dir(path)
     with queue_locked(qdir):
         store = read_removed(qdir)
         records = store.setdefault(sid, {})
-        apply_update(slot, body, records)
+        apply_update(slot, body, records, data)
         for i in [i for i in records if i not in slot.get("removed", [])]:
             del records[i]
         if not records:
             store.pop(sid, None)
         save(path, data)
         write_removed(qdir, store)
+
+
+def styles_view(data):
+    """What the search panel needs to draw its pickers. Reads only."""
+    styles, defaults = style_book(data)
+    out = []
+    for sid, b in styles.items():
+        out.append({"id": sid, "name": b.get("name", sid), "kind": b.get("kind"), "medium": b.get("medium", ""),
+                    "words": b.get("words", []), "avoid": b.get("avoid", []), "filters": b.get("filters", {}),
+                    "sort": b.get("sort"), "default": defaults.get(b.get("kind")) == sid})
+    crit = {k: [{"name": n, "type": sp[0], "values": list(sp[1]) if len(sp) > 1 else [True, False]}
+                for n, sp in FILTER_SPECS[k].items()] for k in KIND3}
+    return {"ok": True, "styles": out, "defaults": {k: defaults.get(k) for k in KIND3}, "criteria": crit,
+            "sorts": [{"id": k, "label": SORT_LABELS[k]} for k in SORTS], "briefLimit": MAX_BRIEF, "queryLimit": QUERY_MAX}
+
+
+def compose_view(data, q):
+    """The first wording for a brief, kind and style: what the page shows and what Claude is later given. Reads only."""
+    sid = q.get("slot") or None
+    slot = None
+    if sid:
+        slot = data["slots"].get(sid)
+        if slot is None:
+            raise SlotError(f"no slot {sid}")
+    kind = q.get("kind") or (kind_of(slot.get("type")) if slot else "photo")
+    if kind not in KIND3:
+        raise SlotError("kind must be " + ", ".join(KIND3))
+    brief = clip(q.get("brief"), MAX_BRIEF, "brief")
+    if not brief:
+        raise SlotError("give a brief")
+    st = q.get("style")
+    styles, _ = style_book(data)
+    if st in (None, ""):
+        st_id, _b, how = slot_style(data, slot if slot and kind_of(slot.get("type")) == kind else None, kind)
+    elif st == "none":
+        st_id, how = None, "none"
+    elif st in styles and styles[st]["kind"] == kind:
+        st_id, how = st, "request"
+    else:
+        raise SlotError(f"style must be none or the id of a {kind} style")
+    w = wordings(data, brief, kind, False, st_id, sid)[0]
+    out = {k: w[k] for k in ("parts", "searchTerms", "length", "limit", "fits", "searchTermsTrimmed", "filters", "sortBy")}
+    out.update(ok=True, kind=kind, sort=out.pop("sortBy"), overflow=w.get("overflow", 0), dropped=w.get("dropped", []),
+               briefTooLong=bool(w.get("briefTooLong")), briefLimit=MAX_BRIEF,
+               style={"id": st_id, "name": styles[st_id].get("name", st_id), "how": how} if st_id else None)
+    if w.get("problem"):
+        out["problem"] = w["problem"]
+    return out
 
 
 # ---- the request queue: the page asks, Claude answers --------------------------------------------
@@ -1808,22 +1908,51 @@ def suggest_slot_id(target, taken):
     return sid
 
 
+def check_criteria(kind, crit):
+    if not isinstance(crit, dict) or len(crit) > 12:
+        raise SlotError("criteria must be an object of filters")
+    for k, v in crit.items():
+        check_filter_spec(kind, k, v, "criteria")
+    return dict(crit)
+
+
 def make_request(body, slots_data, now, taken=()):
-    if not isinstance(body, dict) or set(body) - {"action", "type", "brief", "slot", "target"}:
-        raise SlotError("send an object with action, type, brief and slot or target")
+    if not isinstance(body, dict) or set(body) - {"action", "type", "brief", "slot", "target", "style", "criteria", "sort"}:
+        raise SlotError("send an object with action, type, brief, slot or target, and optionally style, criteria and sort")
     action = body.get("action")
-    if action not in ("find", "more"):
-        raise SlotError("action must be find or more")
-    kind = body.get("type", "photo")
+    if action not in REQ_ACTIONS:
+        raise SlotError("action must be " + ", ".join(REQ_ACTIONS[:-1]) + " or " + REQ_ACTIONS[-1])
+    slot = None
+    if action != "find":
+        sid = body.get("slot")
+        if not isinstance(sid, str) or sid not in slots_data["slots"]:
+            raise SlotError("no such slot")
+        slot = slots_data["slots"][sid]
+    kind = body.get("type")
+    if kind is None:
+        kind = kind_of(slot.get("type")) if slot and kind_of(slot.get("type")) in KIND3 else "photo"
+    if kind == "video":
+        raise SlotError("video is not searched any more: choose photo, illustration or infographic")
     if kind not in REQ_TYPES:
         raise SlotError("type must be " + ", ".join(REQ_TYPES))
     req = {"id": secrets.token_hex(6), "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
            "action": action, "type": kind, "brief": clip(body.get("brief"), MAX_BRIEF, "brief"), "state": "pending"}
-    if action == "more":
-        sid = body.get("slot")
-        if not isinstance(sid, str) or sid not in slots_data["slots"]:
-            raise SlotError("no such slot")
-        req["slot"] = sid
+    if "style" in body:
+        st = body["style"]
+        styles, _ = style_book(slots_data)
+        if st != "none" and (not isinstance(st, str) or st not in styles or styles[st]["kind"] != kind):
+            raise SlotError(f"style must be none or the id of a {kind} style")
+        req["style"] = st
+    if "criteria" in body:
+        req["criteria"] = check_criteria(kind, body["criteria"])
+    if "sort" in body:
+        if body["sort"] not in SORTS:
+            raise SlotError("sort must be " + ", ".join(SORTS))
+        req["sort"] = body["sort"]
+    if action == "like" and not any(c.get("kept") for c in slot["candidates"]):
+        raise SlotError("this slot has no kept images: keep one or more first, then ask for more like them")
+    if action != "find":
+        req["slot"] = body["slot"]
     else:
         req["target"] = check_target(body.get("target"))
         req["suggest"] = suggest_slot_id(req["target"], set(slots_data["slots"]) | set(taken))
@@ -2216,6 +2345,17 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
                     self.send_header("Content-Length", "0")
                     return self.end_headers()
                 return self.send(200, {"ok": True, "request": req})
+            if route in ("/api/compose", "/api/styles"):
+                if not self.from_page():
+                    return
+                try:
+                    with lock:
+                        data = load(path)
+                    if route == "/api/styles":
+                        return self.send(200, styles_view(data))
+                    return self.send(200, compose_view(data, {k: v[0] for k, v in query.items() if v}))
+                except SlotError as exc:
+                    return self.send(400, {"ok": False, "error": str(exc)})
             self.send(404, {"ok": False, "error": "not found"})
 
         def api_license(self, route):
@@ -2341,6 +2481,12 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
                 req = finish(qdir, rid, state, fields)
             except SlotError as exc:
                 return self.send(404 if "no request" in str(exc) else 409, {"ok": False, "error": str(exc)})
+            if state == "done":
+                try:
+                    with lock:
+                        note_search(path, req, fields)
+                except (SlotError, OSError) as exc:
+                    print(f"search history not saved: {exc}", flush=True)
             self.send(200, {"ok": True, "request": req})
 
         def do_GET(self):
@@ -2357,7 +2503,7 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
                         data = load(path)
                 except SlotError as exc:
                     return self.send(500, {"ok": False, "error": str(exc)})
-                return self.send(200, data)
+                return self.send(200, with_history(data, qdir))
             self.send(404, {"ok": False, "error": "not found"})
 
         do_HEAD = do_GET
@@ -2453,10 +2599,17 @@ def request_context(path, req):
     """The search context for a request, so Claude needs no second call. A problem is reported, not raised."""
     try:
         data = load(path)
-        if req.get("action") == "more":
-            return search_context(data, req.get("slot"), kind=req.get("type"), removed=removed_titles(path, req.get("slot")))
+        opts = {"style_id": req["style"] if "style" in req else _DEFAULT, "criteria": req.get("criteria"), "sort": req.get("sort")}
+        if req.get("action") in ("more", "like"):
+            ctx = search_context(data, req.get("slot"), kind=req.get("type"), removed=removed_titles(path, req.get("slot")), **opts)
+            if req.get("action") == "like":
+                kept = [c for c in data["slots"][req["slot"]]["candidates"] if c.get("kept")]
+                ctx["like"] = {"kept": [{"title": c.get("title", ""), "author": c.get("author", "")} for c in kept],
+                               "howTo": "search for more like these kept images: use their titles and authors as the pattern, "
+                                        "with the kind, style, criteria and sort in `search`"}
+            return ctx
         t = req.get("target") or {}
-        return search_context(data, None, t.get("page", ""), t.get("selector", ""), req.get("type"))
+        return search_context(data, None, t.get("page", ""), t.get("selector", ""), req.get("type"), **opts)
     except SlotError as exc:
         return {"error": str(exc)}
 
@@ -2495,18 +2648,73 @@ def cmd_wait(a):
             raise SlotError(f"no helper on port {a.port}: start `slots.py serve` first ({exc})")
 
 
+def history_from_queue(qdir, sid, slot, skip=None):
+    """The search history of a slot made before histories were kept: its answered requests in the request log,
+    newest first. Read only: a problem gives an empty list, never an error."""
+    try:
+        items = read_queue(qdir)
+    except (SlotError, OSError):
+        return []
+    out = []
+    for r in items:
+        if not isinstance(r, dict) or r.get("state") != "done" or r.get("slot") != sid or r.get("id") == skip:
+            continue
+        when, added = r.get("created"), r.get("added")
+        if not isinstance(when, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", when):
+            continue
+        if isinstance(added, bool) or not isinstance(added, int) or not 0 <= added <= MAX_CANDIDATES:
+            added = 0
+        st = r.get("style")
+        out.append({"query": str(r.get("query") or "")[:300], "added": added, "when": when,
+                    "kind": r.get("type") if r.get("type") in KIND3 else kind_of(slot.get("type")),
+                    "style": st if st is None or (isinstance(st, str) and 0 < len(st) <= 60) else None,
+                    "action": r.get("action") if r.get("action") in REQ_ACTIONS else "find",
+                    "brief": str(r.get("brief") or "")[:MAX_BRIEF]})
+    out.reverse()
+    return out[:MAX_SEARCHES]
+
+
+def with_history(data, qdir):
+    """The slot file as the page reads it: a slot with no search history of its own shows the one its requests left."""
+    for sid, slot in data["slots"].items():
+        if "searches" not in slot:
+            past = history_from_queue(qdir, sid, slot)
+            if past:
+                slot["searches"] = past
+    return data
+
+
+def note_search(path, req, fields):
+    """Add this answered request to the slot's search history (newest first, MAX_SEARCHES kept)."""
+    data = load(path)
+    slot = data["slots"].get(fields["slot"])
+    if slot is None:
+        return
+    kind = req.get("type") if req.get("type") in KIND3 else kind_of(slot.get("type"))
+    if "style" in req:
+        st = req["style"]
+    else:
+        st = slot_style(data, slot if kind_of(slot.get("type")) == kind else None, kind)[0]
+    slot["searches"] = ([{"query": fields["query"], "added": fields["added"], "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                          "kind": kind, "style": st, "action": req.get("action") if req.get("action") in REQ_ACTIONS else "find",
+                          "brief": str(req.get("brief") or "")[:MAX_BRIEF]}]
+                        + (slot["searches"] if "searches" in slot else history_from_queue(queue_dir(path), fields["slot"], slot, req.get("id"))))[:MAX_SEARCHES]
+    save(path, data)
+
+
 def cmd_done(a):
     body = {"added": a.added, "query": a.query, "slot": a.slot}
     if a.message:
         body["message"] = a.message
     fields = check_result(body, False)
     try:
-        finish(queue_dir(a.file), a.id, "done", fields)
+        req = finish(queue_dir(a.file), a.id, "done", fields)
     except SlotError as exc:
         if "cancelled" in str(exc):
             print(f"request {a.id} was cancelled on the page: nothing recorded")
             return 0
         raise
+    note_search(a.file, req, fields)
     print(f"request {a.id} done: {fields['added']} added to {fields['slot']}")
 
 

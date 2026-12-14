@@ -556,8 +556,8 @@ class LiveLink(Helper):
         self.assertEqual(r.status, 400)
 
     def test_validation_and_caps(self):
-        self.assertEqual(self.req(brief="x" * 300)[0], 200)
-        for bad in ({"brief": "x" * 301}, {"type": "gif"}, {"action": "delete"}, {"brief": 5}, {"extra": 1}):
+        self.assertEqual(self.req(brief="x" * 600)[0], 200)
+        for bad in ({"brief": "x" * 601}, {"type": "gif"}, {"action": "delete"}, {"brief": 5}, {"extra": 1}):
             self.assertEqual(self.req(**bad)[0], 400, bad)
         for k, v in (("page", "x"), ("kind", "svg"), ("selector", "s" * 301), ("src", "s" * 501), ("width", -1), ("width", "9"), ("selector", "")):
             t = dict(self.TARGET); t[k] = v
@@ -1230,6 +1230,267 @@ class StyleWait(LiveLink):
         self.assertEqual((c["slot"], c["tool"]), (None, "search_graphics"))
         self.assertEqual([n["slot"] for n in c["neighbours"]], ["hero"])
         self.assertTrue(c["reuse"])
+
+class SearchTool(LiveLink):
+    """Issue 114: the helper side of the Search tool: kinds, richer requests, compose and styles endpoints, history."""
+
+    def setUp(self):
+        super().setUp()
+        d = self.data()
+        d["styles"] = {"cand": {"name": "Candid", "kind": "photo", "medium": "candid", "words": ["warm light"], "sort": "popular"},
+                       "flat": {"name": "Flat", "kind": "illustration", "medium": "flat vector", "words": ["bold"]}}
+        d["default_style"] = {"photo": "cand", "illustration": "flat"}
+        self.file.write_text(json.dumps(d))
+
+    def post_req(self, **kw):
+        body = {"action": "more", "type": "photo", "brief": "warmer", "slot": "hero"}
+        body.update(kw)
+        r, data = self.call("POST", "/api/requests", body, {"Origin": self.ORIGIN})
+        return r.status, json.loads(data)
+
+    def keep(self):
+        d = self.data()
+        d["slots"]["hero"]["candidates"][0]["kept"] = True
+        self.file.write_text(json.dumps(d))
+
+    def get(self, path, origin=True):
+        r, data = self.call("GET", path, headers={"Origin": self.ORIGIN} if origin else {})
+        return r.status, json.loads(data)
+
+    def test_video_refused_and_three_kinds_offered(self):
+        self.assertEqual(slots.REQ_TYPES, ("photo", "illustration", "infographic"))
+        code, j = self.post_req(type="video")
+        self.assertEqual(code, 400)
+        self.assertIn("video", j["error"])
+        self.assertEqual(self.post_req(type="infographic")[0], 200)
+
+    def test_brief_limit_is_600(self):
+        self.assertEqual(slots.MAX_BRIEF, 600)
+        self.assertEqual(self.post_req(brief="x" * 600)[0], 200)
+        code, j = self.post_req(brief="x" * 601)
+        self.assertEqual(code, 400)
+        self.assertIn("600", j["error"])
+
+    def test_style_and_criteria_are_checked_against_the_kind(self):
+        self.assertEqual(self.post_req(style="flat")[0], 400)               # an illustration style on a photo request
+        self.assertEqual(self.post_req(style="nope")[0], 400)
+        self.assertEqual(self.post_req(style="cand", criteria={"orientation": "landscape"}, sort="latest")[0], 200)
+        self.assertEqual(self.post_req(style="none")[0], 200)
+        self.assertEqual(self.post_req(criteria={"is_vector": True})[0], 400)  # an illustration filter on a photo request
+        self.assertEqual(self.post_req(criteria={"orientation": "wide"})[0], 400)
+        self.assertEqual(self.post_req(sort="best")[0], 400)
+
+    def test_like_needs_a_kept_candidate(self):
+        code, j = self.post_req(action="like")
+        self.assertEqual(code, 400)
+        self.assertIn("kept", j["error"])
+        self.keep()
+        code, j = self.post_req(action="like")
+        self.assertEqual((code, j["request"]["action"], j["request"]["slot"]), (200, "like", "hero"))
+        self.assertEqual(self.post_req(action="like", slot=None)[0], 400)
+
+    def test_request_context_uses_the_requests_style_criteria_and_sort(self):
+        self.keep()
+        self.post_req(action="like", style="none", criteria={"orientation": "portrait"}, sort="latest")
+        code, out, err = self.cli("wait", "--port", str(self.port), "--timeout", "5")
+        self.assertEqual(code, 0, err)
+        c = json.loads(out)["context"]
+        self.assertIsNone(c["slotStyle"])
+        self.assertEqual(c["search"], {"kind": "photo", "style": None, "criteria": {"orientation": "portrait"},
+                                       "sort": "latest", "filters": {"orientation": "portrait"}})
+        self.assertEqual(c["like"]["kept"], [{"title": "Photo number 1", "author": "Author1"}])
+        self.assertIn("howTo", c["like"])
+
+    def test_request_context_with_a_named_style_and_the_default(self):
+        self.post_req(style="cand", sort="relevance")
+        self.post_req()
+        c1 = json.loads(self.cli("wait", "--port", str(self.port), "--timeout", "5")[1])["context"]
+        c2 = json.loads(self.cli("wait", "--port", str(self.port), "--timeout", "5")[1])["context"]
+        self.assertEqual((c1["search"]["style"], c1["search"]["sort"]), ("cand", "relevance"))
+        self.assertEqual((c2["search"]["style"], c2["search"]["sort"]), ("cand", "popular"))
+
+    def test_compose_fitting_and_overflowing(self):
+        code, j = self.get("/api/compose?slot=hero&kind=photo&brief=a+calm+office")
+        self.assertEqual(code, 200)
+        self.assertEqual(j["searchTerms"], "a calm office candid warm light")
+        self.assertEqual([p["from"] for p in j["parts"]], ["brief", "style", "style"])
+        self.assertEqual((j["fits"], j["limit"], j["length"], j["overflow"], j["dropped"], j["briefTooLong"], j["briefLimit"]),
+                         (True, 60, 31, 0, [], False, 600))
+        self.assertEqual(j["sort"], "popular")
+        self.assertEqual(j["style"]["id"], "cand")
+        brief = "a calm modern office with people at their desks"
+        code, j = self.get("/api/compose?kind=photo&style=cand&brief=" + urllib.parse.quote(brief))
+        self.assertFalse(j["fits"])
+        self.assertGreater(j["overflow"], 0)
+        self.assertTrue(j["dropped"])
+        self.assertFalse(j["briefTooLong"])
+        long = "word " * 14
+        code, j = self.get("/api/compose?kind=photo&style=none&brief=" + urllib.parse.quote(long))
+        self.assertTrue(j["briefTooLong"])
+        code, j = self.get("/api/compose?kind=photo&style=none&brief=hello")
+        self.assertEqual((j["searchTerms"], j["style"]), ("hello", None))
+
+    def test_compose_bad_input_and_writes_nothing(self):
+        before = self.file.read_bytes()
+        qbefore = sorted(p.name for p in (self.dir / ".envato-slots").iterdir())
+        for q in ("brief=", "kind=video&brief=x", "kind=photo&style=flat&brief=x", "slot=nope&brief=x", "kind=photo&style=zzz&brief=x",
+                  "brief=" + "x" * 601):
+            self.assertEqual(self.get("/api/compose?" + q)[0], 400, q)
+        self.assertEqual(self.get("/api/compose?kind=photo&brief=ok", origin=False)[0], 403)
+        self.get("/api/compose?slot=hero&brief=ok")
+        self.get("/api/styles")
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertEqual(sorted(p.name for p in (self.dir / ".envato-slots").iterdir()), qbefore)
+
+    def test_styles_shape(self):
+        code, j = self.get("/api/styles")
+        self.assertEqual(code, 200)
+        by = {s["id"]: s for s in j["styles"]}
+        self.assertEqual(by["cand"], {"id": "cand", "name": "Candid", "kind": "photo", "medium": "candid", "words": ["warm light"],
+                                      "avoid": [], "filters": {}, "sort": "popular", "default": True})
+        self.assertEqual(j["defaults"], {"photo": "cand", "illustration": "flat", "infographic": None})
+        self.assertEqual({k: v for k, v in j["criteria"]["photo"][1].items()},
+                         {"name": "orientation", "type": "one", "values": ["landscape", "portrait", "square"]})
+        self.assertIn({"name": "is_vector", "type": "bool", "values": [True, False]}, j["criteria"]["illustration"])
+        self.assertEqual(j["sorts"], [{"id": "relevance", "label": "Best match"}, {"id": "popular", "label": "Popular"},
+                                      {"id": "latest", "label": "Newest"}])
+        self.assertEqual((j["briefLimit"], j["queryLimit"]), (600, 60))
+        self.assertEqual(self.get("/api/styles", origin=False)[0], 403)
+
+    def test_slot_type_and_style_from_the_page(self):
+        r, _ = self.post({"type": "illustration", "style": "flat"})
+        self.assertEqual(r.status, 200)
+        h = self.data()["slots"]["hero"]
+        self.assertEqual((h["type"], h["style"]), ("illustration", "flat"))
+        self.assertEqual(self.post({"style": "cand"})[0].status, 400)       # a photo style on an illustration slot
+        self.assertEqual(self.post({"type": "video"})[0].status, 400)
+        self.assertEqual(self.post({"style": "none"})[0].status, 200)
+        self.assertEqual(self.data()["slots"]["hero"]["style"], "none")
+        self.assertEqual(self.post({"style": None})[0].status, 200)         # follow the default
+        self.assertNotIn("style", self.data()["slots"]["hero"])
+        self.assertEqual(self.post({"style": "flat"})[0].status, 200)
+        self.assertEqual(self.post({"type": "photo"})[0].status, 200)       # an old-kind link goes with the kind change
+        self.assertNotIn("style", self.data()["slots"]["hero"])
+
+    def test_locked_slot_refuses_type_and_style(self):
+        self.set_state("locked")
+        before = self.data()
+        for body in ({"type": "illustration"}, {"style": "none"}):
+            r, data = self.post(body)
+            self.assertEqual(r.status, 409, body)
+        self.assertEqual(self.data(), before)
+
+    def done(self, rid, added=3, query="calm office"):
+        return self.cli("done", rid, "--added", str(added), "--query", query, "--slot", "hero")
+
+    def old_log(self):
+        """A request log from before histories were kept: two answered requests for hero, one for another slot."""
+        q = slots.queue_dir(self.file)
+        q.mkdir(parents=True, exist_ok=True)
+        log = [{"id": "a" * 12, "created": "2026-12-13T14:52:35Z", "action": "find", "type": "photo", "brief": "a workspace",
+                "state": "done", "slot": "hero", "added": 14, "query": "private modern office workspace"},
+               {"id": "b" * 12, "created": "2026-12-13T15:04:18Z", "action": "more", "type": "photo", "brief": "warmer please",
+                "state": "done", "slot": "hero", "added": 6, "query": "warm office workspace"},
+               {"id": "c" * 12, "created": "2026-12-13T15:05:00Z", "action": "more", "type": "photo", "brief": "other",
+                "state": "done", "slot": "elsewhere", "added": 2, "query": "x"},
+               {"id": "d" * 12, "created": "2026-12-13T15:06:00Z", "action": "more", "type": "photo", "brief": "dropped",
+                "state": "cancelled", "slot": "hero"}]
+        (q / "requests.json").write_text(json.dumps(log))
+
+    def test_old_slots_show_the_history_their_requests_left(self):
+        self.old_log()
+        before = self.file.read_bytes()
+        code, data = self.get("/slots.json")
+        s = data["slots"]["hero"]["searches"]
+        self.assertEqual([(e["brief"], e["query"], e["added"], e["action"]) for e in s],
+                         [("warmer please", "warm office workspace", 6, "more"), ("a workspace", "private modern office workspace", 14, "find")])
+        self.assertEqual(self.file.read_bytes(), before)                      # read only: the slot file is not rewritten
+        slots.check_searches("hero", s)
+
+    def test_first_new_search_keeps_the_old_history(self):
+        self.old_log()
+        code, j = self.post_req(brief="calmer", style="cand")
+        code, out, err = self.done(j["request"]["id"], added=4, query="calm office")
+        self.assertEqual(code, 0, err)
+        s = self.data()["slots"]["hero"]["searches"]
+        self.assertEqual([e["brief"] for e in s], ["calmer", "warmer please", "a workspace"])
+
+    def test_done_records_search_history_capped_at_20(self):
+        self.assertNotIn("searches", self.data()["slots"]["hero"])
+        for n in range(22):
+            code, j = self.post_req(brief=f"b{n}", style="cand")
+            code, out, err = self.done(j["request"]["id"], added=n % 5, query=f"q{n}")
+            self.assertEqual(code, 0, err)
+        s = self.data()["slots"]["hero"]["searches"]
+        self.assertEqual(len(s), 20)
+        self.assertEqual([e["query"] for e in s][:2], ["q21", "q20"])        # newest first
+        self.assertEqual(s[0]["style"], "cand")
+        self.assertEqual((s[0]["kind"], s[0]["action"], s[0]["added"]), ("photo", "more", 1))
+        self.assertRegex(s[0]["when"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+        slots.load(self.file)
+
+    def test_done_stores_the_requests_brief_in_the_history(self):
+        code, j = self.post_req(brief="team at a desk", style="cand")
+        self.done(j["request"]["id"], query="q")
+        code, j = self.post_req(brief="", style="cand")
+        self.done(j["request"]["id"], query="q2")
+        s = self.data()["slots"]["hero"]["searches"]
+        self.assertEqual((s[1]["brief"], s[0]["brief"]), ("team at a desk", ""))
+        slots.load(self.file)
+
+    def test_done_over_http_records_search_history_too(self):
+        code, j = self.post_req(brief="calm", style="cand")
+        self.call("GET", "/api/next?wait=0", headers=self.tok)
+        r, _ = self.call("POST", f"/api/requests/{j['request']['id']}/done", {"added": 4, "query": "calm office", "slot": "hero"}, self.tok)
+        self.assertEqual(r.status, 200)
+        s = self.data()["slots"]["hero"]["searches"]
+        self.assertEqual((s[0]["query"], s[0]["added"], s[0]["style"]), ("calm office", 4, "cand"))
+
+    def test_done_without_a_style_records_the_resolved_one(self):
+        code, j = self.post_req()
+        self.done(j["request"]["id"])
+        self.assertEqual(self.data()["slots"]["hero"]["searches"][0]["style"], "cand")
+
+    def test_cancelled_request_records_nothing(self):
+        code, j = self.post_req()
+        rid = j["request"]["id"]
+        r, _ = self.call("POST", f"/api/requests/{rid}/cancel", {}, {"Origin": self.ORIGIN})
+        self.assertEqual(r.status, 200)
+        code, out, err = self.done(rid)
+        self.assertEqual(code, 0)
+        self.assertIn("cancelled", out)
+        self.assertNotIn("searches", self.data()["slots"]["hero"])
+
+    def test_searches_are_validated_and_old_files_load(self):
+        slots.load(self.file)                                                 # no searches field
+        d = self.data()
+        good = {"query": "q", "added": 2, "when": "2026-12-14T01:02:03Z", "kind": "photo", "style": None, "action": "find"}
+        d["slots"]["hero"]["searches"] = [good] * 20
+        slots.validate(d)
+        d["slots"]["hero"]["searches"] = [dict(good, brief="b" * 600), dict(good, brief="")]
+        slots.validate(d)                                                     # entries with or without a brief load
+        for bad in ([dict(good, brief="b" * 601)], [dict(good, brief=3)], [dict(good, extra=1)]):
+            d["slots"]["hero"]["searches"] = bad
+            with self.assertRaises(slots.SlotError, msg=str(bad)[:60]):
+                slots.validate(d)
+        d["slots"]["hero"]["searches"] = [good]
+        for bad in ([good] * 21, [dict(good, kind="video")], [dict(good, action="nope")], [dict(good, when="today")],
+                    [dict(good, added=True)], [{"query": "q"}], "x"):
+            d["slots"]["hero"]["searches"] = bad
+            with self.assertRaises(slots.SlotError, msg=str(bad)[:60]):
+                slots.validate(d)
+
+    def test_old_video_slots_and_queue_entries_still_load(self):
+        d = self.data()
+        d["slots"]["hero"]["type"] = "video"
+        self.file.write_text(json.dumps(d))
+        slots.load(self.file)
+        q = self.dir / ".envato-slots"
+        old = [{"id": "a" * 12, "created": "2026-01-01T00:00:00Z", "action": "find", "type": "video", "brief": "x", "state": "done"}]
+        (q / "requests.json").write_text(json.dumps(old))
+        r, data = self.call("GET", "/api/requests", headers={"Origin": self.ORIGIN})
+        self.assertEqual(json.loads(data)["requests"][0]["type"], "video")
+
 
 class NamedStyles(Base):
     """Issue 106: named styles, three kinds, linking, the default, composition, presets, migration."""

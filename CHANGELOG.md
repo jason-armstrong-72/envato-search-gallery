@@ -9,6 +9,38 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: the Search tool, history and More like the kept ones (#114)
+
+- A "Find more like the N kept" button under Search again, and a "History for this image" list of past searches (query,
+  how many were added, how long ago); clicking one puts its brief, kind and style back. The brief field now starts from
+  the last search's brief, never the Envato query. `slots.py done` stores each search's `brief`.
+- Opening Search near the edge of the window no longer pushes the strip past it: the strip's left edge now eases with
+  its width. The first Search open waits briefly for the styles, so the drawer eases once instead of twice.
+- An image made before this version shows the searches its earlier requests made, from the request log, and its brief
+  field starts from the last of them.
+
+### Added: the Search tool, the interface, part A (#114)
+
+- A Search button in the strip, after Images, opens a Search pane in the same drawer: a Photo, Illustration or
+  Infographic switch (saved on the slot, with that kind's default style), the brief with a live count against 600, a
+  Style picker with its "Avoids" line and words, and the composed search words (style words marked, a count against 60,
+  words past 60 shown in the warning colour and never cut). Search again sends a `more` request with the kind, style,
+  brief and sort. A locked slot freezes the pane.
+- Under the words, one row of pills per criterion of the kind (photo: colour, orientation, people; illustration: category,
+  vector, layered, part of a pack; infographic: orientation, vector, layered) and a Sort row (Best match, Popular, Newest).
+  They start from the style's filters and sort (so an empty brief still searches with them), keep your changes for the
+  slot until the kind or style changes, and Search again sends them as `criteria` and `sort`. A criterion the style sets
+  beyond these (tileable, colour space, file types) gets its row too, pressed as the style sets it.
+- Search again on the Images pane now opens the Search tool in place of the Find more field. Find options offers Photo,
+  Illustration and Infographic; Video cover is gone.
+
+### Added: the Search tool, helper side (#114)
+
+- Requests take photo, illustration or infographic (video is refused; old video slots still load), a brief of up to
+  600 characters, and optional `style`, `criteria` and `sort`. A new `like` action asks for more like the kept images.
+- Read-only `GET /api/compose` and `GET /api/styles` feed the page's panel; a slot's type and style can be set from
+  the page; `slots.py done` keeps each slot's last 20 searches.
+
 ### Added: named styles and three image kinds (#106)
 
 - A site can hold any number of named styles (a medium, words, words to avoid, search filters, an optional sort),
