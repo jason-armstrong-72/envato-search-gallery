@@ -1820,6 +1820,11 @@ class NamedStyles(Base):
         code, _, err = self.cli("styles", "remove", "flat")
         self.assertEqual(code, 2)
         self.assertIn("s1", err)
+        d = self.data(); d["slots"]["s1"]["candidates"] = slots.candidates_from([make(1)]); d["slots"]["s1"]["state"] = "locked"; slots.save(self.file, d)
+        before = self.file.read_bytes()
+        code, _, err = self.cli("styles", "remove", "flat", "--unlink")                 # a locked image keeps its style
+        self.assertEqual((code, "unlock" in err, self.file.read_bytes() == before), (2, True, True))
+        d = self.data(); d["slots"]["s1"]["state"] = "draft"; slots.save(self.file, d)
         self.assertEqual(self.cli("styles", "remove", "flat", "--unlink")[0], 0)
         self.assertNotIn("style", self.data()["slots"]["s1"])
         self.assertNotIn("flat", self.data()["styles"])
