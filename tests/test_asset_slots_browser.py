@@ -1393,7 +1393,7 @@ class SearchInBrowser(unittest.TestCase):
 
     def test_06_kind_switch_saves_the_type_and_offers_the_new_default_style(self):
         self.ensure()
-        self.js("T.q('#asp-root [data-kind=\"illustration\"]').click(); '1'"); self.wait(0.6)
+        self.js("var b = T.q('#asp-root [data-kind=\"illustration\"]'); if (b) b.click(); '1'"); self.wait(0.6)
         p = self.pane()
         self.assertEqual((p["kinds"], p["style"], p["opts"], p["chips"]), (["Photo", "Illustration*", "Infographic"], "flat", ["Flat (Default)", "Tile", "No style"], ["bold shapes"]))
         s = self.saved("one")
@@ -1710,6 +1710,101 @@ class SearchInBrowser(unittest.TestCase):
         self.assertEqual(self.js("JSON.stringify(!!T.q('#asp-root .asp-sst .asp-stx'))"), False)
         self.js("T.act('lock'); '1'"); self.wait(0.8)
         self.type_brief(BRIEF_A)
+
+    # ---- part B4: motion and layout checks ----
+
+    EDGE_JS = ("var s = T.q('#asp-root .asp-strip'), out = [], t0 = performance.now(); window.__edge = out; "
+               "(function f() { var r = s.getBoundingClientRect(); out.push([+r.left.toFixed(3), +r.right.toFixed(3)]); if (performance.now() - t0 < 700) requestAnimationFrame(f); })(); '1'")
+
+    def edge_check(self, what, rising_right):
+        time.sleep(0.9)
+        e = self.js("JSON.stringify(window.__edge)")
+        left, right = [round(x[0], 1) for x in e], [round(x[1], 1) for x in e]      # tenths: the two sides are eased separately, so hundredths wobble
+        if os.environ.get("STRIP_TRACE"):
+            print(f"\n{what}: left tail {left[-40:][::4]}, right tail {right[-40:][::4]}")
+        self.assertGreater(abs(left[0] - left[-1]), 8, f"{what}: the left edge should move (it started at {left[0]}, ended at {left[-1]})")
+        self.trace_check(left, what + " (left edge)", not rising_right)
+        self.trace_check(right, what + " (right edge)", rising_right)
+
+    def test_19_the_strip_edges_ease_when_search_widens_it_near_the_window_edge(self):
+        self.run_browser("set", "viewport", "700", "800")
+        self.js("T.qa('#asp-root .asp-strip').length; document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); '1'")
+        self.wait(0.5)
+        self.open_slot("a", "images")
+        self.wait(0.6)
+        self.js(self.EDGE_JS + "; T.tool('search'); '1'")
+        self.edge_check("strip widens for Search", True)
+        self.js(self.EDGE_JS + "; T.tool('images'); '1'")
+        self.edge_check("strip narrows when leaving Search", False)
+        self.run_browser("set", "viewport", "1280", "800")
+
+    def test_20_the_very_first_open_eases_once_and_again_without_a_step_when_the_styles_arrive(self):
+        self.run_browser("open", f"http://127.0.0.1:{self.page_port}/index.html")
+        time.sleep(2)
+        self.run_browser("eval", HELPERS)
+        self.run_browser("set", "viewport", "1280", "800")
+        # the styles come late, 300 ms after Search is opened, as on a slow link
+        self.js("var of = window.fetch; window.fetch = function (u) { var a = arguments; if (String(u).indexOf('/api/styles') >= 0) return new Promise(function (ok) { setTimeout(function () { ok(of.apply(window, a)); }, 900); }); return of.apply(window, a); }; '1'")
+        self.js("document.getElementById('a').click(); '1'")
+        self.wait(0.6)
+        self.js("T.trace(1600); T.tool('search'); '1'")
+        time.sleep(2.0)
+        samples = self.js("JSON.stringify(window.__trace)")
+        final = samples[-1]
+        if os.environ.get("STRIP_TRACE"):
+            print(f"\nfirst open: {len(samples)} frames, distinct heights {[samples[i] for i in range(len(samples)) if i == 0 or samples[i] != samples[i - 1]]}")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-exp').style.height)"), "auto")
+        # one continuous ease: the height moves on every frame until it ends, with no pause and a second start
+        moves = [i for i in range(1, len(samples)) if abs(samples[i] - samples[i - 1]) > 0.01]
+        self.assertGreater(len(moves), 8)
+        steps = [abs(samples[i] - samples[i - 1]) for i in moves]
+        gaps = [moves[k] - moves[k - 1] for k in range(1, len(moves))]
+        self.assertLessEqual(max(gaps), 3, f"first open: the height paused and moved again ({[(i, samples[i]) for i in moves]})")
+        self.assertIn("Candid", self.js("JSON.stringify(T.q('#asp-root #asp-ssel').textContent)"))
+        self.assertLess(steps[-1], 2.0, f"first open: the last frame still moves a lot ({steps[-4:]})")
+        self.assertLessEqual(steps[-1], steps[-2] + 0.75, f"first open: a step at the very end ({steps[-4:]})")
+        self.assertGreater(final, 100)
+
+    def test_21_on_a_phone_the_search_columns_stack_and_fit(self):
+        self.run_browser("set", "viewport", "390", "800")
+        self.js("T.qa('#asp-root .asp-strip').length; document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); '1'")
+        self.wait(0.5)
+        self.js("document.getElementById('a').click(); '1'"); self.wait(0.6)
+        self.js("if (!T.q('#asp-root #asp-sin')) T.tool('search'); '1'"); self.wait(1.2)
+        m = self.js("""JSON.stringify((function () {
+            var p = T.q('#asp-root [data-pane="search"]'), left = T.q('#asp-root .asp-sl'), side = T.q('#asp-root .asp-sside'), pr = p.getBoundingClientRect(), l = left.getBoundingClientRect(), s = side.getBoundingClientRect();
+            return {leftBottom: l.bottom, sideTop: s.top, sideLeft: s.left, leftLeft: l.left, paneRight: pr.right, vw: document.documentElement.clientWidth,
+                    stripRight: T.q('#asp-root .asp-strip').getBoundingClientRect().right, stripLeft: T.q('#asp-root .asp-strip').getBoundingClientRect().left, paneSw: p.scrollWidth, paneCw: p.clientWidth, font: parseFloat(getComputedStyle(T.q('#asp-root #asp-sin')).fontSize)};
+        })())""")
+        self.assertGreaterEqual(m["sideTop"], m["leftBottom"] - 0.5, f"the right column should sit below the left one: {m}")
+        self.assertLessEqual(m["paneRight"], m["vw"] + 0.5, m)
+        self.assertLessEqual(m["stripRight"], m["vw"] + 0.5, f"the sheet fits the window: {m}")
+        self.assertGreaterEqual(m["stripLeft"], -0.5, m)
+        self.assertLessEqual(m["paneSw"], m["paneCw"] + 1, f"the pane does not overflow itself: {m}")
+        self.assertGreaterEqual(m["font"], 16, m)
+        self.run_browser("set", "viewport", "1280", "800")
+
+    def test_22_overlapping_height_animations_still_settle_to_auto(self):
+        self.run_browser("set", "viewport", "1280", "800")
+        self.js("T.qa('#asp-root .asp-strip').length; document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); '1'")
+        self.wait(0.5)
+        self.js("document.getElementById('a').click(); '1'"); self.wait(0.5)
+        self.js("T.tool('images'); '1'"); self.wait(0.8)
+        self.js("""var x = T.q('#asp-root .asp-exp'), add = x.addEventListener, rem = x.removeEventListener; window.__live = 0; window.__overlap = 0;
+            x.addEventListener = function (t, f, o) { if (t === 'transitionend') { if (window.__live > 0) window.__overlap++; window.__live++; } return add.call(x, t, f, o); };
+            x.removeEventListener = function (t, f, o) { if (t === 'transitionend') window.__live--; return rem.call(x, t, f, o); }; '1'""")
+        # a second change at every stage of the first one's fade, swap and height motion, so animations replace each other
+        for gap in (0, 30, 70, 110, 150, 200, 260, 330):
+            self.js("T.tool('images'); '1'")
+            time.sleep(0.9)
+            self.js("T.tool('search'); '1'")
+            time.sleep(gap / 1000)
+            self.js("var b = T.q('#asp-root [data-kind=\"illustration\"]'); if (b) b.click(); '1'")
+            time.sleep(gap / 2000)
+            self.js("var b = T.q('#asp-root [data-kind=\"photo\"]'); if (b) b.click(); '1'")
+            time.sleep(1.3)
+            self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-exp').style.height)"), "auto", f"the drawer did not settle after a second change {gap} ms in")
+        self.assertEqual(self.js("JSON.stringify(window.__live)"), 0, "a transitionend listener leaked on the drawer")
 
 
 @unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")

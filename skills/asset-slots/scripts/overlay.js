@@ -115,6 +115,7 @@
     '#asp-root .asp-defs{position:absolute;width:0;height:0;overflow:hidden}',
     '#asp-root .asp-strip{position:absolute;z-index:2;width:min(368px,calc(100vw - 24px));opacity:0;transform:translateY(-4px);transition:opacity 160ms var(--ease-out),transform 200ms var(--ease-out),width 220ms var(--ease-drawer)}',
     '#asp-root .asp-strip[data-state="open"]{opacity:1;transform:none}',
+    '#asp-root .asp-strip[data-slide="1"]{transition:opacity 160ms var(--ease-out),transform 200ms var(--ease-out),width 220ms var(--ease-drawer),left 220ms var(--ease-drawer)}',
     '#asp-root .asp-strip[data-state="leave"]{transition-duration:120ms,120ms}',
     '#asp-root .asp-panel{display:flex;flex-direction:column;background:var(--bg);border:1px solid rgba(238,241,245,.1);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.2),0 8px 20px -6px rgba(0,0,0,.32),0 24px 48px -18px rgba(0,0,0,.4)}',
     '#asp-root .asp-row{display:flex;align-items:center;gap:2px;padding:5px}',
@@ -734,7 +735,7 @@
     var anchor = active ? E[active].el : (fctx && fctx.el);
     if (!anchor || isPhone()) { strip.style.left = ''; strip.style.top = ''; return; }
     var r = anchor.getBoundingClientRect(), o = root.getBoundingClientRect();
-    var vw = document.documentElement.clientWidth, w = strip.dataset.wide === '1' ? Math.min(720, vw - 24) : strip.offsetWidth, rowH = (active ? row : frow).offsetHeight || 44;
+    var vw = document.documentElement.clientWidth, w = Math.min(strip.dataset.wide === '1' ? 720 : 368, vw - 24), rowH = (active ? row : frow).offsetHeight || 44;
     var minLeft = Math.max(Math.max(0, html.getBoundingClientRect().left), rail.getBoundingClientRect().right) + 12;   // never under the drawer or the tab
     var left = Math.max(minLeft, Math.min(r.left, vw - w - 12));
     var top = r.bottom + 8;   // always below the image: the page scrolls to make room (reveal), the strip never moves over it
@@ -933,13 +934,22 @@
     var over = bottom - (window.innerHeight - 16);
     if (over > 0 && !isPhone()) window.scrollBy({ top: over, behavior: reduce.matches ? 'auto' : 'smooth' });
   }
+  var slideTimer = 0;
   function setTool(next, opts) {
     opts = opts || {};
     if (!active) return;
     if (next === tool && !opts.force) next = null;
     var my = ++gen, prev = tool;
     tool = next;
-    strip.dataset.wide = next === 'search' ? '1' : '';
+    var wide = next === 'search' ? '1' : '';
+    if (wide !== strip.dataset.wide && !reduce.matches && !opts.instant && !isPhone()) {
+      // the strip's left edge eases with its width (same time and curve), so the right edge never leads or lags it
+      strip.dataset.slide = '1';
+      clearTimeout(slideTimer);
+      slideTimer = setTimeout(function () { delete strip.dataset.slide; }, 320);
+    }
+    strip.dataset.wide = wide;
+    place();
     if (next === 'search') loadStyles().catch(function () {});
     if (next === 'images') ms(active).fresh = 0;
     updateBadge();
@@ -953,6 +963,18 @@
       else hideExp();
       return;
     }
+    // the first Search open waits (at most 400 ms) for the styles, so the drawer eases once to its full height
+    // and does not ease to a short pane and then again to the full one when they arrive
+    if (next === 'search' && !SEARCH.styles && SEARCH.loading) {
+      freeze();                                        // the old pane keeps its height while the strip widens under it
+      var ran = false, run = function () { if (ran || my !== gen) return; ran = true; swap(next, opts, my); };
+      SEARCH.loading.then(run, run);
+      setTimeout(run, 400);
+      return;
+    }
+    swap(next, opts, my);
+  }
+  function swap(next, opts, my) {
     var from = freeze();
     if (next && (!pane() || from < 1)) {
       showExp(); renderPane(next);

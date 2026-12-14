@@ -14,6 +14,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - A "Find more like the N kept" button under Search again, and a "History for this image" list of past searches (query,
   how many were added, how long ago); clicking one puts its brief, kind and style back. The brief field now starts from
   the last search's brief, never the Envato query. `slots.py done` stores each search's `brief`.
+- Opening Search near the edge of the window no longer pushes the strip past it: the strip's left edge now eases with
+  its width. The first Search open waits briefly for the styles, so the drawer eases once instead of twice.
 
 ### Added: the Search tool, the interface, part A (#114)
 
