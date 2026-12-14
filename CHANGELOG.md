@@ -24,8 +24,9 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
   brief and sort. A locked slot freezes the pane.
 - Under the words, one row of pills per criterion of the kind (photo: colour, orientation, people; illustration: category,
   vector, layered, part of a pack; infographic: orientation, vector, layered) and a Sort row (Best match, Popular, Newest).
-  They start from the style's filters and sort, keep your changes for the slot until the kind changes, and Search again
-  sends them as `criteria` and `sort`.
+  They start from the style's filters and sort (so an empty brief still searches with them), keep your changes for the
+  slot until the kind or style changes, and Search again sends them as `criteria` and `sort`. A criterion the style sets
+  beyond these (tileable, colour space, file types) gets its row too, pressed as the style sets it.
 - Search again on the Images pane now opens the Search tool in place of the Find more field. Find options offers Photo,
   Illustration and Infographic; Video cover is gone.
 

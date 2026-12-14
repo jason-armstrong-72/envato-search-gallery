@@ -2494,20 +2494,33 @@
   var CRIT_LABEL = { colors: 'Colour', orientation: 'Orientation', number_of_people: 'People', categories: 'Category', is_vector: 'Vector only', is_layered: 'Layered', part_of_pack: 'Part of a pack' };
   var CRIT_NOTE = { illustration: 'No colour filter for illustrations. Put the colour in the words.' };
   var upFirst = function (t) { t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); };
-  function critSpecs(k) {
-    var all = (SEARCH.styles && SEARCH.styles.criteria && SEARCH.styles.criteria[k]) || [];
-    return CRIT_SHOW[k].map(function (n) { return all.filter(function (c) { return c.name === n; })[0]; }).filter(Boolean);
+  var critLabel = function (n) { return CRIT_LABEL[n] || upFirst(n.replace(/^is_/, '').replace(/_/g, ' ')); };
+  /* what the current style starts from: the kind's fixed defaults, then the style's own filters and sort (never the compose reply, which needs a brief) */
+  function styleStart(id) {
+    var k = slotType(id), st = styleOf(styleFor(id)), f = {};
+    if (k === 'illustration') { f.categories = 'Illustrations'; if (st && /vector/i.test(st.medium || '')) f.is_vector = true; }
+    if (st && st.filters) Object.keys(st.filters).forEach(function (n) { f[n] = st.filters[n]; });
+    if (k === 'infographic') f.categories = 'Infographics';
+    return { filters: f, sort: (st && st.sort) || null };
+  }
+  function critSpecs(k, id) {
+    var all = (SEARCH.styles && SEARCH.styles.criteria && SEARCH.styles.criteria[k]) || [], names = CRIT_SHOW[k].slice();
+    if (id) {
+      var f = styleStart(id).filters;      // a criterion the style sets is shown even when it is not in the usual list (infographic category stays fixed and hidden)
+      Object.keys(f).forEach(function (n) { if (names.indexOf(n) < 0 && !(k === 'infographic' && n === 'categories') && f[n] != null && f[n] !== false) names.push(n); });
+    }
+    return names.map(function (n) { return all.filter(function (c) { return c.name === n; })[0]; }).filter(Boolean);
   }
   function critNow(id) {
-    var st = ss(id), k = slotType(id), v = st.view && st.view.kind === k && st.view.filters || {}, out = {};
-    critSpecs(k).forEach(function (c) {
+    var st = ss(id), k = slotType(id), v = styleStart(id).filters, out = {};
+    critSpecs(k, id).forEach(function (c) {
       var x = c.name in st.touched ? st.touched[c.name] : v[c.name];
       if (x == null || x === false || (Array.isArray(x) && !x.length)) return;
       out[c.name] = c.type === 'many' ? [].concat(x) : c.type === 'one' ? [].concat(x)[0] : true;
     });
     return out;
   }
-  function sortNow(id) { var st = ss(id); return st.sort || (st.view && st.view.sort) || null; }
+  function sortNow(id) { return ss(id).sort || styleStart(id).sort; }
   function pill(label, attrs) {
     var b = document.createElement('button'); b.type = 'button'; b.className = 'asp-pill'; b.textContent = label; b.setAttribute('aria-pressed', 'false');
     Object.keys(attrs).forEach(function (a) { b.dataset[a] = attrs[a]; });
@@ -2522,21 +2535,23 @@
   function paintCrit(id) {
     var box = searchEl('.asp-crit'); if (!box || !SEARCH.styles) return;
     var st = ss(id), k = slotType(id);
+    var specs = critSpecs(k, id), sig = specs.map(function (c) { return c.name; }).join(',');
     if (st.ck !== k) { st.ck = k; st.touched = {}; st.sort = null; box.textContent = ''; }
+    if (st.cs !== sig) { st.cs = sig; box.textContent = ''; }
     if (!box.firstChild) {
-      var specs = critSpecs(k), bools = [];
+      var bools = [];
       specs.forEach(function (c) {
         if (c.type === 'bool') { bools.push(c); return; }
         var ps = c.type === 'one' ? [pill('Any', { crit: c.name, val: '' })] : [];
         c.values.forEach(function (x) { ps.push(pill(upFirst(x), { crit: c.name, val: x })); });
-        critRow(box, CRIT_LABEL[c.name], ps);
+        critRow(box, critLabel(c.name), ps);
       });
       critRow(box, 'Sort', (SEARCH.styles.sorts || []).map(function (x) { return pill(x.label, { sort: x.id }); }));
-      if (bools.length) critRow(box, 'Only', bools.map(function (c) { return pill(CRIT_LABEL[c.name], { crit: c.name, val: 'on' }); }));
+      if (bools.length) critRow(box, 'Only', bools.map(function (c) { return pill(critLabel(c.name), { crit: c.name, val: 'on' }); }));
       if (CRIT_NOTE[k]) { var l = document.createElement('span'); l.className = 'asp-sl'; l.textContent = 'Colour'; var n = document.createElement('span'); n.className = 'asp-cnote'; n.textContent = CRIT_NOTE[k]; box.appendChild(l); box.appendChild(n); }
     }
     var now = critNow(id), srt = sortNow(id) || 'relevance', lk = slots[id].state !== 'draft', kinds = {};
-    critSpecs(k).forEach(function (c) { kinds[c.name] = c.type; });
+    specs.forEach(function (c) { kinds[c.name] = c.type; });
     box.querySelectorAll('.asp-pill').forEach(function (b) {
       var on;
       if (b.dataset.sort) on = b.dataset.sort === srt;
@@ -2549,7 +2564,7 @@
   function pressPill(id, b) {
     var st = ss(id), k = slotType(id);
     if (b.dataset.sort) { st.sort = b.dataset.sort; paintCrit(id); return; }
-    var name = b.dataset.crit, c = critSpecs(k).filter(function (x) { return x.name === name; })[0], cur = critNow(id)[name];
+    var name = b.dataset.crit, c = critSpecs(k, id).filter(function (x) { return x.name === name; })[0], cur = critNow(id)[name];
     if (!c) return;
     if (c.type === 'bool') st.touched[name] = !cur;
     else if (c.type === 'one') st.touched[name] = b.dataset.val === '' || cur === b.dataset.val ? null : b.dataset.val;
@@ -2655,7 +2670,7 @@
     }
     var sty = e.style, k = slotType(id);
     if (sty && (sty === 'none' || (styleOf(sty) && styleOf(sty).kind === k)) && sty !== styleFor(id)) {
-      var back = { style: s.style }; s.style = sty; saveSlot(id, { style: sty }, back);
+      var back = { style: s.style }; s.style = sty; st.touched = {}; st.sort = null; saveSlot(id, { style: sty }, back);
     }
     softReflow(function () { paintStyle(id); paintHist(id); syncSearch(); });
     runCompose(id, true);
@@ -2712,6 +2727,7 @@
     if (!s || s.state !== 'draft') return;
     var back = { style: s.style };
     s.style = v;
+    ss(id).touched = {}; ss(id).sort = null;
     softReflow(function () { paintStyle(id); });
     saveSlot(id, { style: v }, back);
     runCompose(id, true);
@@ -2774,7 +2790,8 @@
       return;
     }
     var sp = !find && tool === 'search' && q('[data-pane="search"]', expIn), body;
-    if (a === 'like' && (!sp || slots[active].state !== 'draft' || !tally(slots[active]).kept)) return;
+    if (sp && slots[active].state !== 'draft') return;      // locked: neither Search again nor Find more like goes out, whatever the button says
+    if (a === 'like' && (!sp || !tally(slots[active]).kept)) return;
     if (sp) {
       body = searchBody(a === 'like' ? 'like' : 'more');
       if (!body) return;

@@ -48,7 +48,7 @@ new MutationObserver(function (ms, ob) {
 
 HELPERS = """window.T = {
   q: function (s) { return document.querySelector(s); },
-  qa: function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); },
+  qa: function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); },
   tool: function (n) { document.querySelector('#asp-root [data-tool="' + n + '"]').click(); },
   act: function (n) { document.querySelector('#asp-root [data-act="' + n + '"]').click(); },
   set: function (k, v) { var i = document.querySelector('#asp-root input[data-k="' + k + '"]'); i.value = String(v); i.dispatchEvent(new Event('input', {bubbles: true})); },
@@ -1227,6 +1227,7 @@ STYLE_FILE = {
         "cand": {"name": "Candid", "kind": "photo", "medium": "candid", "words": ["warm light", "natural colour"], "avoid": ["stock smiles", "staged"], "sort": "popular"},
         "moody": {"name": "Moody", "kind": "photo", "medium": "moody", "words": ["low key"], "avoid": [], "filters": {"orientation": "landscape"}},
         "flat": {"name": "Flat", "kind": "illustration", "medium": "flat vector", "words": ["bold shapes"], "avoid": ["gradients"]},
+        "tile": {"name": "Tile", "kind": "illustration", "medium": "seamless pattern", "words": ["repeat"], "avoid": [], "filters": {"is_tileable": True}},
     },
     "default_style": {"photo": "cand", "illustration": "flat"},
 }
@@ -1394,7 +1395,7 @@ class SearchInBrowser(unittest.TestCase):
         self.ensure()
         self.js("T.q('#asp-root [data-kind=\"illustration\"]').click(); '1'"); self.wait(0.6)
         p = self.pane()
-        self.assertEqual((p["kinds"], p["style"], p["opts"], p["chips"]), (["Photo", "Illustration*", "Infographic"], "flat", ["Flat (Default)", "No style"], ["bold shapes"]))
+        self.assertEqual((p["kinds"], p["style"], p["opts"], p["chips"]), (["Photo", "Illustration*", "Infographic"], "flat", ["Flat (Default)", "Tile", "No style"], ["bold shapes"]))
         s = self.saved("one")
         self.assertEqual((s["type"], s["style"]), ("illustration", "flat"))
         self.assertEqual(p["words"], BRIEF_A + " flat vector bold shapes")
@@ -1634,6 +1635,81 @@ class SearchInBrowser(unittest.TestCase):
         self.wait(0.4)
         self.trace_check(self.settle_trace("T.q('#asp-root [data-kind=\"photo\"]').click()"), "illustration to photo", True)
 
+
+    # ---- part B3: pills start from the style, a style resets them, extra criteria, the lock guard
+    def sent(self):
+        f = Path(self.tmp.name) / ".envato-slots" / "requests.json"
+        return json.loads(f.read_text()) if f.exists() else []
+
+    def go_and_cancel(self, brief, style):
+        """Search again from the pane with this brief, return the request it sent, then cancel it."""
+        self.js("T.q('#asp-root #asp-sgo').click(); '1'")
+        self.until("T.q('#asp-root .asp-sst .asp-stx') && /Sent|Searching/.test(T.q('#asp-root .asp-sst .asp-stx').textContent)")
+        r = [x for x in self.sent() if x["brief"] == brief and x["style"] == style][-1]
+        self.js("T.act('cancel'); '1'")
+        self.until("!T.q('#asp-root .asp-sst .asp-stx') && !T.q('#asp-root #asp-sgo').hidden")
+        return r
+
+    def test_15_with_an_empty_brief_the_pills_start_from_the_style_and_are_sent(self):
+        self.ensure()
+        self.kind("photo"); self.style("moody")
+        self.type_brief("")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-qtx').textContent)"), "Type what this image shows")
+        r = self.rows()
+        self.assertEqual((r[1][2], r[3][2]), (["Landscape"], ["Best match"]))   # no compose reply exists, the style still sets them
+        sent = self.go_and_cancel("", "moody")
+        self.assertEqual(sent["criteria"], {"orientation": "landscape"})
+        self.style("cand")
+        sent = self.go_and_cancel("", "cand")
+        self.assertEqual((sent["criteria"], sent["sort"]), ({}, "popular"))
+        self.type_brief(BRIEF_A)
+
+    def test_16_picking_a_style_resets_the_pills_to_that_style(self):
+        self.ensure()
+        self.kind("photo"); self.style("cand")
+        self.pill("Portrait"); self.pill("Blue"); self.pill("Newest")
+        r = self.rows()
+        self.assertEqual((r[0][2], r[1][2], r[3][2]), (["Blue"], ["Portrait"], ["Newest"]))
+        self.style("moody")
+        r = self.rows()
+        self.assertEqual((r[0][2], r[1][2], r[3][2]), ([], ["Landscape"], ["Best match"]))
+        self.pill("Square")
+        self.style("cand")
+        r = self.rows()
+        self.assertEqual((r[1][2], r[3][2]), (["Any"], ["Popular"]))
+
+    def test_17_a_criterion_the_style_sets_gets_its_row_pressed_and_is_sent(self):
+        self.ensure()
+        self.kind("illustration")
+        self.assertNotIn("Tileable", self.rows()[2][1])                       # the default style does not set it, so it stays hidden
+        self.style("tile")
+        r = self.rows()
+        self.assertEqual(r[0][2], ["Illustrations"])
+        self.assertEqual((r[2][0], r[2][1][-1], r[2][2]), ("Only", "Tileable", ["Tileable"]))
+        self.type_brief("")
+        sent = self.go_and_cancel("", "tile")
+        self.assertEqual((sent["criteria"].get("is_tileable"), "is_vector" in sent["criteria"]), (True, False))   # "seamless pattern" is not a vector medium
+        self.pill("Tileable")                                                 # the person can switch it off
+        self.assertEqual(self.rows()[2][2], [])
+        self.style("flat")
+        r = self.rows()
+        self.assertEqual((r[2][1], r[2][2]), (["Vector only", "Layered", "Part of a pack"], ["Vector only"]))
+        self.assertEqual(self.js("JSON.stringify(T.qa('.asp-pill', T.q('#asp-root')).length > 0 && T.qa('.asp-pill', T.q('#asp-sin')).length === 0)"), True)   # T.qa honours its root
+        self.kind("photo")
+        self.type_brief(BRIEF_A)
+
+    def test_18_search_again_on_a_locked_slot_sends_nothing_even_when_clicked(self):
+        self.ensure()
+        self.type_brief("locked words")
+        before = len(self.sent())
+        self.js("T.act('lock'); '1'"); self.wait(0.8)
+        self.js("T.q('#asp-root #asp-sgo').click(); T.q('#asp-root #asp-sgo').dispatchEvent(new MouseEvent('click', {bubbles: true})); '1'")
+        self.js("var i = T.q('#asp-root #asp-sin'); i.disabled = false; i.focus(); i.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); i.disabled = true; '1'")
+        time.sleep(1.5)
+        self.assertEqual(len(self.sent()), before)
+        self.assertEqual(self.js("JSON.stringify(!!T.q('#asp-root .asp-sst .asp-stx'))"), False)
+        self.js("T.act('lock'); '1'"); self.wait(0.8)
+        self.type_brief(BRIEF_A)
 
 
 @unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
