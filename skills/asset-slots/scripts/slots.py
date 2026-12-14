@@ -72,7 +72,7 @@ DEFAULT_IDLE = 4 * 3600
 MAX_BODY = 4096
 REQ_DIR = ".envato-slots"
 REQ_STATES = ("pending", "claimed", "done", "cancelled", "failed")
-REQ_TYPES = ("photo", "video", "illustration")
+REQ_TYPES = ("photo", "video", "illustration", "infographic")
 MAX_BRIEF = 300
 MAX_REQUESTS = 200       # kept in the queue file
 MAX_OPEN = 20            # pending or claimed at once
@@ -335,6 +335,144 @@ def check_style(st):
             check_style_look(kind, look)
 
 
+# ---- named styles and the three image kinds ------------------------------------------------------
+# A site holds any number of named styles under "styles". Each has a kind (photo, illustration or
+# infographic, locked once made), a medium, words, words to avoid, search filters of its own kind, an
+# optional sort and an optional reference (the person's own image, data only: nothing here opens one).
+
+KIND3 = ("photo", "illustration", "infographic")
+PEOPLE = ("No people", "1 person", "2 people", "3+ people")
+COLOURS = ("pink", "red", "orange", "yellow", "green", "teal", "blue", "purple", "brown", "black", "grey", "white")
+# kind -> filter -> ("bool",) | ("one", values) | ("many", values): what each Envato search tool takes
+FILTER_SPECS = {
+    "photo": {"colors": ("many", COLOURS), "orientation": ("one", ("landscape", "portrait", "square")),
+              "number_of_people": ("one", PEOPLE)},
+    "illustration": {"categories": ("one", ("Backgrounds", "Textures", "Patterns", "Icons", "Objects", "Illustrations")),
+                     "is_vector": ("bool",), "is_layered": ("bool",), "part_of_pack": ("bool",), "is_tileable": ("bool",),
+                     "is_animated": ("bool",), "graphics_file_types": ("many", ("JPG", "PNG", "JSON")),
+                     "graphics_applications_supported": ("many", ("Adobe Photoshop", "Adobe Illustrator", "Figma", "Sketch", "Affinity"))},
+    "infographic": {"is_vector": ("bool",), "is_layered": ("bool",), "orientation": ("one", ("landscape", "portrait", "square")),
+                    "color_space": ("one", ("RGB", "CMYK")),
+                    "graphic_templates_applications_supported": ("many", ("Adobe Photoshop", "Adobe Illustrator", "Adobe InDesign",
+                                                                          "Adobe XD", "Figma", "Sketch", "Canva", "Microsoft Word"))},
+}
+KIND_FILTERS = {k: tuple(v) for k, v in FILTER_SPECS.items()}
+TOOLS = {"photo": "search_photos", "illustration": "search_graphics", "infographic": "search_graphic_templates",
+         "video": "search_stock_video"}
+SORTS = ("relevance", "popular", "latest")
+MAX_STYLES = 40
+MAX_NAME = 40
+STYLE_KEYS = {"name", "kind", "medium", "words", "avoid", "filters", "sort", "reference"}
+MAX_REF_FILE = 200
+MAX_REF_TEXT = 200
+REF_SOURCES = ("upload", "page")
+
+
+def check_filter_spec(kind, key, v, where):
+    spec = FILTER_SPECS[kind].get(key)
+    if spec is None:
+        others = [k for k in KIND3 if k != kind and key in FILTER_SPECS[k]]
+        why = f" (it belongs to {' and '.join(others)} search)" if others else ""
+        extra = "; infographics are always searched in the Infographics category" if kind == "infographic" and key == "categories" else ""
+        raise SlotError(f"{where}: {key!r} is not a filter of the {kind} search{why}{extra} (allowed: {', '.join(KIND_FILTERS[kind])})")
+    if spec[0] == "bool":
+        if not isinstance(v, bool):
+            raise SlotError(f"{where}: {key} is true or false")
+        return
+    vals = v if isinstance(v, list) else [v]
+    if spec[0] == "one" and isinstance(v, list):
+        raise SlotError(f"{where}: {key} takes one value ({', '.join(spec[1])})")
+    if not vals or len(vals) > len(spec[1]) or len(set(map(str, vals))) != len(vals):
+        raise SlotError(f"{where}: {key} needs 1 to {len(spec[1])} different values")
+    for x in vals:
+        if not isinstance(x, str) or x not in spec[1]:
+            raise SlotError(f"{where}: {key} must be {'one of' if spec[0] == 'one' else 'any of'} {', '.join(spec[1])}")
+
+
+def check_reference(ref, where):
+    """A style's reference image, data only: {"file", "description", "words", "source"}. The file is the person's own
+    image under .envato-slots/, never an Envato preview or licensed file. Nothing here opens it."""
+    if not isinstance(ref, dict) or set(ref) - {"file", "description", "words", "source"} or "file" not in ref or "source" not in ref:
+        raise SlotError(f"{where} must be an object with file and source, and optionally description and words")
+    f = ref["file"]
+    if not isinstance(f, str) or not f.strip() or len(f) > MAX_REF_FILE or CTRL.search(f) or "\\" in f or "://" in f \
+            or "envatousercontent" in f.lower() or "envato" in "/".join(Path(f).parts[1:]).lower():
+        raise SlotError(f"{where}.file must be a project-relative path of at most {MAX_REF_FILE} characters, never a URL or an Envato file")
+    path = Path(f)
+    if path.is_absolute() or ".." in path.parts or not path.parts or path.parts[0] != REQ_DIR or len(path.parts) < 2:
+        raise SlotError(f"{where}.file must sit under {REQ_DIR}/ (no absolute path, no ..)")
+    if path.suffix.lower() not in IMAGE_EXT:
+        raise SlotError(f"{where}.file must be an image file ({', '.join(IMAGE_EXT)})")
+    if ref["source"] not in REF_SOURCES:
+        raise SlotError(f"{where}.source must be {' or '.join(REF_SOURCES)}")
+    if "description" in ref:
+        d = ref["description"]
+        if not isinstance(d, str) or not d.strip() or len(d) > MAX_REF_TEXT or CTRL.search(d):
+            raise SlotError(f"{where}.description must be text of 1 to {MAX_REF_TEXT} characters")
+    if "words" in ref:
+        check_words(ref["words"], f"{where}.words")
+
+
+def check_words(w, where):
+    if not isinstance(w, list) or len(w) > MAX_LOOK_WORDS:
+        raise SlotError(f"{where} must be a list of at most {MAX_LOOK_WORDS} words")
+    for x in w:
+        if not isinstance(x, str) or not x.strip() or len(x) > MAX_LOOK_WORD or CTRL.search(x):
+            raise SlotError(f"each {where} entry must be text of 1 to {MAX_LOOK_WORD} characters")
+
+
+def check_style_body(sid, st):
+    where = f"styles.{sid}"
+    if not isinstance(st, dict) or set(st) - STYLE_KEYS:
+        raise SlotError(f"{where} must be an object with only {', '.join(sorted(STYLE_KEYS))}")
+    n = st.get("name")
+    if not isinstance(n, str) or not n.strip() or n != n.strip() or len(n) > MAX_NAME or CTRL.search(n):
+        raise SlotError(f"{where}.name must be one line of text of 1 to {MAX_NAME} characters")
+    if st.get("kind") not in KIND3:
+        raise SlotError(f"{where}.kind must be one of {', '.join(KIND3)}")
+    if "medium" in st:
+        m = st["medium"]
+        if not isinstance(m, str) or not m.strip() or len(m) > MAX_MEDIUM or CTRL.search(m):
+            raise SlotError(f"{where}.medium must be text of 1 to {MAX_MEDIUM} characters")
+    if "words" in st:
+        check_words(st["words"], f"{where}.words")
+    if "avoid" in st:
+        v = st["avoid"]
+        if not isinstance(v, list) or len(v) > MAX_AVOID:
+            raise SlotError(f"{where}.avoid must be a list of at most {MAX_AVOID} words")
+        for w in v:
+            if not isinstance(w, str) or not w.strip() or len(w) > MAX_AVOID_LEN or CTRL.search(w):
+                raise SlotError(f"each {where}.avoid entry must be text of 1 to {MAX_AVOID_LEN} characters")
+    if "filters" in st:
+        f = st["filters"]
+        if not isinstance(f, dict):
+            raise SlotError(f"{where}.filters must be an object")
+        for k, v in f.items():
+            check_filter_spec(st["kind"], k, v, f"{where}.filters")
+    if "sort" in st and st["sort"] not in SORTS:
+        raise SlotError(f"{where}.sort must be one of {', '.join(SORTS)}")
+    if "reference" in st:
+        check_reference(st["reference"], f"{where}.reference")
+
+
+def check_styles(data):
+    st = data.get("styles", {})
+    if not isinstance(st, dict) or len(st) > MAX_STYLES:
+        raise SlotError(f"styles must be an object of at most {MAX_STYLES} named styles")
+    if st and data.get("style", {}).get("looks"):
+        raise SlotError("style.looks and styles cannot both be set: run `slots.py styles migrate`")
+    for sid, body in st.items():
+        if not isinstance(sid, str) or not SLOT_ID.fullmatch(sid) or len(sid) > 40:
+            raise SlotError(f"bad style id {sid!r}: use lowercase letters, digits and hyphens (at most 40)")
+        check_style_body(sid, body)
+    d = data.get("default_style", {})
+    if not isinstance(d, dict) or set(d) - set(KIND3):
+        raise SlotError(f"default_style must be an object keyed by kind ({', '.join(KIND3)}), one style id each")
+    for kind, sid in d.items():
+        if not isinstance(sid, str) or sid not in st or st[sid]["kind"] != kind:
+            raise SlotError(f"default_style.{kind} must name a {kind} style")
+
+
 def check_project(name):
     """The license project name Envato asks for on every download: plain text, one line, no control characters."""
     if not isinstance(name, str) or not name.strip() or name != name.strip() or len(name) > MAX_PROJECT or CTRL.search(name):
@@ -432,6 +570,7 @@ def validate(data):
         check_palette(data["palette"])
     if "style" in data:
         check_style(data["style"])
+    check_styles(data)
     if "license_project" in data:
         check_project(data["license_project"])
     for sid, s in data["slots"].items():
@@ -442,6 +581,18 @@ def validate(data):
         for k in ("where", "query", "type"):
             if not isinstance(s.get(k), str):
                 raise SlotError(f"slot {sid}: {k} must be text")
+        if s["type"].strip().lower() not in KINDS:
+            raise SlotError(f"slot {sid}: type must be one of {', '.join(sorted(set(KINDS.values())))} (older files may say photos)")
+        if "style" in s:
+            link, kind = s["style"], kind_of(s["type"])
+            if kind not in KIND3:
+                raise SlotError(f"slot {sid}: {kind} slots take no style")
+            if link != "none":
+                body = data.get("styles", {}).get(link) if isinstance(link, str) else None
+                if body is None:
+                    raise SlotError(f"slot {sid}: style must be a style id or none")
+                if body["kind"] != kind:
+                    raise SlotError(f"slot {sid} is {kind}: it cannot use the {body['kind']} style {link}")
         for k in ("selector", "page"):
             if k in s and (not isinstance(s[k], str) or len(s[k]) > 300):
                 raise SlotError(f"slot {sid}: {k} must be text of at most 300 characters")
@@ -486,7 +637,10 @@ def load(path):
         raise SlotError(f"{path} does not exist: run `slots.py init` first")
     except ValueError as exc:
         raise SlotError(f"{path} is not valid JSON: {exc}")
-    return validate(data)
+    validate(data)
+    for sl in data["slots"].values():   # in memory only: reading never rewrites the file
+        sl["type"] = kind_of(sl["type"])
+    return data
 
 
 def save(path, data):
@@ -537,7 +691,7 @@ def cmd_add(a):
         raise SlotError(f"{a.slot} is licensed; it cannot be changed")
     slot = new_slot(plain(a.where), plain(a.query), a.type, filters, plain(a.selector or ""), plain(a.page or ""))
     if old:  # re-adding updates the description and keeps the candidates and choice
-        for k in ("candidates", "index", "crop", "state", "look", "selector", "page"):
+        for k in ("candidates", "index", "crop", "state", "look", "selector", "page", "style"):
             if k in old and k not in slot:
                 slot[k] = old[k]
     data["slots"][a.slot] = slot
@@ -586,7 +740,7 @@ def cmd_fill(a):
     if slot["state"] == "licensed":
         raise SlotError(f"{a.slot} is licensed; it cannot be refilled")
     text = sys.stdin.read() if a.input == "-" else Path(a.input).read_text(encoding="utf-8")
-    avoid = [] if a.keep_avoided else data.get("style", {}).get("avoid", [])
+    avoid = [] if a.keep_avoided else data.get("style", {}).get("avoid", []) + (slot_style(data, slot)[1] or {}).get("avoid", [])
     dropped = []
     try:
         cands = candidates_from(json.loads(text), avoid, dropped, limit=10 ** 6)   # cut after ranking
@@ -604,8 +758,8 @@ def cmd_fill(a):
         if not cands:
             raise SlotError(f"all {skipped} results were removed from {a.slot} earlier: search again with different words")
     note = ""
-    if not a.no_rank and kind_of(slot["type"]) in LOOK_TYPES:   # consistency order, after the avoid filter and the dedupe
-        lock = collect_lock(data, kind_of(slot["type"]), a.slot)   # this slot's own choice is left out: a refill must not move it
+    if not a.no_rank and kind_of(slot["type"]) in KIND3:   # consistency order, after the avoid filter and the dedupe
+        lock = collect_lock(data, kind_of(slot["type"]), a.slot, slot_style(data, slot)[0])   # this slot's own choice is left out: a refill must not move it
         if lock["authors"] or lock["terms"]:
             cands, counts = rank_candidates(cands, lock)
             note = rank_line(counts)
@@ -703,22 +857,21 @@ def parse_filter(item):
 
 
 def cmd_style(a):
+    """The site-wide note: words to avoid for every fill, and the aim (a note only). Looks are named styles now."""
+    if a.look or a.clear_look or a.medium is not None or a.words is not None or a.filter or a.unfilter:
+        raise SlotError("looks are now named styles: use `slots.py styles add|set|assign|default` "
+                        "(`slots.py styles presets` lists starting points)")
     data = load(a.file)
-    look_flags = (a.medium is not None or a.words is not None or a.filter or a.unfilter)
-    if a.clear and (a.aim is not None or a.avoid is not None or a.look or a.clear_look or look_flags):
+    if a.clear and (a.aim is not None or a.avoid is not None):
         raise SlotError("--clear stands alone")
-    if look_flags and not a.look:
-        raise SlotError("--medium, --words, --filter and --unfilter need --look photo|illustration")
-    if a.look and a.clear_look:
-        raise SlotError("set a look (--look) or clear one (--clear-look), not both in one call")
-    if a.look and not look_flags:
-        raise SlotError("--look needs something to set: --medium, --words or --filter (or --clear-look TYPE)")
     if a.clear:
         data.pop("style", None)
-    elif a.aim is not None or a.avoid is not None or a.look or a.clear_look:
+    elif a.aim is not None or a.avoid is not None:
         st = dict(data.get("style", {}))
         if a.aim is not None:
             st["aim"] = plain(a.aim)
+            print("note: the aim is a note only; it is not added to searches. Put search words in a style: `slots.py styles`.",
+                  file=sys.stderr)
         if a.avoid is not None:
             words = []
             for w in a.avoid.split(","):
@@ -726,45 +879,250 @@ def cmd_style(a):
                 if w and w not in words:
                     words.append(w)
             st["avoid"] = words
-        looks = {k: dict(v) for k, v in st.get("looks", {}).items()}
-        if a.look:
-            look = looks.get(a.look, {})
-            if a.medium is not None:
-                look.pop("medium", None)
-                if plain(a.medium):
-                    look["medium"] = plain(a.medium)
-            if a.words is not None:
-                look.pop("words", None)
-                ws = uniq([plain(w).lower() for w in a.words.split(",") if plain(w)], 99)
-                if ws:
-                    look["words"] = ws
-            if a.filter or a.unfilter:
-                f = dict(look.get("filters", {}))
-                for item in a.filter or []:
-                    k, v = parse_filter(item)
-                    f[k] = v
-                for k in a.unfilter or []:
-                    f.pop(k, None)
-                look.pop("filters", None)
-                if f:
-                    look["filters"] = f
-            if look:
-                looks[a.look] = look
-            else:
-                looks.pop(a.look, None)
-        if a.clear_look:
-            if a.clear_look not in looks:
-                raise SlotError(f"no {a.clear_look} look is set")
-            del looks[a.clear_look]
-        st.pop("looks", None)
-        if looks:
-            st["looks"] = looks
         data["style"] = st
     else:
         print(json.dumps(data.get("style", {}), ensure_ascii=False))
+        print("styles: see `slots.py styles list` (this note holds only the site-wide avoid words and the aim)", file=sys.stderr)
         return
     save(a.file, data)
     print(json.dumps(data.get("style", {}), ensure_ascii=False))
+
+
+# ---- named styles: the book, presets, migration and the `styles` commands --------------------------
+
+def style_book(data):
+    """(styles, defaults): the named styles and the default style id per kind. A file that still holds style.looks is
+    read as if migrated (each look a default style of its kind), without being rewritten."""
+    if "styles" in data or not data.get("style", {}).get("looks"):
+        return data.get("styles", {}), data.get("default_style", {})
+    styles, defaults = {}, {}
+    for kind, look in data["style"]["looks"].items():
+        sid = f"{kind}-look"
+        styles[sid] = dict(look, name=f"{kind.capitalize()} look", kind=kind)
+        defaults[kind] = sid
+    return styles, defaults
+
+
+def slot_style(data, slot, kind=None):
+    """(style id, style, how) for a slot (or for a kind alone): how is "slot" (linked), "default" or "none"."""
+    kind = kind or kind_of((slot or {}).get("type"))
+    styles, defaults = style_book(data)
+    link = (slot or {}).get("style")
+    if kind not in KIND3 or link == "none":
+        return None, None, "none"
+    if link:
+        return link, styles.get(link), "slot"
+    sid = defaults.get(kind)
+    return (sid, styles[sid], "default") if sid in styles else (None, None, "none")
+
+
+def aim_words(aim):
+    out = []
+    for w in str(aim).split(","):
+        w = cut_words(plain(w).lower(), MAX_LOOK_WORD)
+        if w and w not in out:
+            out.append(w)
+    return out[:MAX_LOOK_WORDS]
+
+
+def migrate(data):
+    """Turn the older style.looks into named styles (in place). Each look becomes "<Kind> look", the default of its
+    kind; style.looks goes. On the first migration only, the site-wide aim becomes the words of a default photo style
+    when no photo look exists, and is removed; otherwise it stays as a note. Returns notes (what could not move)."""
+    st = dict(data.get("style", {}))
+    first = "styles" not in data
+    if not first and not st.get("looks"):
+        return []
+    styles, defaults = (dict(x) for x in style_book(data))
+    notes = []
+    for sid, body in styles.items():
+        f = {}
+        for k, v in body.get("filters", {}).items():
+            if k == "number_of_people" and isinstance(v, int) and not isinstance(v, bool):
+                v = PEOPLE[min(v, 3)]
+            try:
+                check_filter_spec(body["kind"], k, v, "x")
+                f[k] = v
+            except SlotError:
+                notes.append(f"dropped filter {k}={v!r} from {sid}: it is not a {body['kind']} search value")
+        body = dict(body)
+        body.pop("filters", None)
+        if f:
+            body["filters"] = f
+        styles[sid] = body
+    if first and st.get("aim") and "photo" not in defaults and aim_words(st["aim"]):
+        styles["photo-look"] = {"name": "Photo look", "kind": "photo", "words": aim_words(st["aim"])}
+        defaults["photo"] = "photo-look"
+        st.pop("aim")
+    st.pop("looks", None)
+    data["styles"] = styles
+    if defaults:
+        data["default_style"] = defaults
+    if st:
+        data["style"] = st
+    else:
+        data.pop("style", None)
+    return notes
+
+
+PRESETS = {   # starting points the person edits: ready style bodies by kind
+    "flat-vector": {"name": "Flat vector", "kind": "illustration", "medium": "flat vector", "words": ["clean", "minimal"],
+                    "filters": {"categories": "Illustrations", "is_vector": True}},
+    "isometric": {"name": "Isometric", "kind": "illustration", "medium": "isometric", "words": ["vector", "clean"],
+                  "filters": {"categories": "Illustrations", "is_vector": True}},
+    "line-art": {"name": "Line art", "kind": "illustration", "medium": "line art", "words": ["outline", "minimal"],
+                 "filters": {"categories": "Illustrations", "is_vector": True}},
+    "3d-look": {"name": "3D look", "kind": "illustration", "medium": "3d render", "words": ["soft", "glossy", "clay"],
+                "filters": {"categories": "Illustrations"}},
+    "candid-photo": {"name": "Candid photo", "kind": "photo", "medium": "candid", "words": ["natural", "light"]},
+    "studio-photo": {"name": "Studio photo", "kind": "photo", "medium": "studio", "words": ["clean", "bright"]},
+    "infographic-flat": {"name": "Flat infographic", "kind": "infographic", "medium": "flat", "words": ["clean", "data"],
+                         "filters": {"is_vector": True}},
+}
+
+
+def csv_words(text, lower=True):
+    out = []
+    for w in str(text).split(","):
+        w = plain(w)
+        w = w.lower() if lower else w
+        if w and w not in out:
+            out.append(w)
+    return out
+
+
+def styles_changes(body, a):
+    """Apply the add/set flags to one style body (a dict, in place)."""
+    if getattr(a, "name", None) is not None:
+        body["name"] = plain(a.name)
+    if a.medium is not None:
+        body.pop("medium", None)
+        if plain(a.medium):
+            body["medium"] = plain(a.medium)
+    for flag, key in (("words", "words"), ("avoid", "avoid")):
+        v = getattr(a, flag)
+        if v is not None:
+            body.pop(key, None)
+            ws = csv_words(v)
+            if ws:
+                body[key] = ws
+    if a.filter or getattr(a, "unfilter", None):
+        f = dict(body.get("filters", {}))
+        for item in a.filter or []:
+            k, v = parse_filter(item)
+            f[k] = v
+        for k in getattr(a, "unfilter", None) or []:
+            f.pop(k, None)
+        body.pop("filters", None)
+        if f:
+            body["filters"] = f
+    if a.sort is not None:
+        body.pop("sort", None)
+        if a.sort != "":
+            body["sort"] = a.sort
+
+
+def style_users(data, sid):
+    return sorted(k for k, sl in data["slots"].items() if sl.get("style") == sid)
+
+
+def cmd_styles(a):
+    act = a.styles_cmd
+    if act == "presets":   # needs no slot file
+        for pid, body in PRESETS.items():
+            print(f"{pid:<18} {body['kind']:<13} " + json.dumps(body, ensure_ascii=False))
+        return
+    data = load(a.file)
+    styles, defaults = style_book(data)
+    if act == "list":
+        if not styles:
+            print("no styles yet: `slots.py styles add ID --name N --preset flat-vector` (see `styles presets`)")
+        w = max([len(i) for i in styles] + [2])
+        for sid, b in styles.items():
+            tag = "default" if defaults.get(b["kind"]) == sid else ""
+            print(f"{sid:<{w}}  {b['kind']:<12}  {tag:<7}  {len(style_users(data, sid))} slots  {b['name']}")
+        return
+    if act == "show":
+        if a.id not in styles:
+            raise SlotError(f"no style {a.id}")
+        print(json.dumps(dict(styles[a.id], id=a.id, default=defaults.get(styles[a.id]["kind"]) == a.id,
+                              slots=style_users(data, a.id)), ensure_ascii=False, indent=2))
+        return
+    notes = migrate(data)   # the first write that touches styles moves the older looks over
+    for n in notes:
+        print(f"note: {n}", file=sys.stderr)
+    styles, defaults = data["styles"], data.setdefault("default_style", {})
+    if act == "migrate":
+        pass
+    elif act == "add":
+        if not SLOT_ID.fullmatch(a.id) or len(a.id) > 40:
+            raise SlotError("style ids use lowercase letters, digits and hyphens (at most 40)")
+        if a.id in styles:
+            raise SlotError(f"style {a.id} exists: use `styles set`")
+        body = {}
+        if a.preset:
+            if a.preset not in PRESETS:
+                raise SlotError(f"no preset {a.preset}: {', '.join(PRESETS)}")
+            body = json.loads(json.dumps(PRESETS[a.preset]))
+        if a.kind:
+            if body and body["kind"] != a.kind:
+                raise SlotError(f"preset {a.preset} is {body['kind']}, not {a.kind}")
+            body["kind"] = a.kind
+        if "kind" not in body:
+            raise SlotError("give --kind photo|illustration|infographic, or a --preset")
+        if a.name is None and "name" not in body:
+            raise SlotError("give --name")
+        styles_changes(body, a)
+        styles[a.id] = body
+        if a.default:
+            defaults[body["kind"]] = a.id
+    elif act == "set":
+        if a.id not in styles:
+            raise SlotError(f"no style {a.id}")
+        body = dict(styles[a.id])
+        styles_changes(body, a)
+        styles[a.id] = body
+    elif act == "remove":
+        if a.id not in styles:
+            raise SlotError(f"no style {a.id}")
+        users = style_users(data, a.id)
+        if users and not a.unlink:
+            raise SlotError(f"style {a.id} is linked by {', '.join(users)}: assign them elsewhere, or use --unlink")
+        for u in users:
+            data["slots"][u].pop("style")
+        for k in [k for k, v in defaults.items() if v == a.id]:
+            del defaults[k]
+        del styles[a.id]
+    elif act == "default":
+        if a.clear:
+            kinds = [a.kind] if a.kind else list(defaults)
+            for k in kinds:
+                defaults.pop(k, None)
+        else:
+            if not a.id or a.id not in styles:
+                raise SlotError(f"no style {a.id}" if a.id else "give a style id, or --clear")
+            defaults[styles[a.id]["kind"]] = a.id
+    elif act == "assign":
+        sl = data["slots"].get(a.slot)
+        if sl is None:
+            raise SlotError(f"no slot {a.slot}")
+        kind = kind_of(sl["type"])
+        if kind not in KIND3:
+            raise SlotError(f"{a.slot} is a {kind} slot: only photo, illustration and infographic slots take a style")
+        if a.id == "default":
+            sl.pop("style", None)
+        elif a.id == "none":
+            sl["style"] = "none"
+        elif a.id not in styles:
+            raise SlotError(f"no style {a.id}")
+        elif styles[a.id]["kind"] != kind:
+            raise SlotError(f"{a.slot} is a {kind} slot: it cannot use the {styles[a.id]['kind']} style {a.id}")
+        else:
+            sl["style"] = a.id
+    if not defaults:
+        data.pop("default_style", None)
+    save(a.file, data)
+    print(f"styles {act}: ok ({len(styles)} styles)")
 
 
 # ---- one style across a site --------------------------------------------------------------------
@@ -827,16 +1185,24 @@ def common_edge(titles, end):
     return out[::-1] if end else out
 
 
-def collect_lock(data, kind, exclude=None):
-    """What the person has settled on for one image type, across the whole site (not only a section): authors with
-    how many locked images each, style terms, series hints and pack words. Slots counted are locked, accepted
-    or licensed, of that type, with a chosen candidate. `exclude` is a slot id to leave out."""
-    look = data.get("style", {}).get("looks", {}).get(kind, {})
+_DEFAULT = object()
+
+
+def collect_lock(data, kind, exclude=None, style_id=_DEFAULT):
+    """What the person has settled on within one style: authors with how many locked images each, style terms,
+    series hints and pack words. Slots counted are locked, accepted or licensed, of that kind, linked to that
+    same style (the default counts for a slot with no link), with a chosen candidate. `style_id` defaults to the
+    kind's default style; None (no style) collects nothing. `exclude` is a slot id to leave out."""
+    styles, defaults = style_book(data)
+    if style_id is _DEFAULT:
+        style_id = defaults.get(kind)
+    look = styles.get(style_id, {}) if style_id else {}
     src, authors, by_author = [], {}, {}
     term_counts, packs = {}, []
     for sid, sl in data["slots"].items():
         c = chosen(sl)
-        if sid == exclude or kind_of(sl.get("type")) != kind or sl["state"] not in LOCKED or not c:
+        if not style_id or sid == exclude or kind_of(sl.get("type")) != kind or sl["state"] not in LOCKED or not c \
+                or slot_style(data, sl)[0] != style_id:
             continue
         src.append({"slot": sid, "title": c["title"], "author": c["author"]})
         who = c["author"].strip()
@@ -864,7 +1230,7 @@ def collect_lock(data, kind, exclude=None):
     terms = list(style_terms(set_medium)) if set_medium else []
     terms = (terms + [t for t in from_titles if t not in terms])[:MAX_LOCK_TERMS]
     if set_medium:
-        medium, medium_from = set_medium, "look"
+        medium, medium_from = set_medium, "style"
     elif from_titles:
         medium, medium_from = " ".join(from_titles[:3]), "locked titles"
     else:
@@ -899,68 +1265,122 @@ def build_query(scene, *extras, cap=QUERY_MAX, reserve=0):
     return out
 
 
-def look_filters(data, kind, lock):
-    """The filters to use for a type: the style note's, over a sensible default for illustrations."""
+def kind_filters(kind, style, medium=""):
+    """The filters for a kind: its defaults (illustrations: the Illustrations category, vector when the medium says
+    so), the style's own over them, and for infographics the Infographics category always."""
     f = {}
     if kind == "illustration":
         f["categories"] = "Illustrations"
-        if "vector" in style_terms(lock["medium"] or ""):
+        if "vector" in style_terms(medium or ""):
             f["is_vector"] = True
-    f.update(data.get("style", {}).get("looks", {}).get(kind, {}).get("filters", {}))
+    f.update((style or {}).get("filters", {}))
+    if kind == "infographic":
+        f["categories"] = "Infographics"
     return f
 
 
-NO_LOOK_HINT = ("No {kind} look is set, so most titles carry no style signal. Propose one to the person and set it: "
-                "slots.py style --look {kind} --medium \"flat vector\" --words warm,gold" +
-                " --filter categories=Illustrations --filter is_vector=true")
+NO_STYLE_HINT = ("No {kind} style applies, so the search is the brief alone. Propose one to the person and set it: "
+                 "slots.py styles add my-{kind} --name \"My {kind}\" --preset {preset} --default (`slots.py styles presets` lists more)")
+PRESET_FOR = {"photo": "candid-photo", "illustration": "flat-vector", "infographic": "infographic-flat"}
 
 
-def has_look(data, kind):
-    look = data.get("style", {}).get("looks", {}).get(kind, {})
-    return bool(look.get("medium") or look.get("words"))
+def compose(brief, style_parts, cap=QUERY_MAX):
+    """The search words as ordered parts with their origin and character offsets in the untrimmed string, the
+    length against the cap, and a trimmed form that drops whole style parts from the end (never cutting the brief
+    mid-word). Nothing is cut silently: what does not fit is listed."""
+    parts, text = [], ""
+    for t, origin in [(brief, "brief")] + style_parts:
+        t = plain(t)
+        if not t or (origin != "brief" and all(w in text.lower().split() for w in t.lower().split())):
+            continue
+        start = len(text) + (1 if text else 0)
+        text = (text + " " + t).strip()
+        parts.append({"text": t, "from": origin, "start": start, "end": len(text)})
+    out = {"parts": parts, "searchTerms": text, "length": len(text), "limit": cap, "fits": len(text) <= cap}
+    if out["fits"]:
+        out["searchTermsTrimmed"] = text
+        return out
+    out["overflow"] = len(text) - cap
+    keep = [p for p in parts if p["end"] <= cap]
+    out["dropped"] = [{"text": p["text"], "from": p["from"]} for p in parts if p["end"] > cap]
+    if keep:
+        out["searchTermsTrimmed"] = text[:keep[-1]["end"]]
+    else:   # the brief alone does not fit: it cannot be sent as it is
+        out["briefTooLong"] = True
+        out["searchTermsTrimmed"] = cut_words(plain(brief), cap)
+        out["problem"] = f"the brief alone is {len(plain(brief))} characters and the search takes {cap}: shorten it before searching"
+    return out
 
 
-def wordings(data, scene, kind, pack=False):
-    """1 to 3 wordings to search, each within 60 characters, each with its filters. With a look for the type: the
-    look's medium and words (never the site-wide aim). Without: the medium found in locked titles, and the aim."""
-    lock = collect_lock(data, kind)
-    look = data.get("style", {}).get("looks", {}).get(kind, {})
-    own = has_look(data, kind)
-    aim = "" if own else data.get("style", {}).get("aim", "")
-    base = look_filters(data, kind, lock)
+def wordings(data, scene, kind, pack=False, style_id=_DEFAULT, exclude=None):
+    """1 to 4 wordings to search, each composed as parts (brief, then the style's medium and words) with its filters.
+    With no style: the brief alone. Locked titles of slots with the same style supply a medium and terms only."""
+    styles, defaults = style_book(data)
+    if style_id is _DEFAULT:
+        style_id = defaults.get(kind)
+    style = styles.get(style_id) if style_id else None
+    lock = collect_lock(data, kind, exclude, style_id)
     colours = [c for c in palette_colours(data.get("palette")) if c not in NEUTRAL]
-    medium, words = lock["medium"], look.get("words", [])
+    medium, words = lock["medium"], (style or {}).get("words", [])
+    origin = "style" if (style or {}).get("medium") else "locked"
     extra_terms = [t for t in lock["terms"] if t not in style_terms(medium)]
-    room = len(medium) + 1 if medium else 0
-    plans = [(build_query(scene, medium, *words, reserve=room), dict(base)),
-             (build_query(scene, medium, reserve=room), dict(base)),
-             (build_query(scene, *extra_terms, *words, aim, reserve=len(" ".join(extra_terms + words)) + 1), dict(base))]
+    base = kind_filters(kind, style, medium)
+    if style and style.get("sort"):
+        base["sortBy"] = style["sort"]
+    sw = [(w, "style") for w in words]
+    plans = [([(medium, origin)] * bool(medium) + sw, dict(base)),
+             ([(medium, origin)] * bool(medium), dict(base)),
+             ([(t, "locked") for t in extra_terms] + sw, dict(base))]
     if kind == "photo" and colours:
         plans[0][1].setdefault("colors", colours[0] if len(colours) == 1 else colours)
     if pack and kind == "illustration":   # narrows to one or two big libraries: only when asked
         plans.append((plans[0][0], dict(base, part_of_pack=True)))
     out, seen = [], set()
-    for q, f in plans:
-        key = (q.lower(), json.dumps(f, sort_keys=True))
-        if q and key not in seen:
+    for parts, f in plans:
+        w = compose(scene, parts)
+        key = (w["searchTerms"].lower(), json.dumps(f, sort_keys=True))
+        if key not in seen:
             seen.add(key)
-            out.append({"searchTerms": q, "length": len(q), "filters": f})
+            f = dict(f)
+            sort = f.pop("sortBy", "relevance")
+            out.append(dict(w, filters=f, sortBy=sort))
     return out[:4] if pack else out[:3]
 
 
 def cmd_query(a):
     data = load(a.file)
-    kind = kind_of(a.type)
-    if kind not in LOOK_TYPES:
-        raise SlotError(f"query takes --type photo or illustration, not {kind}")
+    slot = None
+    if a.slot:
+        slot = data["slots"].get(a.slot)
+        if slot is None:
+            raise SlotError(f"no slot {a.slot}")
+    kind = kind_of(a.type or (slot or {}).get("type") or "photo")
+    if kind not in KIND3:
+        raise SlotError(f"query takes --type photo, illustration or infographic, not {kind}")
     scene = plain(a.scene)
     if not scene:
         raise SlotError("give the scene words to search for")
-    out = {"type": kind, "tool": TOOLS[kind], "limit": QUERY_MAX, "wordings": wordings(data, scene, kind, a.pack)}
-    if not has_look(data, kind):
-        out["hint"] = NO_LOOK_HINT.format(kind=kind)
-    if len(out["wordings"]) < 2:
-        out["note"] = "No look is set and nothing is locked for this type yet: set one with `slots.py style --look`, or lock an image first."
+    if a.style:
+        styles, _ = style_book(data)
+        if a.style != "none" and (a.style not in styles or styles[a.style]["kind"] != kind):
+            raise SlotError(f"no {kind} style {a.style}")
+        sid, how = (None, "none") if a.style == "none" else (a.style, "slot")
+    else:
+        sid, _, how = slot_style(data, slot, kind)
+    styles, _ = style_book(data)
+    out = {"type": kind, "tool": TOOLS[kind], "limit": QUERY_MAX, "perPage": LIMITS["perPage"],
+           "style": {"id": sid, "name": styles[sid]["name"], "how": how} if sid else None,
+           "wordings": wordings(data, scene, kind, a.pack, sid, a.slot)}
+    if kind == "infographic":
+        out["note"] = "Infographics are searched in graphic templates (always the Infographics category): editable design files, previewed in place and exported to an image later."
+    if sid is None:
+        out["hint"] = NO_STYLE_HINT.format(kind=kind, preset=PRESET_FOR[kind])
+        if data.get("style", {}).get("aim"):
+            out["hint"] += f". The site note style.aim ({data['style']['aim']!r}) is not used in searches: `slots.py styles migrate` turns it into a photo style."
+    if any(w.get("briefTooLong") for w in out["wordings"]):
+        out["problem"] = out["wordings"][0]["problem"]
+    elif any(not w["fits"] for w in out["wordings"]):
+        out["problem"] = "some wordings do not fit in 60 characters: send searchTermsTrimmed, or shorten the brief or the style"
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
@@ -1009,14 +1429,14 @@ def rank_line(n):
 
 LOCKED = ("locked", "accepted", "licensed")
 MAX_WORDS = 12
-LIMITS = {"searchTerms": 60, "perPage": 20, "filters": ["orientation", "colors", "number_of_people"]}
+LIMITS = {"searchTerms": 60, "perPage": 20, "filters": list(KIND_FILTERS["photo"])}
 STOP = set("""a an the and or of in on at to for with from by as is are be it its this that these those into onto over under
 near out up down off than then too very more most some any all one two three four five six photo photos image images
 picture pictures stock shot view concept concepts background backgrounds young happy beautiful modern new old big small
 close closeup copy space isolated white black front side top bottom front-view high low""".split())
-TOOLS = {"photo": "search_photos", "illustration": "search_graphics", "video": "search_stock_video", "3d": "search_3d"}
 KINDS = {"photos": "photo", "photo": "photo", "illustration": "illustration", "illustrations": "illustration",
-         "graphic": "illustration", "graphics": "illustration", "video": "video", "videos": "video", "3d": "3d"}
+         "graphic": "illustration", "graphics": "illustration", "infographic": "infographic", "infographics": "infographic",
+         "video": "video", "videos": "video", "3d": "3d"}   # video and 3d slots still load, but take no style and no search
 
 
 def kind_of(text):
@@ -1084,26 +1504,29 @@ def search_context(data, slot_id=None, page="", selector="", kind=None, removed=
     if own and removed:
         wanted = set(reuse)
         skip = uniq(w for t in removed for w in title_words(t) if w not in wanted)
-    ctx = {"slot": slot_id, "page": page, "selector": selector, "type": kind, "tool": TOOLS[kind],
+    sid, sbody, how = slot_style(data, own if own and kind_of(own.get("type")) == kind else None, kind)
+    ctx = {"slot": slot_id, "page": page, "selector": selector, "type": kind, "tool": TOOLS.get(kind),
            "style": style, "colors": colours, "colorFilter": [c for c in colours if c not in NEUTRAL],
            "neighbours": [{"slot": sid, "state": slots_[sid]["state"], "title": (chosen(slots_[sid]) or {}).get("title")
                            if slots_[sid]["state"] in LOCKED else None} for sid in neighbours],
            "chosen": [{"slot": sid, "title": t} for sid, t in picked], "reuse": reuse, "skip": skip, "kept": kept,
            "removedCount": len((own or {}).get("removed", [])), "limits": LIMITS}
-    if kind in LOOK_TYPES:
-        lock = collect_lock(data, kind, slot_id)
-        lock["filters"] = look_filters(data, kind, lock)
-        look = style.get("looks", {}).get(kind, {})
-        lock["suffix"] = cut_words(" ".join([lock["medium"], *look.get("words", [])]).strip(), 40)
-        lock["howTo"] = "run `slots.py query \"<scene>\" --type " + kind + "` for the wordings; say in done how many results are by a locked author"
-        if not has_look(data, kind):
-            lock["hint"] = NO_LOOK_HINT.format(kind=kind)
+    if kind in KIND3:
+        lock = collect_lock(data, kind, slot_id, sid)
+        lock["filters"] = kind_filters(kind, sbody, lock["medium"])
+        lock["suffix"] = cut_words(" ".join([lock["medium"], *(sbody or {}).get("words", [])]).strip(), 40)
+        lock["howTo"] = ("run `slots.py query \"<scene>\"" + (f" --slot {slot_id}" if own else f" --type {kind}")
+                         + "` for the wordings; say in done how many results are by a locked author")
+        ctx["slotStyle"] = dict(sbody, id=sid, how=how) if sbody else None
+        if not sbody:
+            lock["hint"] = NO_STYLE_HINT.format(kind=kind, preset=PRESET_FOR[kind])
         ctx["lock"] = lock
-        ctx["limits"] = dict(LIMITS, filters=list(LOOK_FILTERS[kind]))
-    if kind == "photo":
-        ctx["note"] = "A brief that asks for 3D uses search_3d."
-    elif kind == "illustration":
-        ctx["note"] = "A brief that asks for 3D uses search_3d, not search_graphics."
+        ctx["limits"] = dict(LIMITS, filters=list(KIND_FILTERS[kind]))
+        if kind == "infographic":
+            ctx["note"] = "Infographics are graphic templates (always the Infographics category): editable design files, previewed in place."
+    else:
+        ctx["slotStyle"] = None
+        ctx["note"] = f"{kind} slots still load as they are but are left out of styles and of the lock; the tool searches photos, illustrations and infographics only."
     return ctx
 
 
@@ -2359,7 +2782,7 @@ def parser():
     s.add_argument("slot")
     s.add_argument("--where", required=True)
     s.add_argument("--query", required=True)
-    s.add_argument("--type", default="photos")
+    s.add_argument("--type", default="photo", help="photo, illustration, infographic, video (older files say photos)")
     s.add_argument("--filters", default="{}", help="JSON object")
     s.add_argument("--selector", help="the CSS path of the element on the page this slot came from")
     s.add_argument("--page", help="the page path the element is on")
@@ -2382,22 +2805,56 @@ def parser():
     s.add_argument("--aim", help="the look in a few words (at most 120 characters)")
     s.add_argument("--avoid", help="comma separated words or short phrases to keep out of results")
     s.add_argument("--clear", action="store_true", help="remove the style note")
-    s.add_argument("--look", choices=LOOK_TYPES, help="set the look for this image type, with --medium, --words, --filter, --unfilter")
-    s.add_argument("--medium", help="with --look: the medium in a short phrase, e.g. 'flat vector' (empty removes it)")
-    s.add_argument("--words", help="with --look: up to 6 comma separated words, e.g. warm,gold,minimal (empty removes them)")
-    s.add_argument("--filter", action="append", metavar="KEY=VALUE", help="with --look: a search filter, e.g. categories=Illustrations or is_vector=true; repeatable")
-    s.add_argument("--unfilter", action="append", metavar="KEY", help="with --look: remove a filter; repeatable")
-    s.add_argument("--clear-look", choices=LOOK_TYPES, help="remove the look for this image type")
+    s.add_argument("--look", choices=LOOK_TYPES, help=argparse.SUPPRESS)   # gone: named styles replace looks (a clear message)
+    s.add_argument("--medium", help=argparse.SUPPRESS)
+    s.add_argument("--words", help=argparse.SUPPRESS)
+    s.add_argument("--filter", action="append", help=argparse.SUPPRESS)
+    s.add_argument("--unfilter", action="append", help=argparse.SUPPRESS)
+    s.add_argument("--clear-look", choices=LOOK_TYPES, help=argparse.SUPPRESS)
     s.set_defaults(fn=cmd_style)
+    st = sub.add_parser("styles", help="named styles: list, show, add, set, remove, default, assign, presets, migrate")
+    ss = st.add_subparsers(dest="styles_cmd", required=True)
+    for name in ("list", "presets", "migrate"):
+        ss.add_parser(name, parents=[common])
+    x = ss.add_parser("show", parents=[common])
+    x.add_argument("id")
+    for name in ("add", "set"):
+        x = ss.add_parser(name, parents=[common])
+        x.add_argument("id")
+        x.add_argument("--name", help="the style's name (at most 40 characters)")
+        x.add_argument("--medium", help="the medium in a short phrase, e.g. 'flat vector' (empty removes it)")
+        x.add_argument("--words", help="up to 6 comma separated words (empty removes them)")
+        x.add_argument("--avoid", help="comma separated words to keep out of this style's results (empty removes them)")
+        x.add_argument("--filter", action="append", metavar="KEY=VALUE", help="a search filter of the style's kind; repeatable")
+        x.add_argument("--sort", choices=SORTS + ("",), help="relevance, popular or latest (empty removes it)")
+        if name == "add":
+            x.add_argument("--kind", choices=KIND3, help="photo, illustration or infographic (locked once made)")
+            x.add_argument("--preset", help="start from a preset (see `styles presets`)")
+            x.add_argument("--default", action="store_true", help="make it the default of its kind")
+        else:
+            x.add_argument("--unfilter", action="append", metavar="KEY", help="remove a filter; repeatable")
+    x = ss.add_parser("remove", parents=[common])
+    x.add_argument("id")
+    x.add_argument("--unlink", action="store_true", help="also clear the link of slots that use it")
+    x = ss.add_parser("default", parents=[common])
+    x.add_argument("id", nargs="?")
+    x.add_argument("--clear", action="store_true", help="no default (all kinds, or --kind)")
+    x.add_argument("--kind", choices=KIND3)
+    x = ss.add_parser("assign", parents=[common])
+    x.add_argument("slot")
+    x.add_argument("id", help="a style id, none (the brief alone) or default")
+    st.set_defaults(fn=cmd_styles)
     s = sub.add_parser("context", parents=[common])
     s.add_argument("slot", nargs="?")
     s.add_argument("--page", help="for a slot that does not exist yet: the page path")
     s.add_argument("--selector", help="for a slot that does not exist yet: the element's CSS path")
-    s.add_argument("--type", help="photo, illustration or video (default: the slot's type)")
+    s.add_argument("--type", help="photo, illustration, infographic or video (default: the slot's type)")
     s.set_defaults(fn=cmd_context)
     s = sub.add_parser("query", parents=[common])
     s.add_argument("scene", help="the scene words, as a camera would capture them")
-    s.add_argument("--type", default="photo", help="photo or illustration (default photo)")
+    s.add_argument("--type", default=None, help="photo, illustration or infographic (default: the slot's, else photo)")
+    s.add_argument("--slot", help="use this slot's type and linked style (else the default style of the type)")
+    s.add_argument("--style", help="use this style id, or none, instead")
     s.add_argument("--pack", action="store_true", help="illustrations: add one wording with part_of_pack (narrows to one or two big libraries)")
     s.set_defaults(fn=cmd_query)
     sub.add_parser("list", parents=[common]).set_defaults(fn=cmd_list)

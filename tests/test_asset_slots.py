@@ -860,7 +860,7 @@ class Style(Base):
         self.assertEqual([x["slot"] for x in c["chosen"]], ["card-1", "card-2"])
         self.assertEqual(c["reuse"], ["warm", "candid", "cafe", "meeting", "laptop", "friends", "laughing"])
         self.assertEqual(c["skip"], [])   # skip now comes from what the person removed (see Curate), not a guess from the index
-        self.assertEqual(c["limits"], {"searchTerms": 60, "perPage": 20, "filters": ["orientation", "colors", "number_of_people"]})
+        self.assertEqual(c["limits"], {"searchTerms": 60, "perPage": 20, "filters": ["colors", "orientation", "number_of_people"]})
         c1 = json.loads(self.cli("context", "card-1")[1])
         self.assertEqual(c1["chosen"][0]["slot"], "card-1")
         self.assertEqual(c1["skip"], [])
@@ -890,9 +890,12 @@ class Style(Base):
         self.file.write_text(json.dumps(d))
         c = json.loads(self.cli("context", "pricing")[1])
         self.assertEqual((c["type"], c["tool"]), ("illustration", "search_graphics"))
-        self.assertIn("search_3d", c["note"])
+        self.assertNotIn("3D", c.get("note", ""))
         self.assertEqual(json.loads(self.cli("context", "pricing", "--type", "video")[1])["tool"], "search_stock_video")
-        self.assertEqual(json.loads(self.cli("context", "pricing", "--type", "3d")[1])["tool"], "search_3d")
+        three = json.loads(self.cli("context", "pricing", "--type", "3d")[1])      # still loads, but nothing is searched
+        self.assertEqual((three["tool"], three["slotStyle"]), (None, None))
+        self.assertIn("left out of styles", three["note"])
+        self.assertEqual(json.loads(self.cli("context", "pricing", "--type", "infographic")[1])["tool"], "search_graphic_templates")
 
     def test_context_for_a_slot_not_yet_made_and_unknown_errors(self):
         self.rich()
@@ -933,6 +936,8 @@ class StyleLock(Base):
             slots_[sid] = sl
         slots_["open"] = slots.new_slot("x", "q", "illustration", {})
         d["slots"] = slots_
+        d["styles"] = {"illus": {"name": "Illustrations", "kind": "illustration"}, "photos": {"name": "Photos", "kind": "photo"}}
+        d["default_style"] = {"illustration": "illus", "photo": "photos"}
         self.file.write_text(json.dumps(d))
         return slots.load(self.file)
 
@@ -958,35 +963,13 @@ class StyleLock(Base):
             with self.assertRaises(slots.SlotError, msg=str(lk)):
                 slots.validate({"version": 1, "slots": {}, "style": {"looks": lk}})
 
-    def test_style_flags_set_merge_and_clear_a_look(self):
+    def test_old_look_flags_point_to_styles(self):
         self.cli("init")
-        code, out, _ = self.cli("style", "--look", "illustration", "--medium", "flat vector", "--words", "Warm, gold,warm",
-                                "--filter", "categories=Illustrations", "--filter", "is_vector=true", "--filter", "graphics_file_types=PNG,JPG")
-        self.assertEqual(code, 0)
-        self.assertEqual(self.data()["style"]["looks"]["illustration"],
-                         {"medium": "flat vector", "words": ["warm", "gold"],
-                          "filters": {"categories": "Illustrations", "is_vector": True, "graphics_file_types": ["PNG", "JPG"]}})
-        self.assertEqual(json.loads(out)["looks"]["illustration"]["medium"], "flat vector")
-        self.cli("style", "--look", "illustration", "--medium", "isometric", "--unfilter", "is_vector")   # merges
-        lk = self.data()["style"]["looks"]["illustration"]
-        self.assertEqual((lk["medium"], lk["words"], "is_vector" in lk["filters"]), ("isometric", ["warm", "gold"], False))
-        self.cli("style", "--look", "photo", "--filter", "orientation=landscape")
-        self.cli("style", "--aim", "calm")                                      # the aim leaves the looks alone
-        self.assertEqual(set(self.data()["style"]["looks"]), {"illustration", "photo"})
-        self.assertEqual(self.cli("style", "--look", "photo", "--filter", "is_vector=true")[0], 2)   # not a photo filter
-        self.assertEqual(self.cli("style", "--look", "photo", "--filter", "orientation")[0], 2)
-        self.assertEqual(self.cli("style", "--medium", "x")[0], 2)            # needs --look
-        self.assertEqual(self.cli("style", "--look", "photo")[0], 2)          # nothing to set
-        self.assertEqual(self.cli("style", "--look", "photo", "--clear-look", "photo")[0], 2)
-        self.assertEqual(self.cli("style", "--clear", "--look", "photo", "--medium", "x")[0], 2)
-        self.assertEqual(self.cli("style", "--clear-look", "illustration")[0], 0)
-        self.assertEqual(list(self.data()["style"]["looks"]), ["photo"])
-        self.assertEqual(self.cli("style", "--clear-look", "illustration")[0], 2)   # already gone
-        self.cli("style", "--clear-look", "photo")
-        self.assertNotIn("looks", self.data()["style"])
-        self.cli("style", "--look", "photo", "--medium", "candid")
-        self.cli("style", "--look", "photo", "--medium", "")                    # an empty value removes it, and an empty look goes
-        self.assertNotIn("looks", self.data()["style"])
+        for args in (("--look", "illustration", "--medium", "flat"), ("--clear-look", "photo"), ("--medium", "x"), ("--filter", "a=b")):
+            code, _, err = self.cli("style", *args)
+            self.assertEqual(code, 2, args)
+            self.assertIn("named styles", err)
+        self.assertEqual(self.cli("style", "--clear", "--aim", "x")[0], 2)
 
     def test_style_term_detection(self):
         f = slots.style_terms
@@ -1016,14 +999,17 @@ class StyleLock(Base):
         self.assertEqual(ph["authors"], [{"author": "photog", "count": 1}])
         self.assertEqual(ph["terms"], ["candid", "studio"])
         self.assertEqual(slots.collect_lock(d, "illustration", exclude="a")["authors"][0]["count"], 1)
-        d["style"] = {"looks": {"illustration": {"medium": "isometric 3d"}}}
+        d["styles"]["illus"]["medium"] = "isometric 3d"
         lk = slots.collect_lock(d, "illustration")
-        self.assertEqual((lk["medium"], lk["mediumFrom"], lk["terms"][:2]), ("isometric 3d", "look", ["isometric", "3d"]))
+        self.assertEqual((lk["medium"], lk["mediumFrom"], lk["terms"][:2]), ("isometric 3d", "style", ["isometric", "3d"]))
+        d["style"] = {"looks": {"illustration": {"medium": "isometric 3d"}}}       # the older file shape reads the same way
+        del d["styles"], d["default_style"]
+        self.assertEqual(slots.collect_lock(d, "illustration")["mediumFrom"], "style")
 
     def test_context_has_the_lock_and_filters(self):
         self.site()
         d = self.data()
-        d["style"] = {"looks": {"illustration": {"medium": "flat vector", "words": ["warm"], "filters": {"part_of_pack": True}}}}
+        d["styles"]["illus"].update(medium="flat vector", words=["warm"], filters={"part_of_pack": True})
         self.file.write_text(json.dumps(d))
         code, out, _ = self.cli("context", "open")
         ctx = json.loads(out)
@@ -1031,7 +1017,8 @@ class StyleLock(Base):
         self.assertEqual(lock["authors"], [{"author": "hoangpts", "count": 2}])
         self.assertEqual(lock["filters"], {"categories": "Illustrations", "is_vector": True, "part_of_pack": True})
         self.assertEqual(lock["suffix"], "flat vector warm")
-        self.assertEqual(ctx["limits"]["filters"], list(slots.LOOK_FILTERS["illustration"]))
+        self.assertEqual(ctx["limits"]["filters"], list(slots.KIND_FILTERS["illustration"]))
+        self.assertEqual(ctx["slotStyle"]["id"], "illus")
         self.assertNotIn("colors", ctx["limits"]["filters"])
         self.assertEqual(json.loads(self.cli("context", "--page", "/", "--selector", "a > b > c", "--type", "video")[1]).get("lock"), None)
         ph = json.loads(self.cli("context", "--page", "/", "--selector", "a > b > c", "--type", "photo")[1])["lock"]
@@ -1055,9 +1042,9 @@ class StyleLock(Base):
     def test_query_command(self):
         self.site()
         d = self.data()
-        d["style"] = {"aim": "calm, warm", "looks": {"illustration": {"medium": "flat vector", "words": ["warm", "gold"]}}}
+        d["styles"]["illus"].update(medium="flat vector", words=["warm", "gold"])
         self.file.write_text(json.dumps(d))
-        out = json.loads(self.cli("query", "scientist doing research on DNA with a very long extra scene description", "--type", "illustration")[1])
+        out = json.loads(self.cli("query", "scientist doing research", "--type", "illustration")[1])
         self.assertEqual(out["tool"], "search_graphics")
         self.assertGreaterEqual(len(out["wordings"]), 2)
         for w in out["wordings"]:
@@ -1067,19 +1054,19 @@ class StyleLock(Base):
             self.assertTrue(w["filters"]["is_vector"])
             self.assertNotIn("colors", w["filters"])
         self.assertEqual(sum("part_of_pack" in w["filters"] for w in out["wordings"]), 0)    # only with --pack
-        self.assertNotIn("calm", " ".join(w["searchTerms"] for w in out["wordings"]))     # a look for the type: no site-wide aim
         self.assertNotIn("hint", out)
         packed = json.loads(self.cli("query", "dna lab", "--type", "illustration", "--pack")[1])["wordings"]
         self.assertEqual(sum("part_of_pack" in w["filters"] for w in packed), 1)
-        self.assertEqual(json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])["wordings"][1]["searchTerms"],
-                         "dna lab flat vector")                                             # the second wording: medium only
         short = json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])["wordings"]
         self.assertEqual(short[0]["searchTerms"], "dna lab flat vector warm gold")
-        d["style"] = {"aim": "calm, warm"}                                                  # no look for illustration: aim and a hint
+        self.assertEqual(short[1]["searchTerms"], "dna lab flat vector")                    # the second wording: medium only
+        d["styles"], d["default_style"] = {}, {}                                            # no style: the brief alone, and a hint
+        d["style"] = {"aim": "calm, warm"}
         self.file.write_text(json.dumps(d))
-        nolook = json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])
-        self.assertIn("calm", " ".join(w["searchTerms"] for w in nolook["wordings"]))
-        self.assertIn("--look illustration", nolook["hint"])
+        nostyle = json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])
+        self.assertEqual([w["searchTerms"] for w in nostyle["wordings"]], ["dna lab"])
+        self.assertIn("styles add", nostyle["hint"])
+        self.assertIn("not used in searches", nostyle["hint"])
         self.assertIn("hint", json.loads(self.cli("context", "open")[1])["lock"])
         self.assertEqual(self.cli("query", "x", "--type", "video")[0], 2)
         self.assertEqual(self.cli("query", "  ")[0], 2)
@@ -1088,7 +1075,7 @@ class StyleLock(Base):
         self.assertEqual(run(["init"], bare)[0], 0)
         out = json.loads(run(["query", "padlock"], bare)[1])
         self.assertEqual([w["searchTerms"] for w in out["wordings"]], ["padlock"])
-        self.assertIn("note", out)
+        self.assertIn("hint", out)
 
     def fill_list(self, slot, items, *extra):
         (self.dir / "in.json").write_text(json.dumps(items))
@@ -1243,6 +1230,455 @@ class StyleWait(LiveLink):
         self.assertEqual((c["slot"], c["tool"]), (None, "search_graphics"))
         self.assertEqual([n["slot"] for n in c["neighbours"]], ["hero"])
         self.assertTrue(c["reuse"])
+
+class NamedStyles(Base):
+    """Issue 106: named styles, three kinds, linking, the default, composition, presets, migration."""
+
+    def mk(self, i, title, author):
+        c = make(i, title)
+        c["author"] = author
+        c["id"] = slots.item_id(c["link"])
+        return c
+
+    def site(self, **extra):
+        """Two flat-vector slots (one locked by hoangpts), one isometric slot, a photo slot, an infographic slot."""
+        self.cli("init")
+        d = self.data()
+        d["styles"] = {"flat": {"name": "Flat", "kind": "illustration", "medium": "flat vector", "words": ["warm"]},
+                       "iso": {"name": "Iso", "kind": "illustration", "medium": "isometric"},
+                       "cand": {"name": "Candid", "kind": "photo", "medium": "candid"},
+                       "info": {"name": "Info", "kind": "infographic", "medium": "flat", "filters": {"is_vector": True}}}
+        d["default_style"] = {"illustration": "flat", "photo": "cand", "infographic": "info"}
+        sl = {}
+        for sid, kind, i, title, author, state, link in [
+                ("a", "illustration", 1, "Team Flat Illustration Set", "hoangpts", "locked", None),
+                ("b", "illustration", 2, "Isometric Vector Office", "isoguy", "locked", "iso"),
+                ("c", "illustration", 3, "Plain thing", "x", "draft", None),
+                ("d", "illustration", 4, "Plain thing 2", "x", "draft", "iso"),
+                ("e", "illustration", 5, "Plain thing 3", "x", "draft", "none"),
+                ("p", "photo", 6, "Candid Portrait", "photog", "locked", None)]:
+            x = slots.new_slot("x", "q", kind, {})
+            x["candidates"] = [self.mk(i, title, author)]
+            x["state"] = state
+            if link:
+                x["style"] = link
+            sl[sid] = x
+        sl["inf"] = slots.new_slot("x", "q", "infographic", {})
+        d["slots"] = sl
+        d.update(extra)
+        self.file.write_text(json.dumps(d))
+        return d
+
+    def bad(self, data, msg=""):
+        with self.assertRaises(slots.SlotError, msg=msg):
+            slots.validate(dict({"version": 1, "slots": {}}, **data))
+
+    # ---- validation
+    def test_style_validation_good_and_bad(self):
+        good = {"a": {"name": "A", "kind": "photo"},
+                "b": {"name": "B", "kind": "illustration", "medium": "m" * 40, "words": ["w"] * 6, "avoid": ["x"],
+                      "filters": {"categories": "Icons", "is_vector": True, "graphics_file_types": ["PNG", "JPG"]}, "sort": "latest",
+                      "reference": {"file": ".envato-slots/ref/mine.png", "description": "my brand shot", "words": ["warm"], "source": "upload"}},
+                "c": {"name": "C", "kind": "infographic", "filters": {"orientation": "portrait", "color_space": "CMYK"}}}
+        slots.validate({"version": 1, "slots": {}, "styles": good, "default_style": {"photo": "a", "infographic": "c"}})
+        for name, body in {"no name": {"kind": "photo"}, "no kind": {"name": "x"}, "kind 3d": {"name": "x", "kind": "3d"},
+                           "kind photos": {"name": "x", "kind": "photos"}, "extra key": {"name": "x", "kind": "photo", "look": 1},
+                           "long name": {"name": "n" * 41, "kind": "photo"}, "name newline": {"name": "a\nb", "kind": "photo"},
+                           "medium": {"name": "x", "kind": "photo", "medium": ""}, "words": {"name": "x", "kind": "photo", "words": ["a"] * 7},
+                           "avoid": {"name": "x", "kind": "photo", "avoid": "x"}, "sort": {"name": "x", "kind": "photo", "sort": "best"},
+                           "filters not object": {"name": "x", "kind": "photo", "filters": []}}.items():
+            self.bad({"styles": {"s": body}}, name)
+        for sid in ("Bad", "a_b", "", "x" * 41):
+            self.bad({"styles": {sid: {"name": "x", "kind": "photo"}}}, sid)
+        self.bad({"styles": {f"s{i}": {"name": "x", "kind": "photo"} for i in range(41)}}, "cap")
+        self.bad({"styles": [], "default_style": {}}, "list")
+        st = {"a": {"name": "A", "kind": "photo"}}
+        for dflt in ({"photo": "nope"}, {"illustration": "a"}, {"video": "a"}, "a", {"photo": ["a"]}):
+            self.bad({"styles": st, "default_style": dflt}, str(dflt))
+        self.bad({"styles": st, "style": {"looks": {"photo": {"medium": "x"}}}}, "looks beside styles")
+
+    def test_kinds_accept_their_filters_and_refuse_the_others(self):
+        ok = {"photo": {"colors": ["red", "blue"], "orientation": "square", "number_of_people": "3+ people"},
+              "illustration": {"categories": "Patterns", "is_vector": False, "is_layered": True, "part_of_pack": True, "is_tileable": True,
+                               "is_animated": False, "graphics_file_types": ["JSON"], "graphics_applications_supported": ["Figma", "Sketch"]},
+              "infographic": {"is_vector": True, "is_layered": False, "orientation": "landscape", "color_space": "RGB",
+                              "graphic_templates_applications_supported": ["Canva", "Microsoft Word"]}}
+        for kind, filters in ok.items():
+            slots.validate({"version": 1, "slots": {}, "styles": {"s": {"name": "S", "kind": kind, "filters": filters}}})
+            for other in slots.KIND3:
+                if other == kind:
+                    continue
+                for key, v in ok[other].items():
+                    if key in ok[kind]:
+                        continue                                   # a key both kinds share (is_vector, orientation)
+                    self.bad({"styles": {"s": {"name": "S", "kind": kind, "filters": {key: v}}}}, f"{kind} refuses {key}")
+        for kind, f in [("photo", {"colors": "magenta"}), ("photo", {"number_of_people": "2"}), ("photo", {"number_of_people": 0}),
+                        ("photo", {"orientation": ["square"]}), ("photo", {"colors": []}), ("illustration", {"colors": "red"}),
+                        ("illustration", {"categories": "Photos"}), ("illustration", {"is_vector": "yes"}),
+                        ("illustration", {"graphics_file_types": ["GIF"]}), ("infographic", {"colors": ["red"]}),
+                        ("infographic", {"categories": "Infographics"}), ("infographic", {"color_space": "HSL"}),
+                        ("infographic", {"graphic_templates_applications_supported": ["GIMP"]})]:
+            self.bad({"styles": {"s": {"name": "S", "kind": kind, "filters": f}}}, f"{kind} {f}")
+
+    def test_infographic_category_is_always_set(self):
+        self.site()
+        out = json.loads(self.cli("query", "revenue by region", "--type", "infographic")[1])
+        self.assertEqual(out["tool"], "search_graphic_templates")
+        self.assertTrue(out["wordings"])
+        for w in out["wordings"]:
+            self.assertEqual(w["filters"]["categories"], "Infographics")
+            self.assertNotIn("colors", w["filters"])
+        self.assertTrue(out["wordings"][0]["filters"]["is_vector"])
+        d = self.data()
+        d["styles"]["info"].pop("filters")
+        d["default_style"] = {}
+        self.file.write_text(json.dumps(d))                          # even with no style at all
+        out = json.loads(self.cli("query", "revenue", "--type", "infographic")[1])
+        self.assertEqual(out["wordings"][0]["filters"], {"categories": "Infographics"})
+        self.assertEqual(json.loads(self.cli("context", "inf")[1])["lock"]["filters"], {"categories": "Infographics"})
+
+    def test_infographic_results_have_the_common_shape(self):
+        self.site()
+        items = [make(i, f"Business Infographic Template {i}") for i in range(1, 4)]
+        (self.dir / "in.json").write_text(json.dumps(prefab(items)))     # the connector's output, as every search returns it
+        code, out, err = self.cli("fill", "inf", "in.json")
+        self.assertEqual(code, 0, err)
+        cs = self.data()["slots"]["inf"]["candidates"]
+        self.assertEqual([c["title"] for c in cs], [i["title"] for i in items])
+        self.assertTrue(all(c["id"] and c["author"] and c["img"] and c["link"] for c in cs))
+
+    # ---- slot types, linking, the default
+    def test_slot_type_is_checked_and_older_types_load(self):
+        self.site()
+        d = self.data()
+        for t in ("photos", "photo", "illustrations", "graphics", "infographic", "video", "3d"):
+            d["slots"]["c"]["type"] = t
+            d["slots"]["c"].pop("style", None)
+            slots.validate(d)
+        for t in ("hologram", "", "photo;rm", 5):
+            d["slots"]["c"]["type"] = t
+            with self.assertRaises(slots.SlotError, msg=str(t)):
+                slots.validate(d)
+        d["slots"]["c"]["type"] = "photos"
+        d["slots"]["v"] = slots.new_slot("x", "q", "video", {})
+        d["slots"]["t"] = slots.new_slot("x", "q", "3d", {})
+        self.file.write_text(json.dumps(d))
+        before = self.file.read_text()
+        loaded = slots.load(self.file)
+        self.assertEqual((loaded["slots"]["c"]["type"], loaded["slots"]["v"]["type"], loaded["slots"]["t"]["type"]), ("photo", "video", "3d"))
+        self.assertEqual(self.file.read_text(), before)              # reading never rewrites
+        ctx = json.loads(self.cli("context", "t")[1])
+        self.assertEqual((ctx["tool"], ctx["slotStyle"]), (None, None))
+        self.assertIn("left out of styles", ctx["note"])
+        self.assertEqual(self.cli("styles", "assign", "t", "flat")[0], 2)
+        self.assertEqual(self.cli("query", "x", "--slot", "v")[0], 2)
+
+    def test_linking_follows_the_kind(self):
+        self.site()
+        d = self.data()
+        d["slots"]["c"]["style"] = "cand"                            # a photo style on an illustration slot
+        with self.assertRaises(slots.SlotError) as cm:
+            slots.validate(d)
+        self.assertIn("cannot use the photo style", str(cm.exception))
+        d["slots"]["c"]["style"] = "ghost"
+        with self.assertRaises(slots.SlotError):
+            slots.validate(d)
+        d["slots"]["v"] = dict(slots.new_slot("x", "q", "video", {}), style="flat")
+        with self.assertRaises(slots.SlotError):
+            slots.validate(d)
+        d["slots"].pop("v")
+        d["slots"]["c"]["style"] = "none"
+        slots.validate(d)
+        for slot, want in (("c", ("flat", "default")), ("a", ("flat", "default")), ("d", ("iso", "slot")), ("e", (None, "none")),
+                           ("p", ("cand", "default")), ("inf", ("info", "default"))):
+            sid, _, how = slots.slot_style(slots.load(self.file), slots.load(self.file)["slots"][slot])
+            self.assertEqual((sid, how), want, slot)
+        code, _, err = self.cli("styles", "assign", "c", "cand")
+        self.assertEqual(code, 2)
+        self.assertIn("illustration slot", err)
+        self.assertEqual(self.cli("styles", "assign", "c", "iso")[0], 0)
+        self.assertEqual(self.data()["slots"]["c"]["style"], "iso")
+        self.cli("styles", "assign", "c", "none")
+        self.assertEqual(self.data()["slots"]["c"]["style"], "none")
+        self.cli("styles", "assign", "c", "default")
+        self.assertNotIn("style", self.data()["slots"]["c"])
+        self.assertEqual(self.cli("styles", "assign", "nope", "iso")[0], 2)
+        self.assertEqual(self.cli("styles", "assign", "c", "ghost")[0], 2)
+
+    def test_one_default_per_kind_and_a_default_only_reaches_its_kind(self):
+        self.site()
+        d = self.data()
+        d["default_style"] = {"photo": "cand"}                      # no illustration default: illustration slots follow none
+        self.file.write_text(json.dumps(d))
+        self.assertEqual(slots.slot_style(slots.load(self.file), slots.load(self.file)["slots"]["c"])[2], "none")
+        self.assertEqual(slots.slot_style(slots.load(self.file), slots.load(self.file)["slots"]["p"])[0], "cand")
+        self.assertEqual(self.cli("styles", "default", "iso")[0], 0)
+        self.assertEqual(self.data()["default_style"], {"photo": "cand", "illustration": "iso"})
+        self.cli("styles", "default", "flat")                       # replaces only its own kind
+        self.assertEqual(self.data()["default_style"], {"photo": "cand", "illustration": "flat"})
+        self.assertEqual(self.cli("styles", "default", "--clear", "--kind", "photo")[0], 0)
+        self.assertEqual(self.data()["default_style"], {"illustration": "flat"})
+        self.cli("styles", "default", "--clear")
+        self.assertNotIn("default_style", self.data())
+        self.assertEqual(self.cli("styles", "default", "ghost")[0], 2)
+        self.assertEqual(self.cli("styles", "default")[0], 2)
+
+    # ---- searches use the slot's style
+    def test_query_context_and_ranking_use_the_slots_style(self):
+        self.site()
+        q = lambda *a: json.loads(self.cli("query", "dna lab", *a)[1])
+        self.assertEqual(q("--slot", "c")["wordings"][0]["searchTerms"], "dna lab flat vector warm")        # the default
+        self.assertEqual(q("--slot", "d")["wordings"][0]["searchTerms"], "dna lab isometric")               # its own
+        none = q("--slot", "e")
+        self.assertEqual([w["searchTerms"] for w in none["wordings"]], ["dna lab"])                           # the brief alone
+        self.assertIsNone(none["style"])
+        self.assertEqual(q("--type", "illustration", "--style", "iso")["style"]["id"], "iso")
+        self.assertEqual(self.cli("query", "x", "--type", "illustration", "--style", "cand")[0], 2)
+        ctx = lambda s: json.loads(self.cli("context", s)[1])
+        self.assertEqual((ctx("c")["slotStyle"]["id"], ctx("d")["slotStyle"]["id"], ctx("e")["slotStyle"]), ("flat", "iso", None))
+        # locked authors and terms are collected only among slots with the same style
+        self.assertEqual(ctx("c")["lock"]["authors"], [{"author": "hoangpts", "count": 1}])
+        self.assertEqual(ctx("d")["lock"]["authors"], [{"author": "isoguy", "count": 1}])
+        self.assertEqual(ctx("e")["lock"]["authors"], [])
+        self.assertEqual(ctx("e")["lock"]["terms"], [])
+        self.assertIn("hint", ctx("e")["lock"])
+        self.assertEqual(ctx("c")["lock"]["suffix"], "flat vector warm")
+        items = [self.mk(20, "Plain", "isoguy"), self.mk(21, "Other", "hoangpts")]
+        (self.dir / "in.json").write_text(json.dumps(items))
+        self.cli("fill", "c", "in.json")
+        self.assertEqual([c["title"] for c in self.data()["slots"]["c"]["candidates"]], ["Other", "Plain"])   # hoangpts leads for flat
+        self.cli("fill", "d", "in.json")
+        self.assertEqual([c["title"] for c in self.data()["slots"]["d"]["candidates"]], ["Plain", "Other"])   # isoguy leads for iso
+        self.cli("fill", "e", "in.json")
+        self.assertEqual([c["title"] for c in self.data()["slots"]["e"]["candidates"]], ["Plain", "Other"])   # no style: no ranking
+
+    def test_style_avoid_words_join_the_site_wide_ones(self):
+        self.site(style={"avoid": ["halloween"]})
+        self.cli("styles", "set", "flat", "--avoid", "clown")
+        (self.dir / "in.json").write_text(json.dumps([self.mk(30, "Halloween mask", "z"), self.mk(31, "Clown face", "z"), self.mk(32, "Calm", "z")]))
+        self.cli("fill", "c", "in.json")
+        self.assertEqual([c["title"] for c in self.data()["slots"]["c"]["candidates"]], ["Calm"])
+        self.cli("fill", "d", "in.json")                            # iso has no avoid words of its own
+        self.assertEqual([c["title"] for c in self.data()["slots"]["d"]["candidates"]], ["Clown face", "Calm"])
+
+    # ---- composition
+    def test_composition_parts_offsets_and_fit(self):
+        self.site()
+        w = json.loads(self.cli("query", "team planning at a desk", "--slot", "c")[1])["wordings"][0]
+        self.assertEqual([(p["text"], p["from"]) for p in w["parts"]],
+                         [("team planning at a desk", "brief"), ("flat vector", "style"), ("warm", "style")])
+        for p in w["parts"]:
+            self.assertEqual(w["searchTerms"][p["start"]:p["end"]], p["text"])
+        self.assertEqual((w["searchTerms"], w["length"], w["limit"], w["fits"]),
+                         ("team planning at a desk flat vector warm", 40, 60, True))
+        self.assertEqual(w["searchTermsTrimmed"], w["searchTerms"])
+        self.assertNotIn("overflow", w)
+
+    def test_overflow_drops_whole_style_parts_from_the_end(self):
+        self.site()
+        brief = "colleagues planning a product launch around a laptop"    # 52 characters
+        w = json.loads(self.cli("query", brief, "--slot", "c")[1])["wordings"][0]
+        self.assertEqual((w["fits"], w["length"], w["overflow"]), (False, len(brief) + 12 + 5, len(brief) + 12 + 5 - 60))
+        self.assertEqual(len(brief), 52)
+        self.assertEqual(w["searchTermsTrimmed"], brief)
+        self.assertEqual(w["dropped"], [{"text": "flat vector", "from": "style"}, {"text": "warm", "from": "style"}])
+        self.assertEqual(w["parts"][1]["start"], 53)
+        self.assertTrue(w["parts"][1]["end"] > 60)
+        brief = "colleagues planning a product launch around laptops"
+        c = slots.compose(brief, [("flat", "style"), ("vector art", "style"), ("warm", "style")])
+        self.assertEqual(c["searchTermsTrimmed"], brief + " flat")       # a part is dropped whole, never cut
+        self.assertEqual([x["text"] for x in c["dropped"]], ["vector art", "warm"])
+        out = json.loads(self.cli("query", brief, "--slot", "c")[1])
+        self.assertIn("problem", out)
+
+    def test_a_brief_over_60_alone_is_reported(self):
+        self.site()
+        brief = "a very long brief about colleagues gathered around one laptop in a bright office space"
+        out = json.loads(self.cli("query", brief, "--slot", "c")[1])
+        w = out["wordings"][0]
+        self.assertTrue(w["briefTooLong"])
+        self.assertFalse(w["fits"])
+        self.assertIn("shorten", w["problem"])
+        self.assertIn("shorten", out["problem"])
+        self.assertLessEqual(len(w["searchTermsTrimmed"]), 60)
+        self.assertTrue(brief.startswith(w["searchTermsTrimmed"]))
+        self.assertTrue(brief[len(w["searchTermsTrimmed"])] == " ")      # a whole word, not mid-word
+        self.assertEqual(w["searchTerms"].split(" ")[:3], brief.split(" ")[:3])
+
+    # ---- presets and the CLI
+    def test_presets(self):
+        names = set(slots.PRESETS)
+        self.assertTrue({"flat-vector", "isometric", "line-art", "3d-look", "candid-photo", "studio-photo"} <= names)
+        self.assertEqual({b["kind"] for b in slots.PRESETS.values()}, set(slots.KIND3))
+        for pid, body in slots.PRESETS.items():
+            slots.check_style_body(pid, body)
+        self.assertEqual(slots.PRESETS["3d-look"]["medium"], "3d render")
+        code, out, _ = self.cli("styles", "presets")
+        self.assertEqual(code, 0)
+        for pid in names:
+            self.assertIn(pid, out)
+
+    def test_styles_commands(self):
+        self.cli("init")
+        self.assertIn("no styles yet", self.cli("styles", "list")[1])
+        code, out, err = self.cli("styles", "add", "flat", "--name", "Flat", "--preset", "flat-vector", "--default")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.data()["styles"]["flat"]["medium"], "flat vector")
+        self.assertEqual(self.data()["default_style"], {"illustration": "flat"})
+        code, out, err = self.cli("styles", "add", "cand", "--name", "Candid", "--kind", "photo", "--medium", "candid",
+                                  "--words", "Warm, light,warm", "--avoid", "Clown", "--filter", "orientation=landscape",
+                                  "--filter", "colors=blue,teal", "--sort", "popular")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.data()["styles"]["cand"], {"name": "Candid", "kind": "photo", "medium": "candid", "words": ["warm", "light"],
+                                                         "avoid": ["clown"], "filters": {"orientation": "landscape", "colors": ["blue", "teal"]},
+                                                         "sort": "popular"})
+        self.assertNotIn("photo", self.data()["default_style"])
+        for args in (("add", "flat", "--name", "x", "--kind", "photo"), ("add", "Bad Id", "--name", "x", "--kind", "photo"),
+                     ("add", "n1", "--kind", "photo"), ("add", "n2", "--name", "x"), ("add", "n3", "--name", "x", "--preset", "nope"),
+                     ("add", "n4", "--name", "x", "--preset", "flat-vector", "--kind", "photo"),
+                     ("add", "n5", "--name", "x", "--kind", "photo", "--filter", "is_vector=true"),
+                     ("set", "ghost", "--medium", "x"), ("set", "cand", "--filter", "colors=magenta"), ("show", "ghost"), ("remove", "ghost")):
+            self.assertEqual(self.cli("styles", *args)[0], 2, args)
+        self.assertEqual(sorted(self.data()["styles"]), ["cand", "flat"])
+        self.cli("styles", "set", "cand", "--medium", "studio", "--unfilter", "orientation", "--sort", "")          # merges
+        c = self.data()["styles"]["cand"]
+        self.assertEqual((c["medium"], c["words"], "orientation" in c["filters"], "sort" in c), ("studio", ["warm", "light"], False, False))
+        with self.assertRaises(SystemExit):
+            self.cli("styles", "set", "cand", "--kind", "illustration")                                      # the kind is locked: no such flag
+        lst = self.cli("styles", "list")[1]
+        self.assertIn("flat", lst)
+        self.assertRegex(lst, r"flat\s+illustration\s+default")
+        shown = json.loads(self.cli("styles", "show", "flat")[1])
+        self.assertEqual((shown["id"], shown["default"], shown["slots"]), ("flat", True, []))
+        self.cli("add", "s1", "--where", "w", "--query", "q", "--type", "illustration")
+        self.cli("styles", "assign", "s1", "flat")
+        code, _, err = self.cli("styles", "remove", "flat")
+        self.assertEqual(code, 2)
+        self.assertIn("s1", err)
+        self.assertEqual(self.cli("styles", "remove", "flat", "--unlink")[0], 0)
+        self.assertNotIn("style", self.data()["slots"]["s1"])
+        self.assertNotIn("flat", self.data()["styles"])
+        self.assertNotIn("default_style", self.data())
+        self.assertEqual(self.cli("styles", "remove", "cand")[0], 0)
+
+    def test_style_command_keeps_the_site_note(self):
+        self.cli("init")
+        self.cli("style", "--avoid", "Halloween")
+        code, out, err = self.cli("style")
+        self.assertEqual(json.loads(out), {"avoid": ["halloween"]})
+        self.assertIn("styles list", err)
+
+    # ---- migration
+    OLD = {"aim": "calm, warm", "avoid": ["halloween"],
+           "looks": {"illustration": {"medium": "flat vector", "words": ["warm"], "filters": {"is_vector": True, "is_tileable": 1}},
+                     "photo": {"medium": "candid", "filters": {"number_of_people": 0, "orientation": "landscape"}}}}
+
+    def old_file(self, style=None):
+        self.cli("init")
+        self.cli("add", "hero", "--where", "h", "--query", "q", "--type", "illustration")
+        d = self.data()
+        d["style"] = style or self.OLD
+        d["slots"]["hero"]["type"] = "photos"
+        self.file.write_text(json.dumps(d))
+        return self.file.read_text()
+
+    def test_older_looks_still_behave_and_reading_never_rewrites(self):
+        before = self.old_file()
+        for args in (("styles", "list"), ("styles", "show", "illustration-look"), ("context", "hero"), ("query", "dna", "--type", "illustration"),
+                     ("style",), ("list",)):
+            self.assertEqual(self.cli(*args)[0], 0, args)
+        self.assertEqual(self.file.read_text(), before)
+        q = json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])
+        self.assertEqual(q["wordings"][0]["searchTerms"], "dna lab flat vector warm")
+        self.assertEqual(q["style"]["id"], "illustration-look")
+        self.assertRegex(self.cli("styles", "list")[1], r"illustration-look\s+illustration\s+default")
+        self.assertEqual(json.loads(self.cli("context", "hero")[1])["slotStyle"]["medium"], "candid")   # the photos slot follows the photo look
+
+    def test_migration_turns_looks_into_default_styles(self):
+        self.old_file()
+        code, out, err = self.cli("styles", "migrate")
+        self.assertEqual(code, 0, err)
+        d = self.data()
+        self.assertNotIn("looks", d["style"])
+        self.assertEqual(d["style"], {"aim": "calm, warm", "avoid": ["halloween"]})        # a photo look exists: the aim stays a note
+        self.assertEqual(d["default_style"], {"illustration": "illustration-look", "photo": "photo-look"})
+        self.assertEqual(d["styles"]["illustration-look"], {"name": "Illustration look", "kind": "illustration", "medium": "flat vector",
+                                                            "words": ["warm"], "filters": {"is_vector": True}})
+        self.assertEqual(d["styles"]["photo-look"]["filters"], {"number_of_people": "No people", "orientation": "landscape"})
+        self.assertIn("is_tileable", err)                                                          # a value that no search takes is named, not kept
+        self.assertEqual(d["slots"]["hero"]["type"], "photo")
+        self.assertEqual(self.cli("styles", "migrate")[0], 0)                                      # idempotent
+        self.assertEqual(self.data(), d)
+
+    def test_the_first_styles_write_migrates_and_the_aim_becomes_photo_words(self):
+        self.old_file({"aim": "Calm, warm and bright", "avoid": ["halloween"], "looks": {"illustration": {"medium": "flat"}}})
+        self.assertEqual(self.cli("styles", "add", "iso", "--name", "Iso", "--preset", "isometric")[0], 0)
+        d = self.data()
+        self.assertNotIn("looks", d.get("style", {}))
+        self.assertNotIn("aim", d["style"])
+        self.assertEqual(d["styles"]["photo-look"], {"name": "Photo look", "kind": "photo", "words": ["calm", "warm and bright"]})
+        self.assertEqual(d["default_style"], {"illustration": "illustration-look", "photo": "photo-look"})
+        self.assertEqual(d["style"], {"avoid": ["halloween"]})                  # the site-wide avoid stays and still applies
+        (self.dir / "in.json").write_text(json.dumps([self.mk(40, "Halloween mask", "z"), self.mk(41, "Calm", "z")]))
+        self.cli("fill", "hero", "in.json")
+        self.assertEqual([c["title"] for c in self.data()["slots"]["hero"]["candidates"]], ["Calm"])
+
+    def test_the_aim_alone_does_not_leak_into_queries_and_is_consumed_once(self):
+        self.old_file({"aim": "calm, warm"})
+        before = self.file.read_text()
+        q = json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])
+        self.assertEqual([w["searchTerms"] for w in q["wordings"]], ["dna lab"])
+        self.assertEqual(self.file.read_text(), before)
+        self.cli("styles", "migrate")
+        d = self.data()
+        self.assertEqual(d["styles"]["photo-look"]["words"], ["calm", "warm"])
+        self.assertNotIn("style", d)
+        ph = json.loads(self.cli("query", "dna lab", "--type", "photo")[1])["wordings"][0]
+        self.assertEqual([(p["text"], p["from"]) for p in ph["parts"]], [("dna lab", "brief"), ("calm", "style"), ("warm", "style")])
+        self.cli("styles", "remove", "photo-look", "--unlink")
+        self.cli("style", "--aim", "bright")                                  # a new aim is a note: it never becomes a style again
+        self.cli("styles", "add", "x", "--name", "X", "--kind", "photo")
+        self.assertNotIn("photo-look", self.data()["styles"])
+        self.assertEqual(self.data()["style"]["aim"], "bright")
+
+    # ---- references, 3D, docs
+    def test_reference_field_validation(self):
+        good = {"file": ".envato-slots/references/brand.jpg", "source": "upload"}
+        ok = lambda r: slots.validate({"version": 1, "slots": {}, "styles": {"s": {"name": "S", "kind": "photo", "reference": r}}})
+        ok(good)
+        ok(dict(good, description="d" * 200, words=["warm"] * 6, source="page"))
+        for r in ("file", [], {}, {"file": ".envato-slots/a.png"}, {"source": "upload"}, dict(good, extra=1),
+                  dict(good, file="/etc/a.png"), dict(good, file=".envato-slots/../a.png"), dict(good, file="images/a.png"),
+                  dict(good, file=".envato-slots/a.txt"), dict(good, file=".envato-slots/"), dict(good, file="..\\a.png"),
+                  dict(good, file="https://elements.envatousercontent.com/a.jpg"), dict(good, file=".envato-slots/envato-preview.jpg"),
+                  dict(good, file=".envato-slots/" + "a" * 200 + ".png"), dict(good, source="envato"), dict(good, source=1),
+                  dict(good, description=""), dict(good, description="d" * 201), dict(good, description="a\nb"),
+                  dict(good, words="warm"), dict(good, words=["w"] * 7), dict(good, file=5)):
+            with self.assertRaises(slots.SlotError, msg=str(r)):
+                ok(r)
+
+    def test_nothing_points_at_3d_search(self):
+        root = ROOT
+        found = []
+        for base in (root / "skills", root / "README.md", root / "docs", root / "CHANGELOG.md"):
+            for f in ([base] if base.is_file() else base.rglob("*")):
+                if f.is_file() and f.suffix in (".py", ".md", ".js", ".json"):
+                    text = f.read_text(encoding="utf-8", errors="ignore")
+                    if "search_3d" in text or "uses search_3d" in text:
+                        found.append(str(f.relative_to(root)))
+        self.assertEqual(found, [])
+        self.assertNotIn("3d", slots.TOOLS)
+        self.assertNotIn("search_3d", slots.TOOLS.values())
+
+    def test_docs_state_the_placeholder_rule(self):
+        skill = " ".join((SCRIPTS.parent / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("placeholder pages or measurements", skill)
+        self.assertIn("never a screenshot of a page that shows Envato previews", skill)
+        for name in ("search-guide.md", "slot-file.md"):
+            text = (SCRIPTS.parent / "references" / name).read_text(encoding="utf-8")
+            self.assertIn("infographic", text.lower(), name)
+        self.assertIn("What real searches showed", (SCRIPTS.parent / "references" / "search-guide.md").read_text(encoding="utf-8"))
+
 
 JPG = b"\xff\xd8\xff\xe0" + b"0" * 64
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
