@@ -957,9 +957,6 @@
     // while the caller was preparing (a pane redraw calling softReflow) has bumped gen since the caller read it,
     // and with the stale value fin would return early and leave the drawer at a fixed height
     my = gen;
-    // this call is the animation that runs last, so it is the one that must settle the drawer: a resize started
-    // while the caller was preparing (a pane redraw calling softReflow) has bumped gen since the caller read it,
-    // and with the stale value fin would return early and leave the drawer at a fixed height
     // an animation still running is replaced: drop its listener and timer, or its stale handler would later
     // remove this one's and the drawer would never settle back to auto
     if (endHandler) { exp.removeEventListener('transitionend', endHandler); endHandler = null; }
