@@ -1767,12 +1767,14 @@ def styles_view(data):
                     "words": b.get("words", []), "avoid": b.get("avoid", []), "filters": b.get("filters", {}),
                     "sort": b.get("sort"), "default": defaults.get(b.get("kind")) == sid,
                     "resolved": {"filters": kind_filters(b.get("kind"), b, b.get("medium", "")), "sort": b.get("sort") or "relevance"},
+                    "implied": kind_filters(b.get("kind"), None, b.get("medium", "")),   # on by the kind and medium alone
                     "uses": style_uses(data, sid)})
     presets = [{"id": pid, "name": b["name"], "kind": b["kind"], "medium": b.get("medium", ""), "words": b.get("words", []),
                 "avoid": b.get("avoid", []), "filters": b.get("filters", {}), "sort": b.get("sort")} for pid, b in PRESETS.items()]
     crit = {k: [{"name": n, "type": sp[0], "values": list(sp[1]) if len(sp) > 1 else [True, False]}
                 for n, sp in FILTER_SPECS[k].items()] for k in KIND3}
     return {"ok": True, "styles": out, "defaults": {k: defaults.get(k) for k in KIND3}, "criteria": crit, "presets": presets,
+            "kindDefaults": {k: kind_filters(k, None) for k in KIND3},   # what a search with no style uses
             "sorts": [{"id": k, "label": SORT_LABELS[k]} for k in SORTS], "briefLimit": MAX_BRIEF, "queryLimit": QUERY_MAX}
 
 

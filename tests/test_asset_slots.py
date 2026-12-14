@@ -1348,8 +1348,10 @@ class SearchTool(LiveLink):
         by = {s["id"]: s for s in j["styles"]}
         self.assertEqual(by["cand"], {"id": "cand", "name": "Candid", "kind": "photo", "medium": "candid", "words": ["warm light"],
                                       "avoid": [], "filters": {}, "sort": "popular", "default": True,
-                                      "resolved": {"filters": {}, "sort": "popular"},
+                                      "resolved": {"filters": {}, "sort": "popular"}, "implied": {},
                                       "uses": {"linked": 0, "following": 1, "total": 1}})
+        self.assertEqual(by["flat"]["implied"], {"categories": "Illustrations", "is_vector": True})   # flat vector: the medium implies vector
+        self.assertEqual(j["kindDefaults"], {"photo": {}, "illustration": {"categories": "Illustrations"}, "infographic": {"categories": "Infographics"}})
         self.assertEqual(j["defaults"], {"photo": "cand", "illustration": "flat", "infographic": None})
         self.assertEqual({k: v for k, v in j["criteria"]["photo"][1].items()},
                          {"name": "orientation", "type": "one", "values": ["landscape", "portrait", "square"]})

@@ -2585,7 +2585,8 @@
   /* what the current style starts from: the helper's resolved filters and sort for the style (never the compose reply, which needs a brief) */
   function styleStart(id) {
     var st = styleOf(styleFor(id)), r = st && st.resolved, k = slotType(id);
-    return { filters: r ? Object.assign({}, r.filters) : (k === 'photo' ? {} : { categories: k === 'infographic' ? 'Infographics' : 'Illustrations' }), sort: r && r.sort && r.sort !== 'relevance' ? r.sort : null };
+    var kd = SEARCH.styles && SEARCH.styles.kindDefaults && SEARCH.styles.kindDefaults[k];
+    return { filters: Object.assign({}, r ? r.filters : (kd || {})), sort: r && r.sort && r.sort !== 'relevance' ? r.sort : null };
   }
   function critSpecs(k, id) {
     var all = (SEARCH.styles && SEARCH.styles.criteria && SEARCH.styles.criteria[k]) || [], names = CRIT_SHOW[k].slice();
@@ -3068,7 +3069,7 @@
     var n = b.dataset.crit, spec = styCritSpecs(s).filter(function (c) { return c.name === n; })[0], ex = JSON.parse(JSON.stringify(s.filters || {})), now = s.resolved.filters[n];
     if (!spec) return;
     if (spec.type === 'bool') {
-      var implied = n === 'is_vector' && s.kind === 'illustration' && /vector/i.test(s.medium || '');   // on by the medium alone: turning it off is saved as false
+      var implied = !!(s.implied && s.implied[n]);   // on by the kind or medium alone (the helper says which): turning it off is saved as false
       if (now) { if (implied) ex[n] = false; else delete ex[n]; } else if (implied) delete ex[n]; else ex[n] = true;
     }
     else if (spec.type === 'one') { if (b.dataset.val === '' || now === b.dataset.val) delete ex[n]; else ex[n] = b.dataset.val; }
