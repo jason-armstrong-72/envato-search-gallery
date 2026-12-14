@@ -7,85 +7,81 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
-## Unreleased
+## 0.13.0 (2026-12-15)
 
-### Added: the Styles tab, part B (#118)
+This release gives each image its own search and each site its own styles. A Search tool sets up one image's
+search on the page and sends it to Claude, a Styles tab lists and edits the site's named styles, the Images
+drawer becomes a shortlist you keep or clear, and every search says exactly what it will look for.
 
-- A style picker on each image's strip, choosing images from a style's editor, style labels on the page while the tab is open, Search starting from the helper's resolved filters, and inferred filters (such as vector) that can be turned off.
+Things to know before you update:
 
-### Added: the Styles tab, part A (#118)
+- Older helpers may refuse slot files that carry the new `kept`, `removed` and `searches` fields. Update the plugin
+  everywhere you run `slots.py` for a site before you use the new page tools on it.
+- The site-wide aim is no longer added to searches, and `slots.py style --look` is gone: use `slots.py styles`.
+  Files with the older single look per type still load; the first styles change turns each look into a named
+  default style.
+- Video cover and 3D search are gone. The page offers Photo, Illustration and Infographic, and "3D look" is an
+  illustration style. Older video and 3D slots still load.
+- A brief can now be up to 600 characters. A longer one is refused with a message, never cut short.
 
-- A fourth drawer tab, Styles, with a count: the list of styles (kind, medium and words, a Default badge, how many images use each), New style from a preset or Blank, and an editor that saves as you change it (name, medium, words, avoid, filters, sort, Make default, Remove).
+### Added: a Styles tab (#118, #121)
 
-### Added: the Styles tab's helper endpoints (#118)
+- A fourth panel tab, Styles, lists each style with its kind, words, a Default badge and how many images use it.
+  New style starts from a preset of its kind or blank; the kind is fixed once made.
+- An editor that saves as you change it: name, medium, words, words to avoid, the kind's criteria as pills and
+  sort, Make default, and Remove (off while images link to the style, and it asks once before acting).
+- Choose images: in a style's editor, click page images to add them to the style or put them back on their kind's
+  default. Images of another kind and locked ones are dimmed.
+- Each image's strip has a style picker (a style of its kind, Default, or No style), kept in step with the Search
+  pane. Page images show their style while the Styles tab is open.
+- The page keeps no search rules of its own: the helper sends each style's resolved filters, what its kind and
+  medium imply, and what a search with no style uses. An "off" on a filter the medium implies (Vector only for a
+  flat vector style) is kept.
+- `GET /api/styles` and `POST /api/styles` (add, set, default, remove, assign) serve the page. Locked images are
+  skipped and listed, never changed.
 
-- `GET /api/styles` now also returns each style's resolved filters, its uses and the presets; `POST /api/styles` adds, changes, defaults, removes and assigns styles for the page.
+### Added: a Search tool for each image (#114, #116)
 
-### Added: the Search tool, history and More like the kept ones (#114)
+- A Search button in the strip opens a pane where you set up one image's search: Photo, Illustration or
+  Infographic (saved on the image), the brief with a count against 600, the style, and the words Claude will search
+  with the style's words marked and a count against 60. Words past 60 show in amber and are never cut.
+- Criteria pills that follow the kind and start from the style, and a sort: Best match, Popular or Newest.
+- Search again and "Find more like the N kept" send the search with its kind, style, criteria and sort.
+- History for this image lists past searches with how many each added; clicking one puts its brief, kind and style
+  back. Images made before this version show the searches their earlier requests left.
+- Find options offers Photo, Illustration and Infographic. A locked image freezes the whole pane.
+- Requests carry a style, criteria and sort, and a new `like` action. `GET /api/compose` gives the words to search.
+  `slots.py done` keeps each image's last 20 searches.
 
-- A "Find more like the N kept" button under Search again, and a "History for this image" list of past searches (query,
-  how many were added, how long ago); clicking one puts its brief, kind and style back. The brief field now starts from
-  the last search's brief, never the Envato query. `slots.py done` stores each search's `brief`.
-- Opening Search near the edge of the window no longer pushes the strip past it: the strip's left edge now eases with
-  its width. The first Search open waits briefly for the styles, so the drawer eases once instead of twice.
-- An image made before this version shows the searches its earlier requests made, from the request log, and its brief
-  field starts from the last of them.
+### Added: named styles and three image kinds (#106, #109)
 
-### Added: the Search tool, the interface, part A (#114)
+- A site holds any number of named styles (a medium, words, words to avoid, search filters, an optional sort), each
+  for one kind: photo, illustration or infographic. One style per kind can be the default; each image follows the
+  default, another style of its kind, or no style. Manage them with `slots.py styles` (`list`, `show`, `add`, `set`,
+  `remove`, `default`, `assign`, `presets`, `migrate`).
+- Infographics are searched in Envato's graphic templates, in the Infographics category. Each kind takes only its own
+  criteria. Built-in presets: flat vector, isometric, line art, 3D look, candid photo, studio photo, flat infographic.
+- Searches, ranking and the locked-author lead use the image's own style. `slots.py query` shows which words came
+  from your brief and which from the style, and what does not fit in 60 characters.
+- A slot's type is checked against a fixed list (#95).
 
-- A Search button in the strip, after Images, opens a Search pane in the same drawer: a Photo, Illustration or
-  Infographic switch (saved on the slot, with that kind's default style), the brief with a live count against 600, a
-  Style picker with its "Avoids" line and words, and the composed search words (style words marked, a count against 60,
-  words past 60 shown in the warning colour and never cut). Search again sends a `more` request with the kind, style,
-  brief and sort. A locked slot freezes the pane.
-- Under the words, one row of pills per criterion of the kind (photo: colour, orientation, people; illustration: category,
-  vector, layered, part of a pack; infographic: orientation, vector, layered) and a Sort row (Best match, Popular, Newest).
-  They start from the style's filters and sort (so an empty brief still searches with them), keep your changes for the
-  slot until the kind or style changes, and Search again sends them as `criteria` and `sort`. A criterion the style sets
-  beyond these (tileable, colour space, file types) gets its row too, pressed as the style sets it.
-- Search again on the Images pane now opens the Search tool in place of the Find more field. Find options offers Photo,
-  Illustration and Infographic; Video cover is gone.
+### Changed: keep the candidates that fit, clear the rest (#107, #108)
 
-### Added: the Search tool, helper side (#114)
+- The Images drawer is a shortlist: about 110 px thumbnails, three across, in a taller drawer that scrolls, with every
+  fetched image shown. A bookmark keeps an image ("7 kept of 18"), a filter shows All, Kept or Not kept, and "Clear
+  the rest" removes everything not kept. Undo and Restore all bring images back, even after a reload. A removed
+  image never returns in a later search for that image.
+- Thumbnails say why they ranked ("Same author", "Matches style"). Keyboard: arrows move, Enter or Space tries,
+  K keeps, Delete or Backspace removes, Z undoes. Claude reads kept and removed titles when searching again (#92).
 
-- Requests take photo, illustration or infographic (video is refused; old video slots still load), a brief of up to
-  600 characters, and optional `style`, `criteria` and `sort`. A new `like` action asks for more like the kept images.
-- Read-only `GET /api/compose` and `GET /api/styles` feed the page's panel; a slot's type and style can be set from
-  the page; `slots.py done` keeps each slot's last 20 searches.
+### Fixed
 
-### Added: named styles and three image kinds (#106)
-
-- A site can hold any number of named styles (a medium, words, words to avoid, search filters, an optional sort),
-  each for one kind: photo, illustration or infographic. One style per kind can be the default, and each image
-  follows the default, another style of its kind, or no style (then only your brief is searched). Manage them with
-  `slots.py styles` (`list`, `show`, `add`, `set`, `remove`, `default`, `assign`, `presets`, `migrate`).
-- Infographics are searched in Envato's graphic templates, always in the Infographics category. Each kind takes
-  only its own search criteria; one from another kind is refused. Starting points are built in
-  (`slots.py styles presets`): flat vector, isometric, line art, 3D look, candid photo, studio photo and a flat
-  infographic.
-- Searches, ranking and the locked-author lead use the image's own style, and only images with the same style count.
-- `slots.py query` shows which words came from your brief and which from the style, how long the search is
-  against Envato's 60 characters, and what does not fit. Nothing is cut without saying so.
-- A style can note a reference image of your own (the file is not read yet; it is never an Envato preview).
-- Changed: nothing is sent to Envato's 3D search, which returns model files rather than images. "3D look" is now a
-  preset illustration style. A slot's type is checked against a fixed list (#95); older `photos`, `video` and `3d`
-  slots still load.
-- Changed: the site-wide aim is no longer added to searches. Files with the older single look per type still load
-  and behave as before; the first styles change turns each look into a named default style, and the aim becomes the
-  words of a default photo style when there was no photo look. `slots.py style --look` is gone: use `styles`.
-- When checking the interface, the skill now says to use placeholder pages or measurements, never a screenshot of a
-  page that shows Envato previews.
-
-### Changed: keep the candidates that fit, clear the rest (#107)
-
-- The Images drawer is now a shortlist: thumbnails about 110 px wide, three across, in a taller drawer that scrolls.
-  A bookmark on each keeps it ("7 kept of 18"), a filter shows All, Kept or Not kept, and "Clear the rest" removes
-  everything not kept. Each thumbnail also has a remove button. Undo and Restore all bring images back, even after
-  a reload. A removed image never returns in a later search for that slot.
-- Thumbnails say why they ranked ("Same author", "Matches style"). "Search again" replaces the small "N more" tile
-  and opens the Find more field; every fetched image now shows, with no paging.
-- Keyboard: arrows move, Enter or Space tries, K keeps, Delete or Backspace removes, Z undoes. A locked slot
-  freezes all of it. Claude reads kept and removed titles when searching again (closes #92).
+- The drawer always settles back to its natural height after overlapping animations (#116).
+- Near the window's right edge, the strip no longer widens past it: both edges ease together (#116).
+- The Search pane's labels sit level with their controls, and the chosen kind shows as chosen (#116).
+- The Styles editor's rows no longer overlap, and the four panel tabs fit (#121).
+- The skill says to check the interface on placeholder pages or by measurements, never on a page that shows Envato
+  previews (#109).
 
 ## 0.12.0 (2026-12-14)
 
