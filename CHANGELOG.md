@@ -7,6 +7,12 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## Unreleased
+
+### Added
+
+- A style in use can be removed from the Styles tab: the first click says how many images go to the default, the second removes it. Images that are locked, accepted or licensed keep the style and stop the removal.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's

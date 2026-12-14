@@ -2342,16 +2342,10 @@ class StylesTabInBrowser(unittest.TestCase):
         self.click('[data-sa="back"]')
         self.assertEqual((self.row("moody")["badge"], self.row("cand")["badge"], self.row("flat")["badge"]), (True, False, True))
 
-    def test_07_remove_is_off_while_linked_and_works_when_unused(self):
+    def test_07_remove_works_when_unused(self):
         self.open_styles()
-        self.open_editor("moody")
-        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'), T.q('#asp-root [data-sa=\"rm\"]').dataset.tip])"),
-                         ["true", "Assign its images to another style first"])
-        self.click('[data-sa="rm"]')
-        self.click('[data-sa="rm"]')
-        self.assertIn("moody", self.styles())
         self.open_editor("tile")
-        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'))"), "false")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'))"), None)
         self.click('[data-sa="rm"]')
         self.assertIn("tile", self.styles())                                   # the first click only asks
         self.click('[data-sa="rm"]')
@@ -2359,6 +2353,61 @@ class StylesTabInBrowser(unittest.TestCase):
         self.assertIsNone(self.row("tile"))
         self.assertFalse(self.editing())
         self.assertEqual(self.js("JSON.stringify(T.q('#asp-root #asp-t3 .asp-tn').textContent)"), "5")
+
+    def reload_with(self, mutate):
+        """Change the slot file, then load the page afresh so it reads the change."""
+        before = self.file.read_text()
+        self.addCleanup(lambda: (self.file.write_text(before), self.reload()))
+        data = json.loads(before)
+        mutate(data)
+        self.file.write_text(json.dumps(data))
+        self.reload()
+
+    def reload(self):
+        self.run_browser("open", f"http://127.0.0.1:{self.page_port}/index.html")
+        time.sleep(2)
+        self.run_browser("eval", HELPERS)
+        self.open_styles()
+
+    def test_07b_remove_a_style_in_use_sends_its_images_to_the_default(self):
+        def two_linked(d):
+            d["styles"]["temp"] = {"name": "Temp", "kind": "photo", "medium": "temp", "words": [], "avoid": []}
+            d["slots"]["one"]["style"] = d["slots"]["two"]["style"] = "temp"
+        self.reload_with(two_linked)
+        self.open_editor("temp")
+        rm = '#asp-root [data-sa="rm"]'
+        self.assertEqual(self.js(f"JSON.stringify(T.q('{rm}').getAttribute('aria-disabled'))"), None)
+        h0 = self.js(f"JSON.stringify(T.q('#asp-root [data-v=\"edit\"]').getBoundingClientRect().height)")
+        self.click('[data-sa="rm"]')
+        self.assertEqual(self.js(f"JSON.stringify(T.q('{rm}').textContent)"), "Remove? 2 to default")
+        self.assertEqual(self.js(f"JSON.stringify(T.q('#asp-root [data-v=\"edit\"]').getBoundingClientRect().height)"), h0)   # the longer label moves nothing
+        self.assertTrue(self.js(f"JSON.stringify(T.q('{rm}').scrollWidth <= T.q('{rm}').clientWidth + 1)"))
+        self.assertIn("2 linked images", self.js(f"JSON.stringify(T.q('{rm}').dataset.tip)"))
+        self.assertIn("temp", self.styles())                                    # the first click only asks
+        self.click('[data-sa="rm"]')
+        self.assertNotIn("temp", self.styles())
+        slots_now = json.loads(self.file.read_text())["slots"]
+        self.assertEqual((slots_now["one"].get("style"), slots_now["two"].get("style")), (None, None))
+        self.assertIsNone(self.row("temp"))
+        self.assertFalse(self.editing())
+
+    def test_07c_a_locked_linked_image_keeps_the_style_and_says_why(self):
+        def one_locked(d):
+            d["styles"]["held"] = {"name": "Held", "kind": "photo", "medium": "held", "words": [], "avoid": []}
+            d["slots"]["one"]["style"] = d["slots"]["two"]["style"] = "held"
+            d["slots"]["two"]["state"] = "locked"
+        self.reload_with(one_locked)
+        self.open_editor("held")
+        rm = '#asp-root [data-sa="rm"]'
+        self.click('[data-sa="rm"]')
+        self.click('[data-sa="rm"]')
+        self.until("T.q('#asp-root .asp-fsave').textContent.indexOf('locked') >= 0")
+        self.assertIn("two", self.js("JSON.stringify(T.q('#asp-root .asp-fsave').textContent)"))
+        self.assertIn("held", self.styles())
+        d = json.loads(self.file.read_text())["slots"]
+        self.assertEqual((d["one"].get("style"), d["two"].get("style")), ("held", "held"))   # nothing changed
+        self.assertTrue(self.editing())
+        self.assertEqual(self.js(f"JSON.stringify(T.q('{rm}').textContent)"), "Remove")
 
     def test_08_list_to_editor_and_back_ease_with_no_step_at_the_end(self):
         self.open_styles()

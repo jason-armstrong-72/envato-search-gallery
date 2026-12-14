@@ -2713,6 +2713,31 @@ class StylesPage(Base):
         self.assertNotIn("illustration", self.data().get("default_style", {}))
         self.assertNotIn("flat", self.by(j))
 
+    def test_remove_with_unlink_moves_unlocked_slots_to_the_default(self):
+        d = self.data()
+        d["slots"]["i1"]["style"] = "iso"
+        self.file.write_text(json.dumps(d))
+        code, j = self.act({"action": "remove", "id": "iso", "unlink": True})
+        self.assertEqual(code, 200)
+        d = self.data()
+        self.assertNotIn("iso", d["styles"])
+        self.assertNotIn("style", d["slots"]["i1"])
+        self.assertNotIn("style", d["slots"]["i2"])
+        self.assertNotIn("iso", self.by(j))
+        self.assertEqual(self.by(j)["flat"]["uses"]["following"], 3)   # i1, i2 and i3 follow the default now
+
+    def test_remove_with_unlink_is_refused_when_a_linked_slot_is_locked(self):
+        d = self.data()
+        d["slots"]["i3"]["style"] = "iso"        # i3 is locked
+        self.file.write_text(json.dumps(d))
+        before = self.file.read_text()
+        code, j = self.act({"action": "remove", "id": "iso", "unlink": True})
+        self.assertEqual(code, 409)
+        self.assertIn("i3", j["error"])
+        self.assertNotIn("i2", j["error"])
+        self.assertEqual(self.file.read_text(), before)
+        self.assertEqual(self.act({"action": "remove", "id": "iso"})[0], 409)   # without unlink: still refused
+
     def test_assign_skips_locked_and_refuses_the_wrong_kind(self):
         code, j = self.act({"action": "assign", "id": "iso", "slots": ["i1", "i3"]})
         self.assertEqual((code, j["skipped"]), (200, ["i3"]))
