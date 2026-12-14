@@ -9,6 +9,13 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: the Search tool, helper side (#114)
+
+- Requests take photo, illustration or infographic (video is refused; old video slots still load), a brief of up to
+  600 characters, and optional `style`, `criteria` and `sort`. A new `like` action asks for more like the kept images.
+- Read-only `GET /api/compose` and `GET /api/styles` feed the page's panel; a slot's type and style can be set from
+  the page; `slots.py done` keeps each slot's last 20 searches.
+
 ### Added: named styles and three image kinds (#106)
 
 - A site can hold any number of named styles (a medium, words, words to avoid, search filters, an optional sort),
