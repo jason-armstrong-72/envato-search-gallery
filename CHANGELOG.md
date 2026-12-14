@@ -13,6 +13,11 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 - Two License tab tests no longer fail on a busy machine: one accepts a row reaching "In place" with or without a "Downloaded" step seen, and the other waits up to 30 seconds for the watch to stop (#110).
 
+### Changed
+
+- Tests only: the helper test classes no longer re-run inherited tests. Shared setup moved into
+  `HelperBase` and `LiveLinkBase`, which hold no tests, so each test runs once (263 runs down to 181).
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's
