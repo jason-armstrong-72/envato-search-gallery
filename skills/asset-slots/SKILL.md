@@ -104,7 +104,7 @@ says. The `fill` in the next step drops titles with an avoid word, ranks locked 
 4. `more` and `like`: `slots.py fill <slot> <file> --append`. `find`: use the request's `suggest` as the slot id (the helper made it from the nearest heading or the alt text and
    checked it is unused; it is never a bare tag name), then
    `slots.py add <slot> --where "<page and place>" --query "<main query>" --selector "<target.selector>"
-   --page "<target.page>" [--type ...]` and `slots.py fill <slot> <file>`, and **only then** mark the
+   --page "<target.page>" [--type ...]` (`add` refuses an id that exists and changes nothing; to change one, `slots.py add <slot> --update` with only the fields to change, which a locked, accepted or licensed slot refuses) and `slots.py fill <slot> <file>`, and **only then** mark the
    element in the site's code: `data-envato-slot="<slot>"` (plus `data-envato-slot-kind="background"` for a
    background) and, for production, the site's slot component (`SlotImage`) around the image so a licensed
    file ships. The dev server hot reloads, and the page opens the new slot's strip on its first candidate.
