@@ -9,6 +9,16 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: the Search tool, the interface, part A (#114)
+
+- A Search button in the strip, after Images, opens a Search pane in the same drawer: a Photo, Illustration or
+  Infographic switch (saved on the slot, with that kind's default style), the brief with a live count against 600, a
+  Style picker with its "Avoids" line and words, and the composed search words (style words marked, a count against 60,
+  words past 60 shown in the warning colour and never cut). Search again sends a `more` request with the kind, style,
+  brief and sort. A locked slot freezes the pane.
+- Search again on the Images pane now opens the Search tool in place of the Find more field. Find options offers Photo,
+  Illustration and Infographic; Video cover is gone.
+
 ### Added: the Search tool, helper side (#114)
 
 - Requests take photo, illustration or infographic (video is refused; old video slots still load), a brief of up to
