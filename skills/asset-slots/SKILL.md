@@ -105,7 +105,7 @@ and **you answer it**: the Envato search tool is yours, and a local script canno
    capture, add the style `aim` to each query within 60 characters, run **2 or 3 wordings in parallel**
    with the tool the context names (`search_photos`, `search_graphics`, `search_stock_video`, or `search_3d`
    when the brief asks for 3D), put the `colorFilter` colours in `colors` on **one** of them only, and use
-   `reuse` words (and leave out `skip` words) so the result sits with the locked neighbours. Keep **12 to 18
+   `reuse` words (and leave out `skip` words; `context` also lists the slot's `kept` titles, whose words come first in `reuse`, and `skip` is built from what the person removed, so "more like the kept ones" means reuse the kept titles' words) so the result sits with the locked neighbours. Keep **12 to 18
    results** per wording, weed them by title, and save the tool output as it came back. Never look at the
    images: Envato's terms do not address a model viewing a preview, and this tool takes the strict reading;
    style comes from titles, authors, filters and the person's choices. Without a look for the type, propose one to the
