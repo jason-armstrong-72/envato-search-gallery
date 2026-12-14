@@ -748,21 +748,49 @@ def cmd_add(a):
     data = load(a.file)
     if not SLOT_ID.fullmatch(a.slot):
         raise SlotError("slot ids use lowercase letters, digits and hyphens")
-    try:
-        filters = json.loads(a.filters)
-    except ValueError:
-        raise SlotError("--filters must be a JSON object")
+    filters = None
+    if a.filters is not None:
+        try:
+            filters = json.loads(a.filters)
+        except ValueError:
+            raise SlotError("--filters must be a JSON object")
     old = data["slots"].get(a.slot)
-    if old and old["state"] == "licensed":
-        raise SlotError(f"{a.slot} is licensed; it cannot be changed")
-    slot = new_slot(plain(a.where), plain(a.query), a.type, filters, plain(a.selector or ""), plain(a.page or ""))
-    if old:  # re-adding updates the description and keeps the candidates and choice
-        for k in ("candidates", "index", "crop", "state", "look", "selector", "page", "style"):
-            if k in old and k not in slot:
-                slot[k] = old[k]
-    data["slots"][a.slot] = slot
+    if old is None:
+        if a.update:
+            raise SlotError(f"no slot {a.slot} to update: leave out --update to add it")
+        if a.where is None or a.query is None:
+            raise SlotError("a new slot needs --where and --query")
+        data["slots"][a.slot] = new_slot(plain(a.where), plain(a.query), a.type or "photo", filters or {},
+                                         plain(a.selector or ""), plain(a.page or ""))
+        save(a.file, data)
+        print(f"added slot {a.slot}")
+        return
+    if not a.update:
+        raise SlotError(f"slot {a.slot} already exists and was not changed: to change its place, query, type, filters, "
+                        f"selector or page, run `slots.py add {a.slot} --update` with only the fields to change")
+    if old["state"] in ("locked", "accepted", "licensed"):
+        raise SlotError(f"{a.slot} is {old['state']}; unlock it first to change it" if old["state"] != "licensed"
+                        else f"{a.slot} is licensed; it cannot be changed")
+    if a.where is not None:
+        old["where"] = plain(a.where)
+    if a.query is not None:
+        old["query"] = plain(a.query)
+    if filters is not None:
+        old["filters"] = filters
+    if a.selector is not None:
+        old["selector"] = plain(a.selector)
+        if not old["selector"]:
+            del old["selector"]
+    if a.page is not None:
+        old["page"] = plain(a.page)
+        if not old["page"]:
+            del old["page"]
+    if a.type is not None:
+        if kind_of(a.type) != kind_of(old["type"]):
+            old.pop("style", None)   # a link of the old kind goes, as the page's slot endpoint does
+        old["type"] = a.type
     save(a.file, data)
-    print(f"{'updated' if old else 'added'} slot {a.slot}")
+    print(f"updated slot {a.slot}")
 
 
 def candidates_from(raw, avoid=(), dropped=None, limit=MAX_CANDIDATES):
@@ -3255,12 +3283,13 @@ def parser():
     sub.add_parser("init", parents=[common]).set_defaults(fn=cmd_init)
     s = sub.add_parser("add", parents=[common])
     s.add_argument("slot")
-    s.add_argument("--where", required=True)
-    s.add_argument("--query", required=True)
-    s.add_argument("--type", default="photo", help="photo, illustration, infographic, video (older files say photos)")
-    s.add_argument("--filters", default="{}", help="JSON object")
+    s.add_argument("--where")
+    s.add_argument("--query")
+    s.add_argument("--type", help="photo (the default), illustration, infographic, video (older files say photos)")
+    s.add_argument("--filters", help="JSON object")
     s.add_argument("--selector", help="the CSS path of the element on the page this slot came from")
     s.add_argument("--page", help="the page path the element is on")
+    s.add_argument("--update", action="store_true", help="change only the given fields of a slot that exists (an existing id is refused without it)")
     s.set_defaults(fn=cmd_add)
     s = sub.add_parser("fill", parents=[common])
     s.add_argument("slot")
