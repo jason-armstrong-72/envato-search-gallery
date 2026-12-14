@@ -317,7 +317,7 @@
     '#asp-root .asp-lockn{margin:0 0 8px;color:var(--mute)}',
     '@media (min-width:641px){#asp-root .asp-strip[data-wide="1"]{width:min(720px,calc(100vw - 24px))}}',
     '#asp-root{--warn:#E8A15A}',
-    '#asp-root .asp-sch{display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:0 20px;width:min(696px,calc(100vw - 48px))}',
+    '#asp-root .asp-sch{display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:0 20px;width:min(694px,calc(100vw - 50px))}',
     '#asp-root .asp-sform{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;align-items:start;min-width:0}',
     '#asp-root .asp-sl{display:flex;align-items:center;min-height:26px;color:var(--mute);line-height:16px}',
     '#asp-root .asp-sl.asp-lf{min-height:32px}',

@@ -41,6 +41,9 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - The gallery skill no longer searches 3D, because Envato's 3D search returns model files, not images. Ask for
   illustrations in a 3D look instead. An older gallery or board file with 3D items still builds.
 
+- Tests: one layout check now walks every strip pane (Images, Search, Position, Colour, Scrim, Effects), every drawer tab (Slots, Activity, License, Styles) and the Styles editor, at desktop and phone width. It reports a child that spills out of its row, rows that overlap, text cut off sideways and a label off its control's first line.
+- Fix: the Search pane's two-column form was 2px wider than the strip it sits in; it now fits.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's

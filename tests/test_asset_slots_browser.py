@@ -2731,6 +2731,174 @@ class StylesTabInBrowser(unittest.TestCase):
             self.run_browser("screenshot", os.environ["STYLES_SHOT"])
 
 
+# Issue 122: one layout check for every overlay pane. It is generic: it walks the visible boxes under a container and reports faults,
+# with no coordinates for any one pane. Installs window.LAYOUT(selector) -> a list of faults (an empty list is a clean pane).
+LAYOUT_CHECK = r"""window.LAYOUT = function (sel) {
+  var root = document.querySelector(sel), faults = [], TOL = 0.5, LTOL = 0.75;
+  if (!root) return ['no such container: ' + sel];
+  function name(e) { return e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).join('.') : '') + ' "' + (e.textContent || '').trim().slice(0, 24) + '"'; }
+  function cs(e) { return getComputedStyle(e); }
+  function shown(e) { var s = cs(e); if (s.display === 'none' || s.visibility === 'hidden' || +s.opacity === 0) return false; var r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }
+  function visible(e) { for (var n = e; n && n !== root.parentNode; n = n.parentNode) { if (n.nodeType === 1 && (n.hidden || cs(n).display === 'none' && n !== e)) return false; } return shown(e); }
+  function inFlow(e) { var p = cs(e).position; return p !== 'absolute' && p !== 'fixed'; }
+  function scroller(e) { var s = cs(e); return /(auto|scroll|hidden|clip)/.test(s.overflowX + s.overflowY); }
+  function flat(list) { var r = []; list.forEach(function (k) { if (cs(k).display === 'contents') r = r.concat(flat([].slice.call(k.children))); else r.push(k); }); return r; }
+  var all = [root].concat([].slice.call(root.querySelectorAll('*'))).filter(function (e) { return !/^(svg|path|circle|rect|g|defs|use|line|polyline)$/i.test(e.tagName) && !e.closest('svg') && visible(e); });
+  all.forEach(function (row) {
+    var r = row.getBoundingClientRect(), kids = flat([].slice.call(row.children)).filter(function (k) { return inFlow(k) && shown(k) && !k.closest('svg') && !/^(svg|style|script)$/i.test(k.tagName); });
+    // 1. a child whose box spills past its row (a row that scrolls or clips on purpose is left alone)
+    if (!scroller(row) && row !== root) kids.forEach(function (k) {
+      var b = k.getBoundingClientRect(), m = cs(k), g = function (v) { return Math.max(0, -(parseFloat(v) || 0)); };   // a negative margin is a spill on purpose, by exactly that much
+      if (b.bottom > r.bottom + g(m.marginBottom) + TOL || b.top < r.top - g(m.marginTop) - TOL || b.right > r.right + g(m.marginRight) + TOL || b.left < r.left - g(m.marginLeft) - TOL) faults.push('spill: ' + name(k) + ' [' + [b.left, b.top, b.right, b.bottom].map(Math.round) + '] out of ' + name(row) + ' [' + [r.left, r.top, r.right, r.bottom].map(Math.round) + ']');
+    });
+    // 2. a row overlapping the next row it shares a flow with
+    for (var i = 0; i + 1 < kids.length; i++) {
+      var a = kids[i].getBoundingClientRect(), n = kids[i + 1].getBoundingClientRect();
+      if (Math.min(a.right, n.right) - Math.max(a.left, n.left) > TOL && Math.min(a.bottom, n.bottom) - Math.max(a.top, n.top) > TOL) faults.push('overlap: ' + name(kids[i]) + ' and ' + name(kids[i + 1]));
+    }
+    // 3. text cut off sideways, unless it says so with an ellipsis or is a scroller
+    var s = cs(row);
+    var own = [].some.call(row.childNodes, function (x) { return x.nodeType === 3 && x.textContent.trim(); });
+    if (own && row !== root && !/^(input|textarea|select|svg)$/i.test(row.tagName) && s.display !== 'inline' && row.clientWidth > 0 && row.scrollWidth > row.clientWidth + 1 && !/(auto|scroll)/.test(s.overflowX) && s.textOverflow !== 'ellipsis') {
+      faults.push('clipped: ' + name(row) + ' scrollWidth ' + row.scrollWidth + ' > clientWidth ' + row.clientWidth);
+    }
+    // 4. a label level with the first line of the control beside it (a label stacked above its control is not a pair)
+    for (var j = 0; j + 1 < kids.length; j++) {
+      var l = kids[j], c = kids[j + 1];
+      if (!(l.classList.contains('asp-sl') || l.classList.contains('asp-fl')) || !/grid/.test(s.display)) continue;
+      var lr = l.getBoundingClientRect(), cr = c.getBoundingClientRect();
+      if (cr.left < lr.right - TOL || cr.top >= lr.bottom) continue;
+      var f = c.querySelector('button,select,input,.asp-pill'), top, h;
+      if (c.classList.contains('asp-fld')) { f = null; }
+      if (f) { var fr = f.getBoundingClientRect(); top = fr.top; h = fr.height; }
+      else { var t = c; while (t.firstElementChild && !t.querySelector(':scope > :not(*)') && ![].some.call(t.childNodes, function (x) { return x.nodeType === 3 && x.textContent.trim(); })) t = t.firstElementChild;
+             var ts = cs(t), lh = parseFloat(ts.lineHeight) || parseFloat(ts.fontSize) * 1.2, tr = t.getBoundingClientRect();
+             if (c.classList.contains('asp-fld')) { top = cr.top; h = cr.height; } else { top = tr.top + parseFloat(ts.paddingTop); h = lh; } }
+      var off = (lr.top + lr.height / 2) - (top + h / 2);
+      if (Math.abs(off) > LTOL) faults.push('label off its control by ' + off.toFixed(1) + 'px: ' + name(l));
+    }
+  });
+  return faults.filter(function (v, i, a) { return a.indexOf(v) === i; });
+};
+'1'"""
+
+
+@unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
+class LayoutInBrowser(unittest.TestCase):
+    """Issue 122: every strip pane, drawer tab and the Styles editor, at desktop and phone width, through one generic layout check."""
+
+    # a pane whose fault needs a design decision is named here with the reason: the case is skipped, never hidden
+    SKIPS = {}
+    # a fault that needs a design decision: (width, the start of the fault text, why). It is left out of the check, named here, never hidden.
+    KNOWN = [
+        (390, 'spill: a.asp-env "Envato"', "issue 122: on a 390px phone the tool row (nine buttons, three dividers, the Envato button) is 413px wide, so the Envato button sits 13px off the screen; which tool to move or drop is a design call"),
+        (390, 'spill: output "', "issue 122: on a 390px phone the Effects sliders are 81px wide columns, too narrow for a label and its value side by side; stacking them or dropping the Reset label is a design call"),
+    ]
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        cls.file = d / "envato-slots.json"
+        site = d / "site"
+        site.mkdir()
+        slots.save(cls.file, {"version": 1, "slots": {}, "palette": ["#112233", "#445566", "#C1B065", "#E8A15A", "#EEF1F5"]})
+        data = slots.load(cls.file)
+        data.update(json.loads(json.dumps(STYLE_FILE)))
+        for k in range(5, 14):                                                # thirteen styles: a long list, a two-digit count
+            data["styles"][f"extra{k}"] = {"name": f"Extra style number {k}", "kind": "photo" if k % 2 else "illustration", "medium": "a long medium name " * 2, "words": ["warm"], "avoid": []}
+        now = time.time()
+        for sid, n, where in (("one", 14, "Home, hero, banner"), ("two", 12, "Home, how it works, step 02"), ("three", 4, "Home, footer")):
+            s = slots.new_slot(where, BRIEF_A, "photo", {})
+            s["candidates"] = [dict(make(i), id=slots.item_id(make(i)["link"])) for i in range(1, n + 1)]
+            s["searches"] = [{"query": "harbour dawn " + str(k), "added": 10 + k, "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 3600 * k)),
+                              "kind": "photo", "style": "moody", "action": "more", "brief": "the harbour at dawn " + str(k)} for k in range(1, 4)]
+            data["slots"][sid] = s
+        data["slots"]["one"]["style"] = "moody"
+        data["slots"]["one"]["candidates"][0]["kept"] = data["slots"]["one"]["candidates"][1]["kept"] = True
+        data["slots"]["two"].update(state="locked", crop={"x": 30, "y": 70, "zoom": 1.5})
+        data["slots"]["three"].update(state="licensed", file="own.jpg", source="o.jpg", licensed_at="2026-01-01")
+        slots.save(cls.file, data)
+        cls.page_port, cls.helper_port = StripInBrowser._free(), StripInBrowser._free()
+        cls.helper = slots.serve(cls.file, cls.helper_port, {f"http://127.0.0.1:{cls.page_port}"}, 3600)
+        threading.Thread(target=cls.helper.serve_forever, daemon=True).start()
+        (site / "index.html").write_text(PANEL_PAGE.replace("HELPER", str(cls.helper_port)))
+        (site / "own.jpg").write_bytes(b"x")
+        cls.web = http.server.ThreadingHTTPServer(("127.0.0.1", cls.page_port), functools.partial(Quiet, directory=str(site)))
+        threading.Thread(target=cls.web.serve_forever, daemon=True).start()
+        cls.env = {**os.environ, "AGENT_BROWSER_SESSION": f"layout-test-{os.getpid()}"}
+        cls.run_browser("open", f"http://127.0.0.1:{cls.page_port}/index.html")
+        cls.run_browser("set", "viewport", "1280", "800")
+        time.sleep(2)
+        cls.run_browser("eval", HELPERS)
+        cls.run_browser("eval", LAYOUT_CHECK)
+
+    @classmethod
+    def tearDownClass(cls):
+        StripInBrowser.tearDownClass.__func__(cls)
+
+    run_browser = classmethod(StripInBrowser.run_browser.__func__)
+    js = StripInBrowser.js
+    wait = StripInBrowser.wait
+
+    def faults(self, sel):
+        return self.js(f"JSON.stringify(window.LAYOUT({json.dumps(sel)}))")
+
+    def check(self, case, sel):
+        if case in self.SKIPS:
+            return
+        bad = [f for f in self.faults(sel) if not any(self.width == w and f.startswith(start) for w, start, why in self.KNOWN)]
+        if bad:
+            self.found.append(f"{case} at {self.width}px: {bad}")
+            self.maxDiff = None
+
+    def two_digits(self):
+        self.js("T.qa('#asp-root .asp-tn,#asp-root .asp-badge').forEach(function (n) { if (n.textContent) n.textContent = '88'; }); '1'")
+
+    def closed(self):
+        self.js("T.esc(); T.esc(); document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); '1'")
+        self.wait(0.6)
+
+    def strip_panes(self):
+        for tool in ("images", "search", "position", "colour", "scrim", "effects"):
+            self.js(f"if (!T.q('#asp-root .asp-strip') || T.q('#asp-root .asp-strip').hidden) {{ document.getElementById('a').click(); }} T.tool({json.dumps(tool)}); '1'")
+            self.wait(1.0)
+            self.two_digits()
+            self.check(f"strip pane {tool}", "#asp-root .asp-strip")
+
+    def drawer_tabs(self):
+        self.closed()
+        self.js("if (T.q('#asp-root .asp-rail').getAttribute('aria-expanded') !== 'true') T.q('#asp-root .asp-rail').click(); '1'")
+        self.wait(1.0)
+        self.two_digits()
+        for i, tab in enumerate(("Slots", "Activity", "License", "Styles")):
+            self.js(f"T.q('#asp-root #asp-t{i}').click(); '1'")
+            self.wait(0.8)
+            self.two_digits()
+            self.check(f"drawer tab {tab}", "#asp-root .asp-drw")
+        self.js("T.q('#asp-root .asp-strw[data-sid=\"flat\"]').click(); '1'")
+        self.wait(0.8)
+        self.assertTrue(self.js("JSON.stringify(!!T.q('#asp-root [data-v=\"edit\"]:not([hidden])'))"), "the Styles editor did not open")
+        self.check("Styles editor", "#asp-root .asp-drw")
+        self.js("T.q('#asp-root [data-sa=\"back\"]').click(); '1'")
+        self.wait(0.6)
+
+    def run_width(self, width):
+        self.width, self.found = width, []
+        self.run_browser("set", "viewport", str(width), "800")
+        self.wait(0.8)
+        self.closed()
+        self.strip_panes()
+        self.drawer_tabs()
+        self.assertEqual(self.found, [], "layout faults")
+
+    def test_01_desktop_width(self):
+        self.run_width(1280)
+
+    def test_02_phone_width(self):
+        self.run_width(390)
+
+
 @unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
 class StylesPartBInBrowser(unittest.TestCase):
     """Issue 118, part B: the style picker on each image, choosing images from the tab, labels on the page, resolved pills."""
