@@ -187,10 +187,21 @@ class MetaLine(unittest.TestCase):
 class AssetTypes(unittest.TestCase):
     def test_preview_shape_follows_the_type(self):
         for asset_type, ratio in (("photos", "photo"), ("stock-video", "wide"), ("video-templates", "wide"),
-                                  ("fonts", "cover"), ("3d", "cover"), ("wordpress", "cover")):
+                                  ("fonts", "cover"), ("wordpress", "cover")):
             _, _, items = build_spec({"query": "q", "asset_type": asset_type, "mcp": mcp([card(1)])})
             self.assertEqual(items[0]["ratio"], ratio, asset_type)
             self.assertEqual(items[0]["kind"], "card", asset_type)
+
+    def test_3d_is_not_a_search_type(self):
+        self.assertNotIn("3d", json.load(open(Path(__file__).parent.parent / "skills/stock-asset-gallery/references/filters.json")))
+        skill = (Path(__file__).parent.parent / "skills/stock-asset-gallery/SKILL.md").read_text()
+        self.assertIn("model files (OBJ, GLB", skill)
+
+    def test_an_old_gallery_with_3d_items_still_builds(self):
+        proc, page, items = build_spec({"query": "q", "asset_type": "3d", "mcp": mcp([card(1)])})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(items[0]["kind"], "card")
+        self.assertIn("3D", page)
 
     def test_an_item_with_no_preview_is_a_row(self):
         spec = {"query": "q", "asset_type": "graphics", "results": [

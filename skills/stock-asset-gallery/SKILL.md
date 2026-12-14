@@ -1,6 +1,6 @@
 ---
 name: stock-asset-gallery
-description: Search Envato for stock assets (photos, video, music, sound effects, graphics, templates, fonts, 3D) and show them as a gallery or a board to pick from. Use for "search Envato", "find me a photo", "stock image", "stock footage", "background music", "I need an image for ...", a creative brief that needs several kinds of asset, or when a task needs stock media. Needs the Envato MCP server.
+description: Search Envato for stock assets (photos, video, music, sound effects, graphics, templates, fonts) and show them as a gallery or a board to pick from. Use for "search Envato", "find me a photo", "stock image", "stock footage", "background music", "I need an image for ...", a creative brief that needs several kinds of asset, or when a task needs stock media. Needs the Envato MCP server.
 ---
 
 # Stock asset gallery
@@ -16,10 +16,16 @@ terms" below before the first search: those rules are not optional.
 ## What it shows
 
 Every asset type the MCP server searches. Photos, graphics, graphic, presentation, web and CMS
-templates, WordPress, fonts, 3D and add-ons show as image cards; stock video and video templates
+templates, WordPress, fonts and add-ons show as image cards; stock video and video templates
 show their 16:9 cover still. **Music and sound effects have no preview**: the MCP server returns
 only a title, an author and a link, so they show as a list with "Listen on Envato". Never claim
 the page can play audio or video.
+
+**3D is not searched.** Envato's 3D search returns model files (OBJ, GLB and so on), not images, so it
+cannot be shown or picked here. If a brief, board or request asks for 3D, say so in one line with that
+reason, and offer illustrations in a 3D look instead: search graphics (`search_graphics`) with words like
+"3d render" or "isometric 3d". A gallery or board JSON from an older run that still has a `3d` section
+builds as ordinary image cards.
 
 ## Steps
 

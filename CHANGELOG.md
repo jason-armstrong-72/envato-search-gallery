@@ -7,6 +7,13 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## Unreleased
+
+### Changed
+
+- The gallery skill no longer searches 3D, because Envato's 3D search returns model files, not images. Ask for
+  illustrations in a 3D look instead. An older gallery or board file with 3D items still builds.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's
