@@ -797,6 +797,58 @@ class KeepersInBrowser(unittest.TestCase):
         self.close_strip()
         self.run_browser("set", "viewport", "1280", "720")
 
+    def reload_page(self):
+        """A real reload: the page's in-memory undo stack is gone, the helper's record is not."""
+        self.run_browser("open", f"http://127.0.0.1:{self.page_port}/index.html")
+        time.sleep(2)
+        self.run_browser("eval", HELPERS)
+        self.run_browser("eval", KEEP_JS.replace("HELPER", str(self.helper_port)))
+        self.images_open()
+
+    def images_open(self):
+        """The Images pane open on slot one, whatever the last test left (T.tool toggles a pane that is already open)."""
+        if not self.js("JSON.stringify(!!T.q('#asp-root .asp-strip:not([hidden])'))"):
+            self.js("document.getElementById('a').click(); '1'"); self.wait(0.4)
+        if not self.js("JSON.stringify(!!T.q('#asp-root .asp-grid'))"):
+            self.js("T.tool('images'); '1'")
+        self.until_grid()
+
+    def until_grid(self, secs=8):
+        end = time.time() + secs
+        while time.time() < end:
+            if self.js("JSON.stringify(!!T.q('#asp-root .asp-grid') && !!T.q('#asp-root .asp-rmt'))"):
+                self.wait(0.3)
+                return
+            time.sleep(0.2)
+        self.fail("the Images pane never opened")
+
+    def test_13_undo_after_a_reload_restores_the_whole_last_removal(self):
+        """Issue 111: Clear the rest, reload, one Undo brings all back; then a single removal, reload, Undo restores just that one."""
+        self.images_open()
+        if self.st()["rm"] != "Nothing removed":
+            self.js("T.act('restoreall'); '1'"); self.wait(0.8)
+        if not self.st()["kept"]:
+            self.js("K.pin('AB00002'); '1'"); self.wait(0.4)
+        kept = len(self.st()["kept"])
+        self.js("T.act('clear'); '1'"); self.wait(0.6)
+        self.assertEqual(len(self.st()["all"]), kept)
+        self.saved("one")
+        self.reload_page()
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["undo"]), (kept, False))
+        self.js("T.act('undo'); '1'"); self.wait(0.9)
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["rm"]), (18, "Nothing removed"))
+        self.assertEqual(s["all"], ["AB%05d" % i for i in range(1, 19)])
+        # a single removal, then a reload: Undo puts back only that one
+        self.js("K.x('AB00017'); '1'"); self.wait(0.5)
+        self.saved("one")
+        self.reload_page()
+        self.assertEqual(self.st()["rm"], "1 removed from this slot")
+        self.js("T.act('undo'); '1'"); self.wait(0.9)
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["rm"]), (18, "Nothing removed"))
+
 
 LIVE_PAGE = """<!doctype html><meta charset=utf-8><title>live fixture</title>
 <style>body{margin:0;font-family:sans-serif}.sec{margin:40px}#plain{display:block;width:400px;height:240px;background:#789}
@@ -2403,16 +2455,10 @@ class StylesTabInBrowser(unittest.TestCase):
         self.click('[data-sa="back"]')
         self.assertEqual((self.row("moody")["badge"], self.row("cand")["badge"], self.row("flat")["badge"]), (True, False, True))
 
-    def test_07_remove_is_off_while_linked_and_works_when_unused(self):
+    def test_07_remove_works_when_unused(self):
         self.open_styles()
-        self.open_editor("moody")
-        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'), T.q('#asp-root [data-sa=\"rm\"]').dataset.tip])"),
-                         ["true", "Assign its images to another style first"])
-        self.click('[data-sa="rm"]')
-        self.click('[data-sa="rm"]')
-        self.assertIn("moody", self.styles())
         self.open_editor("tile")
-        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'))"), "false")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'))"), None)
         self.click('[data-sa="rm"]')
         self.assertIn("tile", self.styles())                                   # the first click only asks
         self.click('[data-sa="rm"]')
@@ -2420,6 +2466,61 @@ class StylesTabInBrowser(unittest.TestCase):
         self.assertIsNone(self.row("tile"))
         self.assertFalse(self.editing())
         self.assertEqual(self.js("JSON.stringify(T.q('#asp-root #asp-t3 .asp-tn').textContent)"), "5")
+
+    def reload_with(self, mutate):
+        """Change the slot file, then load the page afresh so it reads the change."""
+        before = self.file.read_text()
+        self.addCleanup(lambda: (self.file.write_text(before), self.reload()))
+        data = json.loads(before)
+        mutate(data)
+        self.file.write_text(json.dumps(data))
+        self.reload()
+
+    def reload(self):
+        self.run_browser("open", f"http://127.0.0.1:{self.page_port}/index.html")
+        time.sleep(2)
+        self.run_browser("eval", HELPERS)
+        self.open_styles()
+
+    def test_07b_remove_a_style_in_use_sends_its_images_to_the_default(self):
+        def two_linked(d):
+            d["styles"]["temp"] = {"name": "Temp", "kind": "photo", "medium": "temp", "words": [], "avoid": []}
+            d["slots"]["one"]["style"] = d["slots"]["two"]["style"] = "temp"
+        self.reload_with(two_linked)
+        self.open_editor("temp")
+        rm = '#asp-root [data-sa="rm"]'
+        self.assertEqual(self.js(f"JSON.stringify(T.q('{rm}').getAttribute('aria-disabled'))"), None)
+        h0 = self.js(f"JSON.stringify(T.q('#asp-root [data-v=\"edit\"]').getBoundingClientRect().height)")
+        self.click('[data-sa="rm"]')
+        self.assertEqual(self.js(f"JSON.stringify(T.q('{rm}').textContent)"), "Remove? 2 to default")
+        self.assertEqual(self.js(f"JSON.stringify(T.q('#asp-root [data-v=\"edit\"]').getBoundingClientRect().height)"), h0)   # the longer label moves nothing
+        self.assertTrue(self.js(f"JSON.stringify(T.q('{rm}').scrollWidth <= T.q('{rm}').clientWidth + 1)"))
+        self.assertIn("2 linked images", self.js(f"JSON.stringify(T.q('{rm}').dataset.tip)"))
+        self.assertIn("temp", self.styles())                                    # the first click only asks
+        self.click('[data-sa="rm"]')
+        self.assertNotIn("temp", self.styles())
+        slots_now = json.loads(self.file.read_text())["slots"]
+        self.assertEqual((slots_now["one"].get("style"), slots_now["two"].get("style")), (None, None))
+        self.assertIsNone(self.row("temp"))
+        self.assertFalse(self.editing())
+
+    def test_07c_a_locked_linked_image_keeps_the_style_and_says_why(self):
+        def one_locked(d):
+            d["styles"]["held"] = {"name": "Held", "kind": "photo", "medium": "held", "words": [], "avoid": []}
+            d["slots"]["one"]["style"] = d["slots"]["two"]["style"] = "held"
+            d["slots"]["two"]["state"] = "locked"
+        self.reload_with(one_locked)
+        self.open_editor("held")
+        rm = '#asp-root [data-sa="rm"]'
+        self.click('[data-sa="rm"]')
+        self.click('[data-sa="rm"]')
+        self.until("T.q('#asp-root .asp-fsave').textContent.indexOf('locked') >= 0")
+        self.assertIn("two", self.js("JSON.stringify(T.q('#asp-root .asp-fsave').textContent)"))
+        self.assertIn("held", self.styles())
+        d = json.loads(self.file.read_text())["slots"]
+        self.assertEqual((d["one"].get("style"), d["two"].get("style")), ("held", "held"))   # nothing changed
+        self.assertTrue(self.editing())
+        self.assertEqual(self.js(f"JSON.stringify(T.q('{rm}').textContent)"), "Remove")
 
     def test_08_list_to_editor_and_back_ease_with_no_step_at_the_end(self):
         self.open_styles()
@@ -2834,7 +2935,9 @@ class LicenseInBrowser(unittest.TestCase):
         self.assertEqual(self.rows()["alpha"]["st"], "opened")
         (self.dl / "photo-number-1-AB00001-original.png.crdownload").rename(self.dl / "photo-number-1-AB00001-original.png")
         self.until(lambda: self.rows()["alpha"]["st"] == "placed", what="alpha in place")
-        self.assertEqual(self.js("JSON.stringify(window.__seq)"), ["opened", "downloaded", "placed"])
+        seq = self.js("JSON.stringify(window.__seq)")
+        # Under load the swap can finish between two observations, so "downloaded" may be seen or skipped.
+        self.assertIn(seq, (["opened", "downloaded", "placed"], ["opened", "placed"]))   # in order, ends in place, never a click
         r = self.rows()["alpha"]
         self.assertEqual((r["chip"], r["btn"]), ("In place", "open"))
         s = self.saved("alpha")

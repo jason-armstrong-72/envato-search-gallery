@@ -494,7 +494,8 @@
     '#asp-root .asp-fixed{display:inline-flex;align-items:center;gap:7px;align-self:start;height:30px;padding:0 11px 0 9px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair);color:var(--mute);cursor:default}',
     '#asp-root .asp-fixed svg{width:15px;height:15px}',
     '#asp-root .asp-spills{display:grid;gap:12px}',
-    '#asp-root .asp-sact{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}',
+    '#asp-root .asp-sact{display:flex;gap:8px;flex-wrap:nowrap;margin-top:2px}',
+    '#asp-root .asp-sact [data-sa="rm"]{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',   /* the confirm text never wraps the row (a wrap would step the height) */
     '#asp-root .asp-sact .asp-lbb{height:32px}',
     '#asp-root .asp-sact [aria-disabled="true"]{opacity:.45;cursor:default}',
     '#asp-root .asp-sdanger{background:transparent;box-shadow:inset 0 0 0 1px rgba(240,160,160,.4);color:#F0A0A0}',
@@ -1287,7 +1288,13 @@
   }
   function undo() {
     var s = slots[active]; if (!s || s.state !== 'draft' || !(s.removed || []).length) return;
-    var c = ms(active), ids = c.undo && c.undo.length ? c.undo.pop() : [s.removed[s.removed.length - 1]];
+    var c = ms(active);
+    if (!(c.undo && c.undo.length)) {   /* after a reload the stack is empty: the helper knows the whole last removal */
+      send(active, { restore_last: true }, true);
+      sr.textContent = 'Last removal restored';
+      return;
+    }
+    var ids = c.undo.pop();
     restoreIds(ids.filter(function (i) { return s.removed.indexOf(i) > -1; }), false);
   }
   function restoreAll() { var s = slots[active]; if (s && s.state === 'draft' && (s.removed || []).length) restoreIds(s.removed.slice(), true); }
@@ -2993,8 +3000,8 @@
     var d = styQ('[data-sa="def"]'), r = styQ('[data-sa="rm"]'), used = s.uses.linked > 0;
     d.textContent = s.default ? 'Default' : 'Make default'; d.setAttribute('aria-disabled', String(!!s.default)); d.dataset.on = s.default ? '1' : '0';
     d.dataset.tip = s.default ? 'This is the default ' + styKindName(s.kind).toLowerCase() + ' style' : 'Use this style for every ' + styKindName(s.kind).toLowerCase() + ' image that has no style of its own';
-    r.setAttribute('aria-disabled', String(used));
-    if (used) r.dataset.tip = 'Assign its images to another style first'; else r.dataset.tip = 'Remove this style';
+    r.dataset.n = String(s.uses.linked);
+    r.dataset.tip = used ? 'Remove this style: its ' + s.uses.linked + ' linked images go back to the default' : 'Remove this style';
     styQ('.asp-stk').textContent = styKindName(s.kind);
     styPaintImages(s);
     styPaintPills(s);
@@ -3087,14 +3094,15 @@
     stySend({ filters: ex });
   }
   function styRemove(btn) {
-    if (btn.getAttribute('aria-disabled') === 'true') return;
     if (btn.dataset.arm !== '1') {
-      btn.dataset.arm = '1'; btn.textContent = 'Remove it?';
+      var n = +btn.dataset.n || 0;
+      btn.dataset.arm = '1'; btn.textContent = n ? 'Remove? ' + n + ' to default' : 'Remove it?';
+      if (n) btn.dataset.tip = 'Click again to remove this style. Its ' + n + ' linked ' + (n === 1 ? 'image goes' : 'images go') + ' back to the default style.';
       clearTimeout(STY.armT); STY.armT = setTimeout(function () { btn.dataset.arm = '0'; btn.textContent = 'Remove'; }, 3000);
       return;
     }
     clearTimeout(STY.armT);
-    api('POST', '/api/styles', { action: 'remove', id: STY.id }).then(function (j) {
+    api('POST', '/api/styles', { action: 'remove', id: STY.id, unlink: true }).then(function (j) {
       styApply(j); STY.view = 'list'; STY.id = null; styPickOff();
       styEase(function () { styRenderList(); styQ('[data-v="edit"]').hidden = true; styQ('[data-v="list"]').hidden = false; dsc.scrollTop = 0; }, styQ('[data-v="list"]'));
     }, function (e) { btn.dataset.arm = '0'; btn.textContent = 'Remove'; styMsg(e.message, true); });
