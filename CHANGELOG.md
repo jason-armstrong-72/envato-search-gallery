@@ -32,6 +32,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 - Tearing the overlay down (the `asp-teardown` event) now removes every listener, timer, observer and pending request it added to the page, so loading the script again starts clean and does not handle each event twice (#104).
 
+- The side panel's push now moves absolutely placed page elements that are anchored to the page's root (no positioned parent), so they no longer stay under the drawer.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's

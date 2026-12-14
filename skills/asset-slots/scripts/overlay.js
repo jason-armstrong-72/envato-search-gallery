@@ -2105,15 +2105,18 @@
     });
   }
 
-  /* fixed elements: html's margin cannot move them (they are placed against the window), so each one that is anchored
+  /* fixed elements, and absolute ones placed against the page's root: html's margin cannot move them (they are placed against the window or the initial containing block), so each one that is anchored
      to a left edge and lies at least partly under the drawer gets the same push as a margin. One that is as wide as
      the window also gets a narrower max-width, so it shrinks with the page. Elements left alone: those with no left
      offset (they sit where the flow puts them, so they already ride the margin), those wholly outside the drawer's
      strip, those off screen, and those fixed against a transformed parent (that parent moves them). */
   function leftIsAuto(el) { try { var v = el.computedStyleMap().get('left'); return !!v && v.value === 'auto'; } catch (x) { return false; } }
-  function fixedToWindow(el) {
+  /* the same walk answers for an absolute element: with no positioned ancestor (positioned = anything but static),
+     its containing block is the page's root, so html's margin does not move it. One inside a positioned parent rides the page. */
+  function fixedToWindow(el, abs) {
     for (var n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) {
       var s = getComputedStyle(n);
+      if (abs && s.position !== 'static') return false;
       if (s.transform !== 'none' || s.perspective !== 'none' || s.filter !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange)) return false;
     }
     return true;
@@ -2125,9 +2128,9 @@
       el = all[i];
       if (el.hasAttribute('data-asp-fx') || root.contains(el)) continue;
       cs = getComputedStyle(el);
-      if (cs.position !== 'fixed' || leftIsAuto(el)) continue;
+      if ((cs.position !== 'fixed' && cs.position !== 'absolute') || leftIsAuto(el)) continue;
       r = el.getBoundingClientRect();
-      if (r.width < 1 || r.right <= 1 || r.left >= DW - 1 || !fixedToWindow(el)) continue;
+      if (r.width < 1 || r.right <= 1 || r.left >= DW - 1 || !fixedToWindow(el, cs.position === 'absolute')) continue;
       el.setAttribute('data-asp-fx', ''); el.style.setProperty('--asp-fxm', cs.marginLeft);
       if (r.width >= cw - 2) { el.setAttribute('data-asp-fw', ''); el.style.setProperty('--asp-fxw', cs.width); }
       fxList.push(el);
