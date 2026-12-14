@@ -92,15 +92,18 @@ MIME = {".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jp
 # Asset types with no preview image: shown as rows with a link.
 AUDIO_TYPES = {"music", "sound-effects"}
 # The shape of a type's preview: video covers are 16:9, photos keep the design system's 4:3, and the
-# cover images of templates, fonts, 3D and so on are 3:2.
+# cover images of templates, fonts and so on are 3:2.
 WIDE_TYPES = {"stock-video", "video-templates"}
 NAMES = {
     "photos": "Photos", "stock-video": "Stock video", "music": "Music", "sound-effects": "Sound effects",
     "graphics": "Graphics", "graphic-templates": "Graphic templates", "fonts": "Fonts",
     "presentation-templates": "Presentation templates", "video-templates": "Video templates",
-    "web-templates": "Web templates", "3d": "3D", "add-ons": "Add-ons", "wordpress": "WordPress",
+    "web-templates": "Web templates", "add-ons": "Add-ons", "wordpress": "WordPress",
     "cms-templates": "CMS templates",
 }
+# 3D is no longer searched (Envato returns model files, not images). A board or gallery JSON from an
+# older run may still carry it: it builds as a generic image card under a "3D" heading.
+LEGACY_NAMES = {"3d": "3D"}
 
 
 OFFLINE_DIR = SKILL_DIR / "references" / "offline-images"
@@ -223,7 +226,7 @@ def sections_of(spec):
     out = []
     for sec in raw:
         asset_type = sec.get("asset_type") or "photos"
-        if asset_type not in NAMES:
+        if asset_type not in NAMES and asset_type not in LEGACY_NAMES:
             raise ValueError(f"unknown asset_type {str(asset_type)[:40]!r}: use one of {', '.join(NAMES)}")
         results = list(sec.get("results") or [])
         pages = 1
@@ -389,7 +392,7 @@ h1, h2, h3, h4, p { margin: 0; }
 [hidden] { display: none !important; }
 .t-display, .ds-prose h1 { overflow-wrap: anywhere; }
 /* A preview keeps the shape Envato serves it in: video covers are 16:9, and the cover images of
-   templates, fonts, 3D and so on are 3:2. Photos keep the design system's 4:3. */
+   templates, fonts and so on are 3:2. Photos keep the design system's 4:3. */
 .ds-media-thumb img[data-ratio="wide"] { aspect-ratio: 16 / 9; }
 .ds-media-thumb img[data-ratio="cover"] { aspect-ratio: 3 / 2; }
 /* The picks bar stays in view while the page scrolls, so the count and Send picks are always at
@@ -901,7 +904,7 @@ def slug(text):
 
 
 def type_name(asset_type):
-    return NAMES.get(asset_type, asset_type)
+    return NAMES.get(asset_type) or LEGACY_NAMES.get(asset_type, asset_type)
 
 
 def filters_text(applied):

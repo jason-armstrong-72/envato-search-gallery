@@ -20,9 +20,10 @@ how it keeps to Envato's terms and how it was built) is in [docs/about.md](docs/
 - A single HTML file (fonts from Google Fonts, no account), served on a local
   `http://127.0.0.1` link so the chat can hand you a clickable link. Your browser loads each
   preview straight from Envato; the page holds no copy of it.
-- Every asset type Envato's MCP server searches. Photos, graphics, templates, fonts, 3D and
+- Every asset type Envato's MCP server searches, except 3D. Photos, graphics, templates, fonts and
   add-ons are image cards, stock video and video templates show their 16:9 cover, and music and
-  sound effects are a list of titles with a link (Envato's MCP gives no audio preview).
+  sound effects are a list of titles with a link (Envato's MCP gives no audio preview). 3D is not searched: Envato's 3D search returns model
+  files, not images. Ask for illustrations in a 3D look instead.
 - **Boards.** Give a brief ("a hero photo, some b-roll and a calm track for a pharmacy launch")
   and the agent runs one small search per slot and builds one page with a section for each.
 - **Pick and send.** Press Pick on what you like; a bar that stays in view counts them, and

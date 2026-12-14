@@ -36,6 +36,11 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 - The Next.js dev badge no longer covers the foot of the side panel: with the badge on the page, the Slots, Activity and Styles tabs scroll their last row clear of it, as the License tab already did.
 
+### Changed
+
+- The gallery skill no longer searches 3D, because Envato's 3D search returns model files, not images. Ask for
+  illustrations in a 3D look instead. An older gallery or board file with 3D items still builds.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's
