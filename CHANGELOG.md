@@ -7,6 +7,12 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## Unreleased
+
+### Fixed
+
+- The Next.js dev badge no longer covers the foot of the side panel: with the badge on the page, the Slots, Activity and Styles tabs scroll their last row clear of it, as the License tab already did.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's

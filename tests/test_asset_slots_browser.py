@@ -2897,6 +2897,41 @@ class LicenseInBrowser(unittest.TestCase):
         self.assertGreaterEqual(self.js("JSON.stringify(parseFloat(getComputedStyle(T.q('#asp-root .asp-lft')).paddingBottom))"), 56)
         self.js("T.q('nextjs-portal').remove(); '1'")
 
+    def _foot_gap(self, tab, badge):
+        """Open a tab, put a tall last row at its end (License: its footer button), scroll to the end, and give
+        the last row's bottom minus the badge's top (zero or less means clear), and the pane's bottom padding."""
+        self.js(f"""T.q('#asp-root #asp-t{tab}').click(); '1'""")
+        self.wait(0.6)
+        return self.js(f"""var pane = T.q('#asp-root #asp-p{tab}'), sc = T.q('#asp-root .asp-dsc'), last;
+            if ({tab} === 2) {{ last = T.q('#asp-root .asp-lft .asp-lpri'); }}
+            else {{ T.qa('.x-last').forEach(function (n) {{ n.remove(); }}); last = document.createElement('div'); last.className = 'x-last'; last.style.cssText = 'height:300px';
+              pane.appendChild(last); }}
+            sc.scrollTop = sc.scrollHeight;
+            JSON.stringify({{gap: last.getBoundingClientRect().bottom - (innerHeight - {badge}), pad: parseFloat(getComputedStyle(pane).paddingBottom), scrolls: sc.scrollHeight > sc.clientHeight}})""")
+
+    def test_14b_every_tab_scrolls_clear_of_the_next_dev_badge(self):
+        self.run_browser("set", "viewport", "1280", "480"); self.wait(0.8)
+        self.js("var p = document.createElement('nextjs-portal'); document.body.appendChild(p); R.q('.asp-rail').click(); '1'")
+        self.wait(0.8)
+        self.js("""var b = document.createElement('div'); b.id = 'x-badge'; b.style.cssText = 'position:fixed;left:16px;bottom:16px;width:40px;height:40px;border-radius:50%;background:#000;pointer-events:none';
+            document.body.appendChild(b); '1'""")
+        self.open_license()
+        self.assertTrue(self.js("JSON.stringify(T.q('#asp-root').classList.contains('asp-devgap'))"))
+        self.assertTrue(self.js("JSON.stringify(T.q('#x-badge').getBoundingClientRect().top === innerHeight - 56)"))
+        for tab in (0, 1, 2, 3):
+            r = self._foot_gap(tab, 56)
+            self.assertTrue(r["scrolls"] or tab == 2, (tab, r))
+            self.assertLessEqual(r["gap"], 0, (tab, r))
+        # without the badge the panes keep their normal 16 px foot
+        self.js("T.q('nextjs-portal').remove(); T.q('#x-badge').remove(); R.q('.asp-dx').click(); '1'"); self.wait(0.6)
+        self.js("R.q('.asp-rail').click(); '1'"); self.wait(0.8)
+        self.assertFalse(self.js("JSON.stringify(T.q('#asp-root').classList.contains('asp-devgap'))"))
+        for tab in (0, 1, 3):
+            r = self._foot_gap(tab, 56)
+            self.assertEqual(r["pad"], 16, (tab, r))
+        self.js("R.q('.asp-dx').click(); '1'"); self.wait(0.5)
+        self.run_browser("set", "viewport", "1440", "900"); self.wait(0.8)
+
     def test_15_reduced_motion_is_instant(self):
         self.run_browser("set", "media", "light", "reduced-motion"); self.wait(0.4)
         self.js("R.q('.asp-dx').click(); '1'"); self.wait(0.5)
