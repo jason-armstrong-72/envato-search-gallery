@@ -890,6 +890,10 @@
     return hh;
   }
   function animateHeight(to, dur, ease, my, done) {
+    // an animation still running is replaced: drop its listener and timer, or its stale handler would later
+    // remove this one's and the drawer would never settle back to auto
+    if (endHandler) { exp.removeEventListener('transitionend', endHandler); endHandler = null; }
+    clearTimeout(endTimer);
     var fin = function () {
       if (endHandler) { exp.removeEventListener('transitionend', endHandler); endHandler = null; }
       clearTimeout(endTimer);
@@ -2668,18 +2672,20 @@
   }
   function runCompose(id, now) {
     var st = ss(id); clearTimeout(st.t);
+    var here = function () { return active === id && tool === 'search' && !!q('[data-pane="search"]', expIn); };
+    var repaint = function () { if (here()) softReflow(function () { paintWords(id); }); };   // never resize another pane's drawer
     var go = function () {
       if (!SEARCH.styles) return;
       var kind = slotType(id), style = styleFor(id), brief = (st.brief || '').trim();
-      if (!brief) { st.view = null; st.key = ''; softReflow(function () { paintWords(id); }); return; }
+      if (!brief) { st.view = null; st.key = ''; repaint(); return; }
       if (brief.length > briefMax()) return;           // never cut the text: the words shown stay as they were
       var key = kind + '|' + style + '|' + brief;
       if (key === st.key && st.view) return;
       var n = ++st.seq;
       api('GET', '/api/compose?slot=' + encodeURIComponent(id) + '&kind=' + kind + '&style=' + encodeURIComponent(style) + '&brief=' + encodeURIComponent(brief)).then(function (j) {
         if (n !== st.seq) return;
-        st.view = j; st.key = key; softReflow(function () { paintWords(id); });
-      }, function () { if (n !== st.seq) return; st.view = null; st.key = ''; softReflow(function () { paintWords(id); }); });
+        st.view = j; st.key = key; repaint();
+      }, function () { if (n !== st.seq) return; st.view = null; st.key = ''; repaint(); });
     };
     if (now) go(); else st.t = setTimeout(go, 150);
   }
