@@ -1203,6 +1203,9 @@ def styles_run(a, act):
         users = style_users(data, a.id)
         if users and not a.unlink:
             raise SlotError(f"style {a.id} is linked by {', '.join(users)}: assign them elsewhere, or use --unlink")
+        held = [u for u in users if data["slots"][u].get("state") in LOCKED]
+        if held:   # as on the page: never change a locked slot, nor leave one pointing at a missing style
+            raise SlotError(f"style {a.id} is used by locked images ({', '.join(held)}): unlock them first")
         for u in users:
             data["slots"][u].pop("style")
         for k in [k for k, v in defaults.items() if v == a.id]:
@@ -2001,8 +2004,13 @@ def styles_post(data, req):
         if sid not in styles:
             raise SlotError(f"no style {sid}")
         users = style_users(data, sid)
-        if users:
+        if users and req.get("unlink") is not True:
             raise SlotLocked(f"style {sid} is linked by {', '.join(users)}: assign them elsewhere first")
+        held = [u for u in users if data["slots"][u].get("state") in LOCKED]
+        if held:   # never change a locked slot, and never leave one pointing at a missing style
+            raise SlotLocked(f"style {sid} is used by locked images ({', '.join(held)}): unlock them first")
+        for u in users:
+            data["slots"][u].pop("style", None)
         for k in [k for k, v in defaults.items() if v == sid]:
             del defaults[k]
         del styles[sid]

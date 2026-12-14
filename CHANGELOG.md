@@ -24,6 +24,10 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 - Undo in the Images drawer after a page reload now brings back the whole last removal (every image a "Clear the rest" took out), not only the most recent single image.
 
+### Added
+
+- A style in use can be removed from the Styles tab: the first click says how many images go to the default, the second removes it. Images that are locked, accepted or licensed keep the style and stop the removal.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's

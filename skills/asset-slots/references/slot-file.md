@@ -99,7 +99,9 @@
 - CLI: `slots.py styles list | show ID | add ID --name N (--kind K | --preset P) [--medium T] [--words a,b] [--avoid a,b]
   [--filter K=V ...] [--sort S] [--default] | set ID (same flags, merging; `--unfilter K`, empty value removes) | remove ID
   [--unlink] | default ID | default --clear [--kind K] | assign SLOT ID|none|default | presets | migrate`. `remove` is
-  refused while slots link to the style unless `--unlink` (those slots then follow the default). `styles presets` prints
+  refused while slots link to the style unless `--unlink` (those slots then follow the default). The page's
+  `POST /api/styles` takes `{action: "remove", id, unlink: true}` for the same; it answers 409 and changes nothing when a
+  linked slot is locked, accepted or licensed (the error lists them). `styles presets` prints
   ready style bodies (flat vector, isometric, line art, 3D look, candid photo, studio photo, flat infographic) to start
   from; the person edits them. `slots.py style --look` and the related flags were removed: they say to use `styles`.
 - Migration: a file with `style.looks` still loads and behaves as before (each look is read as the default style of its
