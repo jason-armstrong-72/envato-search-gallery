@@ -30,7 +30,7 @@
   var E = {};              // id -> entry on this page {el, id, kind, mbox, hud, img, t}
   var seen = new WeakSet();
   var active = null, tool = null, compare = false, leaveTimer = 0;
-  var gen = 0, endTimer = 0, endHandler = null;
+  var gen = 0, endTimer = 0, endHandler = null, leaving = 0;   // leaving: the gen of a tool switch whose old pane is still fading or whose drawer is closing
   var saveTimer = 0, pending = {};
   var SW = [['#23272E', 'Charcoal'], ['#1B1E23', 'Warm dark'], ['#C1B065', 'Gold'], ['#98873D', 'Gold edge'], ['#FFFFFF', 'White'], ['#EFF0F2', 'Surface']];
   var HEXRE = /^#[0-9A-Fa-f]{6}$/;
@@ -953,6 +953,13 @@
     return hh;
   }
   function animateHeight(to, dur, ease, my, done) {
+    // this call is the animation that runs last, so it is the one that must settle the drawer: a resize started
+    // while the caller was preparing (a pane redraw calling softReflow) has bumped gen since the caller read it,
+    // and with the stale value fin would return early and leave the drawer at a fixed height
+    my = gen;
+    // this call is the animation that runs last, so it is the one that must settle the drawer: a resize started
+    // while the caller was preparing (a pane redraw calling softReflow) has bumped gen since the caller read it,
+    // and with the stale value fin would return early and leave the drawer at a fixed height
     // an animation still running is replaced: drop its listener and timer, or its stale handler would later
     // remove this one's and the drawer would never settle back to auto
     if (endHandler) { exp.removeEventListener('transitionend', endHandler); endHandler = null; }
@@ -1045,11 +1052,14 @@
       ripple();
       if (opts.kbd) focusFirst();
     } else if (!next) {
+      leaving = my;
       fadeOut(my);
-      animateHeight(0, DUR.close, EASE_OUT, my, hideExp);
+      animateHeight(0, DUR.close, EASE_OUT, my, function () { leaving = 0; hideExp(); });
     } else {
       showExp();
+      leaving = my;
       fadeOut(my, function () {
+        leaving = 0;
         renderPane(next);
         keepInView(expIn.getBoundingClientRect().height);
         animateHeight(expIn.getBoundingClientRect().height, DUR.swap, EASE_DRAWER, my, settle);
@@ -2491,7 +2501,8 @@
   }
   /* a change in the drawer's content: ease its height to the new natural height, as the tone sections do */
   function reflow(fn) {
-    if (reduce.matches || !exp.offsetHeight) { fn(); exp.style.height = 'auto'; return; }
+    var mid = leaving && leaving === gen;           // a tool switch is fading its old pane: it carries the height
+    if (reduce.matches || !exp.offsetHeight || mid) { fn(); if (!mid) exp.style.height = 'auto'; return; }
     var my = ++gen;
     freeze();
     fn();
@@ -2658,7 +2669,7 @@
   }
   var searchEl = function (sel) { return q(sel, expIn); };
   function softReflow(fn) {
-    if (reduce.matches || !exp.offsetHeight) { fn(); return; }
+    if (reduce.matches || !exp.offsetHeight || (leaving && leaving === gen)) { fn(); return; }   // mid-switch: the switch carries the height
     var my = ++gen, from = freeze();
     fn();
     var to = expIn.getBoundingClientRect().height;
@@ -2666,6 +2677,8 @@
     keepInView(to);
     animateHeight(to, DUR.resize, EASE_DRAWER, my, settle);
   }
+  /* tests only: the page sets window.__ASP_TEST__ before this file loads, to start height animations directly */
+  if (window.__ASP_TEST__) window.__aspTest = { animateHeight: animateHeight, softReflow: softReflow, settle: settle, expIn: function () { return expIn; }, gen: function () { return gen; } };
   function paintStyle(id) {
     paintPicker();
     var sel = searchEl('.asp-sel'); if (!sel) return;
