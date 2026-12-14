@@ -1397,6 +1397,15 @@ class SearchTool(LiveLink):
         self.assertRegex(s[0]["when"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         slots.load(self.file)
 
+    def test_done_stores_the_requests_brief_in_the_history(self):
+        code, j = self.post_req(brief="team at a desk", style="cand")
+        self.done(j["request"]["id"], query="q")
+        code, j = self.post_req(brief="", style="cand")
+        self.done(j["request"]["id"], query="q2")
+        s = self.data()["slots"]["hero"]["searches"]
+        self.assertEqual((s[1]["brief"], s[0]["brief"]), ("team at a desk", ""))
+        slots.load(self.file)
+
     def test_done_over_http_records_search_history_too(self):
         code, j = self.post_req(brief="calm", style="cand")
         self.call("GET", "/api/next?wait=0", headers=self.tok)
@@ -1426,6 +1435,13 @@ class SearchTool(LiveLink):
         good = {"query": "q", "added": 2, "when": "2026-12-14T01:02:03Z", "kind": "photo", "style": None, "action": "find"}
         d["slots"]["hero"]["searches"] = [good] * 20
         slots.validate(d)
+        d["slots"]["hero"]["searches"] = [dict(good, brief="b" * 600), dict(good, brief="")]
+        slots.validate(d)                                                     # entries with or without a brief load
+        for bad in ([dict(good, brief="b" * 601)], [dict(good, brief=3)], [dict(good, extra=1)]):
+            d["slots"]["hero"]["searches"] = bad
+            with self.assertRaises(slots.SlotError, msg=str(bad)[:60]):
+                slots.validate(d)
+        d["slots"]["hero"]["searches"] = [good]
         for bad in ([good] * 21, [dict(good, kind="video")], [dict(good, action="nope")], [dict(good, when="today")],
                     [dict(good, added=True)], [{"query": "q"}], "x"):
             d["slots"]["hero"]["searches"] = bad

@@ -567,17 +567,18 @@ def palette_colours(palette):
 
 
 def check_searches(sid, items):
-    """A slot's search history: newest first, at most MAX_SEARCHES, each {query, added, when, kind, style, action}."""
+    """A slot's search history: newest first, at most MAX_SEARCHES, each {query, added, when, kind, style, action, brief}."""
     if not isinstance(items, list) or len(items) > MAX_SEARCHES:
         raise SlotError(f"slot {sid}: searches must be a list of at most {MAX_SEARCHES}")
     for e in items:
-        if (not isinstance(e, dict) or set(e) != {"query", "added", "when", "kind", "style", "action"}
+        if (not isinstance(e, dict) or not {"query", "added", "when", "kind", "style", "action"} <= set(e) <= {"query", "added", "when", "kind", "style", "action", "brief"}
+                or not isinstance(e.get("brief", ""), str) or len(e.get("brief", "")) > MAX_BRIEF
                 or not isinstance(e["query"], str) or len(e["query"]) > 300
                 or isinstance(e["added"], bool) or not isinstance(e["added"], int) or not 0 <= e["added"] <= MAX_CANDIDATES
                 or not isinstance(e["when"], str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", e["when"])
                 or e["kind"] not in KIND3 or e["action"] not in REQ_ACTIONS
                 or not (e["style"] is None or (isinstance(e["style"], str) and 0 < len(e["style"]) <= 60))):
-            raise SlotError(f"slot {sid}: each search needs query, added, when (UTC time), kind, style (id, none or null) and action (find, more or like)")
+            raise SlotError(f"slot {sid}: each search needs query, added, when (UTC time), kind, style (id, none or null) and action (find, more or like), and optionally a brief of at most {MAX_BRIEF} characters")
 
 
 def validate(data):
@@ -2659,7 +2660,8 @@ def note_search(path, req, fields):
     else:
         st = slot_style(data, slot if kind_of(slot.get("type")) == kind else None, kind)[0]
     slot["searches"] = ([{"query": fields["query"], "added": fields["added"], "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                          "kind": kind, "style": st, "action": req.get("action") if req.get("action") in REQ_ACTIONS else "find"}]
+                          "kind": kind, "style": st, "action": req.get("action") if req.get("action") in REQ_ACTIONS else "find",
+                          "brief": str(req.get("brief") or "")[:MAX_BRIEF]}]
                         + slot.get("searches", []))[:MAX_SEARCHES]
     save(path, data)
 

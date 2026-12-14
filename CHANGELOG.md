@@ -9,6 +9,12 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: the Search tool, history and More like the kept ones (#114)
+
+- A "Find more like the N kept" button under Search again, and a "History for this image" list of past searches (query,
+  how many were added, how long ago); clicking one puts its brief, kind and style back. The brief field now starts from
+  the last search's brief, never the Envato query. `slots.py done` stores each search's `brief`.
+
 ### Added: the Search tool, the interface, part A (#114)
 
 - A Search button in the strip, after Images, opens a Search pane in the same drawer: a Photo, Illustration or

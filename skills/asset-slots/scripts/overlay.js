@@ -335,6 +335,15 @@
     '#asp-root .asp-sside .asp-btn{width:100%;height:32px}',
     '#asp-root .asp-sside .asp-btn[hidden]{display:none}',
     '#asp-root .asp-btn.asp-pri{background:#EEF1F5;color:#1B1E23;box-shadow:none}',
+    '#asp-root .asp-hist{display:flex;flex-direction:column;gap:4px;margin-top:6px;min-width:0}',
+    '#asp-root .asp-hist[hidden]{display:none}',
+    '#asp-root .asp-hh{padding-top:0}',
+    '#asp-root .asp-hl{display:flex;flex-direction:column;gap:2px;max-height:132px;overflow-y:auto}',
+    '#asp-root .asp-he{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;min-width:0;padding:5px 8px;border-radius:7px;background:transparent;text-align:left;color:var(--ink);transition:background-color 120ms ease}',
+    '#asp-root .asp-he:disabled{opacity:.45;cursor:not-allowed}',
+    '#asp-root .asp-he:hover:not(:disabled){background:var(--hov)}',
+    '#asp-root .asp-hq{display:block;width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:12px;font-weight:600}',
+    '#asp-root .asp-hm{display:block;color:var(--mute);font-size:11px}',
     '#asp-root .asp-snote{margin:auto 0 0;padding-top:8px;color:var(--mute);font-size:11px;line-height:1.4}',
     '@media (hover:hover) and (pointer:fine){#asp-root .asp-btn.asp-pri:hover:not([aria-disabled="true"]){background:#fff}}',
     '@media (max-width:640px){#asp-root .asp-sch{width:auto;grid-template-columns:minmax(0,1fr)}#asp-root .asp-sform{grid-template-columns:minmax(0,1fr);gap:6px}#asp-root .asp-sl,#asp-root .asp-sl.asp-c{padding-top:6px}#asp-root .asp-sside{padding:14px 0 0;margin-top:14px;border-left:0;border-top:1px solid var(--hair)}#asp-root .asp-sin{font-size:16px}#asp-root .asp-sel{max-width:none}}',
@@ -784,14 +793,16 @@
       var seg = KINDS3.map(function (k) { return '<button type="button" role="radio" data-kind="' + k[0] + '" aria-checked="false" tabindex="-1">' + k[1] + '</button>'; }).join('');
       return '<div class="asp-sch"><div class="asp-sform">' +
         '<span class="asp-sl" id="asp-skl">Kind</span><div class="asp-line" data-r><div class="asp-seg" role="radiogroup" aria-labelledby="asp-skl">' + seg + '</div>' + info(TIP_KIND) + '</div>' +
-        '<label class="asp-sl asp-c" for="asp-sin">This image</label><div class="asp-fld asp-sbr" data-r><input class="asp-sin" id="asp-sin" type="text" autocomplete="off" spellcheck="false" placeholder="What this image shows"><span class="asp-snum" data-tip="Characters used of the brief limit"></span></div>' +
+        '<label class="asp-sl asp-c" for="asp-sin">This image</label><div class="asp-fld asp-sbr" data-r><input class="asp-sin" id="asp-sin" type="text" autocomplete="off" spellcheck="false" placeholder="Say what this image shows"><span class="asp-snum" data-tip="Characters used of the brief limit"></span></div>' +
         '<label class="asp-sl" for="asp-ssel">Style</label><div data-r><div class="asp-line"><select class="asp-sel" id="asp-ssel"></select><span class="asp-avoid"></span></div><div class="asp-chips"></div></div>' +
         '<span class="asp-sl asp-c">Searching for</span><div class="asp-qbox" data-r><div class="asp-qtx" aria-live="polite"></div><div class="asp-meter"><i></i></div>' +
         '<div class="asp-leg"><span><em></em>Yours</span><span><u></u>From the style</span><span class="asp-grow"></span><span class="asp-slen"></span></div><div class="asp-swarn" hidden></div></div>' +
         '<div class="asp-crit"></div>' +
         '</div><div class="asp-sside"><div class="asp-sst" data-r hidden></div>' +
         '<button type="button" class="asp-btn asp-pri" data-act="send" id="asp-sgo" data-r>' + I.search + 'Search again</button>' +
-        '<p class="asp-snote">The assistant runs the search and adds what it finds to this image.</p></div></div>';
+        '<button type="button" class="asp-btn" data-act="like" id="asp-slike" data-r></button>' +
+        '<div class="asp-hist" hidden><span class="asp-sl asp-hh"></span><div class="asp-hl" role="list"></div></div>' +
+        '<p class="asp-snote">Claude runs the search and adds what it finds to this image. An image holds up to 60.</p></div></div>';
     },
     position: function () {
       return '<div class="asp-g">' + rng('zoom', 'Zoom', 100, 300, 5) + rng('radius', 'Radius', 0, 48, 1) + '</div>' +
@@ -1188,10 +1199,12 @@
   /* the slot as the helper has it: used after a restore, and to recover when a save did not go through */
   function adopt(id, n) {
     var s = slots[id]; if (!s || !n || !Array.isArray(n.candidates)) return;
+    if (n.searches) s.searches = n.searches;
     s.candidates = n.candidates; s.removed = n.removed || []; s.index = Math.min(Math.max(0, n.index || 0), Math.max(0, n.candidates.length - 1));
     if (E[id]) draw(id);
     if (active === id) {
       renderStrip(); renderList();
+      if (tool === 'search' && q('[data-pane="search"]', expIn)) softReflow(function () { paintHist(id); });
       if (tool === 'images' && gridEl()) {
         curateChange(function () { syncGrid(); refreshCurate(); });
         var cc = curC(s); if (cc) scrollToTile(cc.id, false);
@@ -1413,7 +1426,7 @@
     strip.addEventListener('click', function (ev) {
       var ty = ev.target.closest('[data-type]');
       if (ty && fctx) { fctx.c.type = ty.dataset.type; ty.parentNode.querySelectorAll('[data-type]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === ty)); }); return; }
-      var la = ev.target.closest('[data-act="send"],[data-act="cancel"],[data-act="dismiss"],[data-act="close"]');
+      var la = ev.target.closest('[data-act="send"],[data-act="like"],[data-act="cancel"],[data-act="dismiss"],[data-act="close"]');
       if (la) { ev.preventDefault(); hideTip(); liveAct(la.dataset.act); return; }
       var tb = ev.target.closest('.asp-row [data-tool]');
       if (tb) { hideTip(); setTool(tb.dataset.tool, { kbd: ev.detail === 0 }); return; }
@@ -2464,10 +2477,10 @@
     if (s.style && SEARCH.styles && styleOf(s.style) && styleOf(s.style).kind === k) return s.style;
     return (SEARCH.styles && SEARCH.styles.defaults[k]) || 'none';
   }
-  function searchBody() {
+  function searchBody(action) {
     var id = active, st = ss(id), b = (st.brief || '').trim();
     if (b.length > briefMax()) return null;
-    var body = { action: 'more', type: slotType(id), brief: b, slot: id, style: styleFor(id) }, sort = sortNow(id);
+    var body = { action: action || 'more', type: slotType(id), brief: b, slot: id, style: styleFor(id) }, sort = sortNow(id);
     body.criteria = critNow(id);
     if (sort) body.sort = sort;
     return body;
@@ -2593,12 +2606,62 @@
     box.hidden = idle;
     if (!idle) box.appendChild(frNode(c, false));
     go.hidden = c.fr === 'status';
+    var lk = searchEl('#asp-slike'); if (lk) lk.hidden = go.hidden;
+  }
+  /* the like button and the history of past searches (kept count and slot.searches) */
+  function relTime(iso) {
+    var t = Date.parse(iso), now = new Date(), d = new Date(t), mins = Math.floor((now - t) / 60000);
+    if (isNaN(t)) return '';
+    if (mins < 1) return 'just now';
+    if (mins < 60) return mins + ' min ago';
+    if (mins < 1440) return Math.floor(mins / 60) + ' h ago';
+    var y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    if (d.getFullYear() === y.getFullYear() && d.getMonth() === y.getMonth() && d.getDate() === y.getDate()) return 'Yesterday';
+    return d.toLocaleDateString('en-AU', { day: 'numeric', month: 'short' });
+  }
+  function paintHist(id) {
+    var p = q('[data-pane="search"]', expIn); if (!p || !slots[id]) return;
+    var s = slots[id], list = s.searches || [], lk = s.state !== 'draft', n = tally(s).kept;
+    var like = q('#asp-slike', p);
+    like.textContent = ''; like.insertAdjacentHTML('afterbegin', I.pin || '');
+    like.appendChild(document.createTextNode(n ? 'Find more like the ' + n + ' kept' : 'Find more like the kept'));
+    like.setAttribute('aria-disabled', String(lk || !n));
+    like.dataset.tip = lk ? 'Unlock this image to search' : n ? 'Ask Claude for more like the kept images' : 'Keep an image first';
+    var box = q('.asp-hist', p), hl = q('.asp-hl', p), sig = list.map(function (e) { return e.when + e.query; }).join('|') + (lk ? 'L' : '');
+    box.hidden = !list.length;
+    if (hl.dataset.sig === sig) return;
+    hl.dataset.sig = sig; hl.textContent = '';
+    q('.asp-hh', p).textContent = 'History for this image (' + list.length + ')';
+    list.forEach(function (e, i) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'asp-he'; b.dataset.i = String(i); b.disabled = lk; b.setAttribute('role', 'listitem');
+      b.dataset.tip = e.query;
+      var a = document.createElement('span'); a.className = 'asp-hq'; a.textContent = e.query;
+      var m = document.createElement('span'); m.className = 'asp-hm'; m.textContent = e.added + ' added \u00b7 ' + relTime(e.when);
+      b.appendChild(a); b.appendChild(m); hl.appendChild(b);
+    });
+  }
+  function useHist(id, i) {
+    var s = slots[id], e = s && s.searches && s.searches[i], st = ss(id);
+    if (!e || s.state !== 'draft') return;
+    st.brief = e.brief || '';
+    var inp = searchEl('#asp-sin'); if (inp) inp.value = st.brief;
+    if (e.kind !== slotType(id) && SEARCH.styles && ['photo', 'illustration', 'infographic'].indexOf(e.kind) >= 0) {
+      var was = { type: s.type, style: s.style };
+      s.type = e.kind; st.touched = {}; st.sort = null; saveSlot(id, { type: e.kind }, was);
+    }
+    var sty = e.style, k = slotType(id);
+    if (sty && (sty === 'none' || (styleOf(sty) && styleOf(sty).kind === k)) && sty !== styleFor(id)) {
+      var back = { style: s.style }; s.style = sty; saveSlot(id, { style: sty }, back);
+    }
+    softReflow(function () { paintStyle(id); paintHist(id); syncSearch(); });
+    runCompose(id, true);
   }
   function syncSearch() {
     var p = q('[data-pane="search"]', expIn); if (!p || !active) return;
     var lk = slots[active].state !== 'draft', st = ss(active), n = (st.brief || '').length, over = n > briefMax();
     p.querySelectorAll('input,select,.asp-seg button,.asp-pill').forEach(function (b) { b.disabled = lk; });
     var num = q('.asp-snum', p); num.textContent = n + '/' + briefMax(); num.dataset.over = over ? '1' : '0';
+    paintHist(active);
     var go = q('#asp-sgo', p);
     go.setAttribute('aria-disabled', String(lk || over));
     go.dataset.tip = lk ? 'Unlock this image to search again' : over ? 'The brief is over ' + briefMax() + ' characters. Shorten it to search' : 'Ask Claude for more images';
@@ -2649,7 +2712,7 @@
   }
   function initSearch() {
     var id = active, s = slots[id], st = ss(id), p = q('[data-pane="search"]', expIn);
-    if (st.brief == null) st.brief = String(s.brief || s.query || '');
+    if (st.brief == null) st.brief = String((s.searches && s.searches[0] && s.searches[0].brief) || '');
     var inp = q('.asp-sin', p), seg = q('.asp-seg', p);
     inp.value = st.brief;
     paintStyle(id); paintStatus(); syncSearch();
@@ -2661,6 +2724,7 @@
       var go = q('#asp-sgo', p);
       if (go.getAttribute('aria-disabled') !== 'true' && !go.hidden) liveAct('send');
     });
+    q('.asp-hl', p).addEventListener('click', function (ev) { var b = ev.target.closest('.asp-he'); if (b && !b.disabled) useHist(id, +b.dataset.i); });
     q('.asp-crit', p).addEventListener('click', function (ev) { var b = ev.target.closest('.asp-pill'); if (b && !b.disabled && slots[id].state === 'draft') pressPill(id, b); });
     q('.asp-sel', p).addEventListener('change', function (ev) { pickStyle(ev.target.value); });
     seg.addEventListener('click', function (ev) { var b = ev.target.closest('[data-kind]'); if (b && !b.disabled) pickKind(b.dataset.kind); });
@@ -2683,6 +2747,7 @@
 
   /* sending, cancelling, and the plain-text fallback when no Claude session is listening */
   function requestText(b) {
+    if (b.action === 'like') return 'More like the kept images for slot ' + b.slot + ' (' + b.type + ')' + (b.brief ? ': ' + b.brief : '');
     if (b.action === 'more') return 'More candidates for slot ' + b.slot + ' (' + b.type + ')' + (b.brief ? ': ' + b.brief : '');
     var t = b.target;
     return 'Asset slots request: find options for an image\nPage: ' + t.page + '\nElement: ' + t.selector + ' (' + t.kind + ', ' + t.width + 'x' + t.height + ')\nImage: ' + t.src +
@@ -2703,8 +2768,9 @@
       return;
     }
     var sp = !find && tool === 'search' && q('[data-pane="search"]', expIn), body;
+    if (a === 'like' && (!sp || slots[active].state !== 'draft' || !tally(slots[active]).kept)) return;
     if (sp) {
-      body = searchBody();
+      body = searchBody(a === 'like' ? 'like' : 'more');
       if (!body) return;
       c.draft = body.brief;
     } else {
@@ -2752,19 +2818,20 @@
   }
   function applySlots(data) {
     var inc = data.slots || {};
-    var sig = function (x) { return x.candidates.map(function (c) { return c.id + (c.kept ? '*' : ''); }).join(',') + '|' + (x.removed || []).join(','); };
+    var sig = function (x) { return x.candidates.map(function (c) { return c.id + (c.kept ? '*' : ''); }).join(',') + '|' + (x.removed || []).join(',') + '|' + (x.searches || []).map(function (e) { return e.when + e.query; }).join(','); };
     Object.keys(inc).forEach(function (id) {
       var cur = slots[id], n = inc[id];
       if (!cur) { slots[id] = n; renderList(); return; }
       if (cur.state === 'licensed' || busy[id] || sig(n) === sig(cur)) return;
       var grown = n.candidates.length - cur.candidates.length, was = curC(cur) && curC(cur).id;
-      cur.candidates = n.candidates; cur.removed = n.removed || [];
+      cur.candidates = n.candidates; cur.removed = n.removed || []; cur.searches = n.searches || [];
       var at = cur.candidates.map(function (c) { return c.id; }).indexOf(was);
       cur.index = at > -1 ? at : Math.min(n.index || 0, cur.candidates.length - 1);
       if (grown > 0) ms(id).fresh += grown;
       if (E[id]) draw(id);
       if (active === id) {
         renderStrip();
+        if (tool === 'search' && q('[data-pane="search"]', expIn)) softReflow(function () { paintHist(id); });
         if (tool === 'images') { ms(id).fresh = 0; curateChange(function () { syncGrid(); refreshCurate(); }); }
       }
       renderList();

@@ -1250,6 +1250,19 @@ class SearchInBrowser(unittest.TestCase):
             s = slots.new_slot("fixture " + sid, BRIEF_A, "photo", {})
             s["candidates"] = [dict(make(i), id=slots.item_id(make(i)["link"])) for i in range(1, 5)]
             data["slots"][sid] = s
+        data["slots"]["one"]["searches"] = [{"query": "harbour boats dawn", "added": 2, "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 86400 * 2)),
+                                             "kind": "photo", "style": "cand", "action": "more", "brief": BRIEF_A}]
+        bare = json.loads(json.dumps(data["slots"]["one"]))                   # slot three: no searches, none kept
+        bare.pop("searches")
+        data["slots"]["three"] = bare
+        two = data["slots"]["two"]                                            # two kept, and two past searches
+        two["candidates"][0]["kept"] = two["candidates"][1]["kept"] = True
+        now = time.time()
+        stamp = lambda ago: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - ago))
+        two["searches"] = [
+            {"query": "team at a desk flat vector warm gold", "added": 12, "when": stamp(7200), "kind": "illustration", "style": "flat", "action": "more", "brief": "team at a desk"},
+            {"query": "old search without a brief", "added": 3, "when": stamp(3 * 86400), "kind": "photo", "style": "cand", "action": "find"}]
+        two["searches"].insert(0, {"query": "harbour dawn", "added": 5, "when": stamp(300), "kind": "photo", "style": "moody", "action": "more", "brief": "the harbour at dawn"})
         slots.save(cls.file, data)
         cls.page_port, cls.helper_port = StripInBrowser._free(), StripInBrowser._free()
         origin = f"http://127.0.0.1:{cls.page_port}"
@@ -1435,6 +1448,97 @@ class SearchInBrowser(unittest.TestCase):
         self.assertEqual((r["go"], r["note"], r["text"], r["tip"]), ("true", True, "Locked", "Unlock this image to search again"))
         self.js("T.act('lock'); '1'"); self.wait(0.8)
         self.assertEqual(self.js("JSON.stringify(T.qa('#asp-root [data-pane=\"search\"] input, #asp-root [data-pane=\"search\"] select').map(function (b) { return b.disabled; }))"), [False, False])
+
+    # ---- part B2: history and "more like the kept"
+    def hist(self):
+        return self.js("""JSON.stringify({head: T.q('#asp-root .asp-hh').textContent, hidden: T.q('#asp-root .asp-hist').hidden, brief: T.q('#asp-root #asp-sin').value,
+            ph: T.q('#asp-root #asp-sin').placeholder, like: T.q('#asp-root #asp-slike').textContent, likeOff: T.q('#asp-root #asp-slike').getAttribute('aria-disabled'),
+            likeTip: T.q('#asp-root #asp-slike').dataset.tip, kind: T.qa('#asp-root [data-kind]').filter(function (b) { return b.getAttribute('aria-checked') === 'true'; })[0].dataset.kind,
+            style: T.q('#asp-root #asp-ssel').value, note: T.q('#asp-root .asp-snote').textContent,
+            rows: T.qa('#asp-root .asp-he').map(function (b) { return [b.querySelector('.asp-hq').textContent, b.querySelector('.asp-hm').textContent, b.dataset.tip, b.disabled]; })})""")
+
+    def to_slot(self, el):
+        self.js("var s = T.q('#asp-root .asp-strip'); if (s && !s.hidden) document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); '1'")
+        self.wait(0.5)
+        self.js(f"document.getElementById('{el}').click(); '1'"); self.wait(0.4)
+        self.js("if (!T.q('#asp-root #asp-sin')) T.tool('search'); '1'"); self.wait(0.9)
+
+    def test_10a_the_brief_starts_from_the_last_search_not_the_envato_query(self):
+        self.to_slot("c")                                                     # slot three: no searches; its query is BRIEF_A but is not used
+        h = self.hist()
+        self.assertEqual((h["brief"], h["hidden"]), ("", True))
+        self.assertTrue(h["ph"])
+        self.to_slot("bg")                                                    # slot two: its latest search's brief
+        h = self.hist()
+        self.assertEqual(h["brief"], "the harbour at dawn")
+        self.assertNotIn("\u2014", h["note"])
+        self.assertEqual(h["note"], "Claude runs the search and adds what it finds to this image. An image holds up to 60.")
+
+    def test_10b_the_like_button_shows_the_kept_count_and_is_off_at_zero(self):
+        self.to_slot("c")
+        h = self.hist()
+        self.assertEqual((h["like"], h["likeOff"]), ("Find more like the kept", "true"))
+        self.assertIn("Keep", h["likeTip"])
+        self.js("T.act('like'); '1'"); time.sleep(0.8)
+        self.assertEqual(len([r for r in self.claude.seen if r["action"] == "like"]), 0)   # off: nothing sent
+        self.to_slot("bg")
+        h = self.hist()
+        self.assertEqual((h["like"], h["likeOff"]), ("Find more like the 2 kept", "false"))
+
+    def test_10c_history_lists_newest_first_with_counts_and_times(self):
+        self.to_slot("bg")
+        h = self.hist()
+        self.assertEqual(h["head"], "History for this image (3)")
+        self.assertEqual([r[0] for r in h["rows"]], ["harbour dawn", "team at a desk flat vector warm gold", "old search without a brief"])
+        self.assertEqual([r[1] for r in h["rows"]][:2], ["5 added \u00b7 5 min ago", "12 added \u00b7 2 h ago"])
+        self.assertRegex(h["rows"][2][1], r"^3 added \u00b7 \d+ \w+$")
+        self.assertEqual(h["rows"][1][2], "team at a desk flat vector warm gold")   # the full text is the tooltip
+        one = self.js("JSON.stringify(getComputedStyle(T.q('#asp-root .asp-hq')).textOverflow)")
+        self.assertEqual(one, "ellipsis")
+
+    def test_10d_clicking_an_entry_restores_its_brief_kind_and_style(self):
+        self.to_slot("bg")
+        self.js("T.qa('#asp-root .asp-he')[1].click(); '1'"); self.wait(1.0)
+        h = self.hist()
+        self.assertEqual((h["brief"], h["kind"], h["style"]), ("team at a desk", "illustration", "flat"))
+        self.js("T.qa('#asp-root .asp-he')[2].click(); '1'"); self.wait(1.0)      # no brief: empty
+        h = self.hist()
+        self.assertEqual((h["brief"], h["kind"], h["style"]), ("", "photo", "cand"))
+        self.js("T.qa('#asp-root .asp-he')[0].click(); '1'"); self.wait(1.0)
+        self.assertEqual(self.hist()["style"], "moody")
+
+    def test_10e_like_sends_a_like_request_with_the_panes_choices_and_the_history_refreshes(self):
+        self.to_slot("bg")
+        self.js("T.qa('#asp-root .asp-he')[0].click(); '1'"); self.wait(0.8)
+        self.pill("Portrait"); self.pill("Newest")
+        self.js("T.act('like'); '1'")
+        self.until("T.q('#asp-root .asp-sst .asp-stx') && /Sent|Searching/.test(T.q('#asp-root .asp-sst .asp-stx').textContent)")
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root #asp-sgo').hidden, T.q('#asp-root #asp-slike').hidden])"), [True, True])
+        q = json.loads((Path(self.tmp.name) / ".envato-slots" / "requests.json").read_text())
+        r = [x for x in q if x["action"] == "like"][-1]
+        self.assertEqual((r["slot"], r["type"], r["style"], r["brief"], r["sort"], r["criteria"]["orientation"]), ("two", "photo", "moody", "the harbour at dawn", "latest", "portrait"))
+        data = json.loads(self.file.read_text())                              # the request finishes: a new entry reaches the page
+        data["slots"]["two"]["searches"].insert(0, {"query": "like the kept", "added": 4, "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                                                   "kind": "photo", "style": "moody", "action": "like", "brief": "the harbour at dawn"})
+        slots.save(self.file, data)
+        self.until("T.q('#asp-root .asp-hh').textContent === 'History for this image (4)'", 15)
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-hm').textContent)"), "4 added \u00b7 just now")
+        self.js("T.act('cancel'); '1'")
+        self.until("!T.q('#asp-root .asp-sst .asp-stx') && !T.q('#asp-root #asp-sgo').hidden")
+
+    def test_10f_locked_disables_like_and_history(self):
+        self.to_slot("bg")
+        self.js("T.act('lock'); '1'"); self.wait(0.8)
+        h = self.hist()
+        self.assertEqual(h["likeOff"], "true")
+        self.assertTrue(all(r[3] for r in h["rows"]) and h["rows"])
+        n = len(self.claude.seen)
+        self.js("T.qa('#asp-root .asp-he')[2].click(); T.act('like'); '1'"); time.sleep(0.8)
+        self.assertEqual(self.hist()["brief"], h["brief"])
+        self.assertEqual(len(self.claude.seen), n)
+        self.js("T.act('lock'); '1'"); self.wait(0.8)
+        self.assertEqual(self.hist()["likeOff"], "false")
+        self.to_slot("a")                                                     # leave the pane on slot one for the tests after
 
     def test_10_no_dashes_in_the_words(self):
         self.assertEqual(self.js("JSON.stringify(T.q('#asp-root').textContent.match(/[\\u2013\\u2014]/))"), None)

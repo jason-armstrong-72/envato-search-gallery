@@ -29,7 +29,7 @@
 - `kept` (per candidate, optional): `true` when the person kept it with the bookmark. Anything else is refused;
   absent means not kept.
 - `searches` (per slot, optional, written by `slots.py done`): the slot's search history, newest first, at most 20
-  entries of `{"query", "added", "when" (UTC), "kind", "style" (an id, `"none"` or null), "action" (find, more or like)}`.
+  entries of `{"query", "added", "when" (UTC), "kind", "style" (an id, `"none"` or null), "action" (find, more or like), "brief" (the request's brief, may be empty; older entries lack it)}`.
   A cancelled request records nothing. Files without it load as before.
 - `type` and `style` (per slot) can also be set from the page with `POST /api/slots/<id>`: `type` is photo,
   illustration or infographic; `style` is a style id of the slot's kind, `"none"`, or null to follow the default.
