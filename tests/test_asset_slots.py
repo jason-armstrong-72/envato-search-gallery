@@ -2519,6 +2519,12 @@ class Curate(Helper):
         self.assertNotIn("removed", self.slot())
         self.assertEqual(self.post({"restore_last": True})[0].status, 400)     # nothing left to restore
 
+    def test_restore_last_puts_a_group_back_in_its_old_order_whatever_order_it_was_removed_in(self):
+        self.assertEqual(self.post({"keep": ["AB00003"]})[0].status, 200)
+        self.assertEqual(self.post({"remove": ["AB00002", "AB00001"]})[0].status, 200)   # later one first
+        r, data = self.post({"restore_last": True})
+        self.assertEqual((r.status, self.ids()), (200, ITEMS), data)
+
     def test_restore_last_restores_a_single_removal_alone_and_newest_first(self):
         self.post({"remove": ["AB00001"]})
         self.post({"remove": ["AB00002"]})

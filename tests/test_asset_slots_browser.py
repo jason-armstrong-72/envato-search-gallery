@@ -802,12 +802,28 @@ class KeepersInBrowser(unittest.TestCase):
         time.sleep(2)
         self.run_browser("eval", HELPERS)
         self.run_browser("eval", KEEP_JS.replace("HELPER", str(self.helper_port)))
-        self.open_slot("a", "images")
-        self.wait(0.6)
+        self.images_open()
+
+    def images_open(self):
+        """The Images pane open on slot one, whatever the last test left (T.tool toggles a pane that is already open)."""
+        if not self.js("JSON.stringify(!!T.q('#asp-root .asp-strip:not([hidden])'))"):
+            self.js("document.getElementById('a').click(); '1'"); self.wait(0.4)
+        if not self.js("JSON.stringify(!!T.q('#asp-root .asp-grid'))"):
+            self.js("T.tool('images'); '1'")
+        self.until_grid()
+
+    def until_grid(self, secs=8):
+        end = time.time() + secs
+        while time.time() < end:
+            if self.js("JSON.stringify(!!T.q('#asp-root .asp-grid') && !!T.q('#asp-root .asp-rmt'))"):
+                self.wait(0.3)
+                return
+            time.sleep(0.2)
+        self.fail("the Images pane never opened")
 
     def test_13_undo_after_a_reload_restores_the_whole_last_removal(self):
         """Issue 111: Clear the rest, reload, one Undo brings all back; then a single removal, reload, Undo restores just that one."""
-        self.open_slot("a", "images")
+        self.images_open()
         if self.st()["rm"] != "Nothing removed":
             self.js("T.act('restoreall'); '1'"); self.wait(0.8)
         if not self.st()["kept"]:

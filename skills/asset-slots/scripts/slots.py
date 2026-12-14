@@ -1636,7 +1636,10 @@ def curate(slot, body, records):
             raise SlotError(f"restore: the record of {i} is gone, search again to find it")
     if rm and len(rm) >= len(have | set(rs)):
         raise SlotError("remove: keep at least one image in the slot")
-    for i in rs:   # back where it was, if there is room
+    # back where each was, if there is room: in order of the position each had, so a group removed together (whose
+    # positions all count in the list as it was before the removal) lands back exactly in place
+    rs = sorted(rs, key=lambda i: int(records[i].get("at", 0)) if i in records else 0)
+    for i in rs:
         if i in have:
             continue
         if len(cands) >= MAX_CANDIDATES:
