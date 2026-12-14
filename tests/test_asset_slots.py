@@ -2,6 +2,7 @@
 
 No network and no Envato access: previews are made-up URLs that are never fetched.
 """
+import contextlib
 import http.client
 import io
 import json
@@ -2768,6 +2769,81 @@ class StylesPage(Base):
         self.assertNotIn("style", after)
         self.assertEqual(after["styles"]["photo-look"], {"name": "Photo look", "kind": "photo", "words": ["warm"]})
         self.assertEqual(after["default_style"], {"photo": "photo-look"})
+
+
+class SharedFileLock(Base):
+    """Issue 115: a read-change-save of the slot file excludes every other, in this process and in another."""
+
+    CHILD = (
+        "import sys, time\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import slots\n"
+        "real = slots.save\n"
+        "def slow(path, data):\n"
+        "    time.sleep(0.002)\n"
+        "    real(path, data)\n"
+        "slots.save = slow\n"
+        "for i in range(int(sys.argv[2])):\n"
+        "    assert slots.main(['add', f'c-{i}', '--where', 'w', '--query', 'q']) == 0\n"
+    )
+
+    def race(self, n, locked=True):
+        self.cli("init")
+        old = os.getcwd()
+        os.chdir(self.dir)
+        self.addCleanup(os.chdir, old)
+        child = subprocess.Popen([sys.executable, "-c", self.CHILD, str(SCRIPTS), str(n)], cwd=self.dir,
+                                 stdout=subprocess.DEVNULL)
+        real_save, real_lock = slots.save, slots.slot_file_locked
+
+        def slow(path, data):
+            time.sleep(0.002)
+            real_save(path, data)
+
+        slots.save = slow
+        if not locked:   # this writer does its cycle without the lock
+            slots.slot_file_locked = lambda path: contextlib.nullcontext()
+        try:
+            with redirect_stdout(io.StringIO()):
+                for i in range(n):
+                    self.assertEqual(slots.main(["add", f"p-{i}", "--where", "w", "--query", "q"]), 0)
+        finally:
+            slots.save, slots.slot_file_locked = real_save, real_lock
+        self.assertEqual(child.wait(timeout=120), 0)
+        return set(self.data()["slots"])
+
+    def test_two_processes_lose_nothing(self):
+        n = 40
+        want = {f"{k}-{i}" for k in "cp" for i in range(n)}
+        self.assertEqual(self.race(n), want)
+
+    def test_without_the_lock_changes_are_lost(self):   # proves the test above can fail
+        n = 40
+        want = {f"{k}-{i}" for k in "cp" for i in range(n)}
+        self.assertNotEqual(self.race(n, locked=False), want)
+
+    def test_nested_use_does_not_deadlock(self):
+        self.cli("init")
+        result = []
+
+        def nest():
+            with slots.slot_file_locked(self.file):
+                with slots.slot_file_locked(self.file):
+                    d = slots.load(self.file)
+                    slots.save(self.file, d)
+                    # a command that locks itself, run inside a held lock
+                    result.append(slots.under_slot_lock(lambda a: 7)(type("A", (), {"file": self.file})()))
+        t = threading.Thread(target=nest, daemon=True)
+        t.start()
+        t.join(10)
+        self.assertFalse(t.is_alive(), "nested slot_file_locked deadlocked")
+        self.assertEqual(result, [7])
+
+    def test_a_missing_slot_file_is_reported_not_locked(self):
+        code, _, err = self.cli("accept", "hero")
+        self.assertEqual(code, 2)
+        self.assertIn("does not exist", err)
+        self.assertFalse((self.dir / ".envato-slots").exists())
 
 
 class AddUpdate(Base):

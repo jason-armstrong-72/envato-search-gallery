@@ -20,6 +20,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 - `slots.py add` with an id that already exists is refused and changes nothing, so adding a slot can no longer overwrite another. `slots.py add <slot> --update` changes only the fields given and keeps the candidates, kept, removed, searches and style.
 
+- A page change could be lost when a command saved the slot file at the same moment. Every change to the slot file, from the page or from a command, now takes turns through a lock file beside it, so neither overwrites the other.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's
