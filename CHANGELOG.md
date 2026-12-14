@@ -11,6 +11,17 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ### Fixed
 
+- Two License tab tests no longer fail on a busy machine: one accepts a row reaching "In place" with or without a "Downloaded" step seen, and the other waits up to 30 seconds for the watch to stop (#110).
+
+### Changed
+
+- Tests only: the helper test classes no longer re-run inherited tests. Shared setup moved into
+  `HelperBase` and `LiveLinkBase`, which hold no tests, so each test runs once (263 runs down to 181).
+
+- `slots.py add` with an id that already exists is refused and changes nothing, so adding a slot can no longer overwrite another. `slots.py add <slot> --update` changes only the fields given and keeps the candidates, kept, removed, searches and style.
+
+- A page change could be lost when a command saved the slot file at the same moment. Every change to the slot file, from the page or from a command, now takes turns through a lock file beside it, so neither overwrites the other.
+
 - Undo in the Images drawer after a page reload now brings back the whole last removal (every image a "Clear the rest" took out), not only the most recent single image.
 
 ## 0.13.0 (2026-12-15)

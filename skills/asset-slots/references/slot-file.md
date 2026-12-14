@@ -22,6 +22,10 @@
 - `crop.x` and `crop.y` are a focal point in percent (0 to 100); `crop.zoom` is 1 to 3.
 - `selector` and `page` (per slot, optional text of at most 300 characters): where on the site the slot
   came from, set by `slots.py add --selector --page` when it was made from "Find options".
+- `slots.py add <slot>` with an id that exists is refused and the file is left as it was. `slots.py add <slot> --update`
+  changes only the given fields (`--where`, `--query`, `--type`, `--filters`, `--selector`, `--page`) and keeps the
+  candidates, `kept`, `removed`, `searches`, `style`, `look`, `crop`, `index` and `state`. It is refused on a slot that is
+  `locked`, `accepted` or `licensed` (unlock it first). A `--type` of another kind drops the slot's style link.
 - Lock freezes the whole slot, enforced by the helper: `POST /api/slots/<id>` on a slot in state `locked` or
   `accepted` answers 409 for any change to `index`, `crop` or `look`, unless the same body sets `state` to
   `draft` (the unlock is applied first, then the other fields). A body that changes only `state` is fine.

@@ -35,6 +35,7 @@ Exit codes: 0 fine, 1 a check failed or a swap left slots unresolved, 2 bad inpu
 import argparse
 import contextlib
 import datetime
+import functools
 import hmac
 import json
 import os
@@ -70,6 +71,7 @@ DEFAULT_PORT = 47616
 DEFAULT_ORIGIN = "http://localhost:3000"
 DEFAULT_IDLE = 4 * 3600
 MAX_BODY = 8192
+SLOT_LOCK = ".slots.lock"
 REQ_DIR = ".envato-slots"
 REQ_STATES = ("pending", "claimed", "done", "cancelled", "failed")
 REQ_TYPES = ("photo", "illustration", "infographic")   # video slots and old queue entries still load; new requests are not video
@@ -670,6 +672,49 @@ def save(path, data):
     gallery_server.write_private(path, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
 
 
+_slot_rlock = threading.RLock()
+_held = threading.local()
+
+
+@contextlib.contextmanager
+def slot_file_locked(path):
+    """Hold the slot file for one read-change-save, against the helper and every other command (flock on a lock
+    file in the private folder beside it) and against other threads here. Re-entrant: a nested use in the same
+    thread passes straight through. Without fcntl (Windows) the in-process lock alone holds. A slot file that
+    does not exist yet is not locked: the command's own load reports it. Keep what runs inside short."""
+    path = Path(path)
+    key = str(path.absolute())
+    held = getattr(_held, "keys", None)
+    if held is None:
+        held = _held.keys = set()
+    if key in held or not path.exists():
+        yield
+        return
+    qdir = queue_dir(path)
+    gallery_server.private_dir(qdir)
+    with _slot_rlock:
+        fh = open(qdir / SLOT_LOCK, "a")
+        try:
+            if fcntl:
+                fcntl.flock(fh, fcntl.LOCK_EX)
+            held.add(key)
+            try:
+                yield
+            finally:
+                held.discard(key)
+        finally:
+            fh.close()
+
+
+def under_slot_lock(fn):
+    """A command that loads then saves the slot file runs whole inside slot_file_locked."""
+    @functools.wraps(fn)
+    def run(a):
+        with slot_file_locked(a.file):
+            return fn(a)
+    return run
+
+
 def new_slot(where, query, kind, filters, selector="", page=""):
     s = {"where": where, "query": query, "type": kind, "filters": filters, "candidates": [],
          "index": 0, "crop": {"x": 50, "y": 50, "zoom": 1}, "state": "draft"}
@@ -699,25 +744,54 @@ def cmd_init(a):
     print(f"created {p}")
 
 
+@under_slot_lock
 def cmd_add(a):
     data = load(a.file)
     if not SLOT_ID.fullmatch(a.slot):
         raise SlotError("slot ids use lowercase letters, digits and hyphens")
-    try:
-        filters = json.loads(a.filters)
-    except ValueError:
-        raise SlotError("--filters must be a JSON object")
+    filters = None
+    if a.filters is not None:
+        try:
+            filters = json.loads(a.filters)
+        except ValueError:
+            raise SlotError("--filters must be a JSON object")
     old = data["slots"].get(a.slot)
-    if old and old["state"] == "licensed":
-        raise SlotError(f"{a.slot} is licensed; it cannot be changed")
-    slot = new_slot(plain(a.where), plain(a.query), a.type, filters, plain(a.selector or ""), plain(a.page or ""))
-    if old:  # re-adding updates the description and keeps the candidates and choice
-        for k in ("candidates", "index", "crop", "state", "look", "selector", "page", "style"):
-            if k in old and k not in slot:
-                slot[k] = old[k]
-    data["slots"][a.slot] = slot
+    if old is None:
+        if a.update:
+            raise SlotError(f"no slot {a.slot} to update: leave out --update to add it")
+        if a.where is None or a.query is None:
+            raise SlotError("a new slot needs --where and --query")
+        data["slots"][a.slot] = new_slot(plain(a.where), plain(a.query), a.type or "photo", filters or {},
+                                         plain(a.selector or ""), plain(a.page or ""))
+        save(a.file, data)
+        print(f"added slot {a.slot}")
+        return
+    if not a.update:
+        raise SlotError(f"slot {a.slot} already exists and was not changed: to change its place, query, type, filters, "
+                        f"selector or page, run `slots.py add {a.slot} --update` with only the fields to change")
+    if old["state"] in ("locked", "accepted", "licensed"):
+        raise SlotError(f"{a.slot} is {old['state']}; unlock it first to change it" if old["state"] != "licensed"
+                        else f"{a.slot} is licensed; it cannot be changed")
+    if a.where is not None:
+        old["where"] = plain(a.where)
+    if a.query is not None:
+        old["query"] = plain(a.query)
+    if filters is not None:
+        old["filters"] = filters
+    if a.selector is not None:
+        old["selector"] = plain(a.selector)
+        if not old["selector"]:
+            del old["selector"]
+    if a.page is not None:
+        old["page"] = plain(a.page)
+        if not old["page"]:
+            del old["page"]
+    if a.type is not None:
+        if kind_of(a.type) != kind_of(old["type"]):
+            old.pop("style", None)   # a link of the old kind goes, as the page's slot endpoint does
+        old["type"] = a.type
     save(a.file, data)
-    print(f"{'updated' if old else 'added'} slot {a.slot}")
+    print(f"updated slot {a.slot}")
 
 
 def candidates_from(raw, avoid=(), dropped=None, limit=MAX_CANDIDATES):
@@ -754,13 +828,23 @@ def candidates_from(raw, avoid=(), dropped=None, limit=MAX_CANDIDATES):
 
 
 def cmd_fill(a):
+    try:   # the input is read before the slot file is held: a pipe may be slow
+        text, text_err = (sys.stdin.read() if a.input == "-" else Path(a.input).read_text(encoding="utf-8")), None
+    except (OSError, ValueError) as exc:
+        text, text_err = None, exc
+    with slot_file_locked(a.file):
+        return fill_locked(a, text, text_err)
+
+
+def fill_locked(a, text, text_err):
     data = load(a.file)
     slot = data["slots"].get(a.slot)
     if slot is None:
         raise SlotError(f"no slot {a.slot}: add it first")
     if slot["state"] == "licensed":
         raise SlotError(f"{a.slot} is licensed; it cannot be refilled")
-    text = sys.stdin.read() if a.input == "-" else Path(a.input).read_text(encoding="utf-8")
+    if text_err is not None:
+        raise text_err
     avoid = [] if a.keep_avoided else data.get("style", {}).get("avoid", []) + (slot_style(data, slot)[1] or {}).get("avoid", [])
     dropped = []
     try:
@@ -830,6 +914,7 @@ def cmd_list(a):
         print(f"{sid:<{w}}  {s['state']:<8}  {what}  crop {crop['x']:g}/{crop['y']:g} x{crop['zoom']:g}")
 
 
+@under_slot_lock
 def cmd_curate(a):
     """keep, unkeep, remove, restore: the same change the page's buttons make, through the same code."""
     data = load(a.file)
@@ -846,6 +931,7 @@ def cmd_curate(a):
           f"{sum(1 for c in s['candidates'] if c.get('kept'))} kept, {len(s.get('removed', []))} removed")
 
 
+@under_slot_lock
 def cmd_accept(a):
     data = load(a.file)
     s = data["slots"].get(a.slot)
@@ -877,6 +963,7 @@ def parse_filter(item):
     return key, (vals if len(vals) > 1 else vals[0] if vals else raw)
 
 
+@under_slot_lock
 def cmd_style(a):
     """The site-wide note: words to avoid for every fill, and the aim (a note only). Looks are named styles now."""
     if a.look or a.clear_look or a.medium is not None or a.words is not None or a.filter or a.unfilter:
@@ -1053,6 +1140,13 @@ def cmd_styles(a):
         for pid, body in PRESETS.items():
             print(f"{pid:<18} {body['kind']:<13} " + json.dumps(body, ensure_ascii=False))
         return
+    if act == "list":
+        return styles_run(a, act)
+    with slot_file_locked(a.file):
+        return styles_run(a, act)
+
+
+def styles_run(a, act):
     data = load(a.file)
     styles, defaults = style_book(data)
     if act == "list":
@@ -2318,7 +2412,7 @@ class Watcher:
             if st.st_size == 0 or now - prev[1] < self.settle:
                 continue
             try:
-                with self.lock:
+                with self.lock, slot_file_locked(self.path):
                     fresh = load(self.path)
                     slot = fresh["slots"].get(sid)
                     if not slot or slot["state"] not in ("locked", "accepted") or not slot["candidates"] or chosen(slot)["id"] != chosen(s)["id"]:
@@ -2549,7 +2643,7 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
             if body is None:
                 return
             try:
-                with lock:
+                with lock, slot_file_locked(path):
                     data = load(path)
                     skipped = styles_post(data, body)
                     save(path, data)
@@ -2571,7 +2665,7 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
             if body is None:
                 return
             try:
-                with lock:
+                with lock, slot_file_locked(path):
                     data = load(path)
                     if route == "/api/license/opened":
                         if not isinstance(body, dict) or set(body) != {"slots"}:
@@ -2627,7 +2721,7 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
                     return self.send(400, {"ok": False, "error": "the file did not arrive whole"})
                 if not magic_ok(ext, head):
                     return self.send(415, {"ok": False, "error": f"that is not a real {ext[1:].upper()} image"})
-                with lock:
+                with lock, slot_file_locked(path):
                     data = load(path)
                     slot = data["slots"].get(slot_id)
                     if slot is None:
@@ -2741,7 +2835,7 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
                 return self.send(413, {"ok": False, "error": "body missing or too large"})
             try:
                 body = json.loads(self.rfile.read(length).decode("utf-8"))
-                with lock:
+                with lock, slot_file_locked(path):
                     data = load(path)
                     slot = data["slots"].get(m.group(1))
                     if slot is None:
@@ -2893,6 +2987,11 @@ def with_history(data, qdir):
 
 def note_search(path, req, fields):
     """Add this answered request to the slot's search history (newest first, MAX_SEARCHES kept)."""
+    with slot_file_locked(path):
+        note_search_locked(path, req, fields)
+
+
+def note_search_locked(path, req, fields):
     data = load(path)
     slot = data["slots"].get(fields["slot"])
     if slot is None:
@@ -3082,6 +3181,13 @@ def cmd_swap_watch(a, root, dest_dir):
 
 
 def cmd_project(a):
+    if a.clear or a.name:
+        with slot_file_locked(a.file):
+            return project_run(a)
+    return project_run(a)
+
+
+def project_run(a):
     data = load(a.file)
     root = project_root(a)
     if a.clear and a.name:
@@ -3099,10 +3205,16 @@ def cmd_project(a):
 
 
 def cmd_swap(a):
-    data = load(a.file)
+    load(a.file)
     root, dest_dir = swap_paths(a)
     if a.watch:
         return cmd_swap_watch(a, root, dest_dir)
+    with slot_file_locked(a.file):
+        return swap_once(a, root, dest_dir)
+
+
+def swap_once(a, root, dest_dir):
+    data = load(a.file)
     if a.slot:
         s = data["slots"].get(a.slot)
         if s is None:
@@ -3195,12 +3307,13 @@ def parser():
     sub.add_parser("init", parents=[common]).set_defaults(fn=cmd_init)
     s = sub.add_parser("add", parents=[common])
     s.add_argument("slot")
-    s.add_argument("--where", required=True)
-    s.add_argument("--query", required=True)
-    s.add_argument("--type", default="photo", help="photo, illustration, infographic, video (older files say photos)")
-    s.add_argument("--filters", default="{}", help="JSON object")
+    s.add_argument("--where")
+    s.add_argument("--query")
+    s.add_argument("--type", help="photo (the default), illustration, infographic, video (older files say photos)")
+    s.add_argument("--filters", help="JSON object")
     s.add_argument("--selector", help="the CSS path of the element on the page this slot came from")
     s.add_argument("--page", help="the page path the element is on")
+    s.add_argument("--update", action="store_true", help="change only the given fields of a slot that exists (an existing id is refused without it)")
     s.set_defaults(fn=cmd_add)
     s = sub.add_parser("fill", parents=[common])
     s.add_argument("slot")
