@@ -1631,9 +1631,10 @@ class SearchInBrowser(unittest.TestCase):
     def test_14_adding_rows_eases_the_drawer_to_its_end(self):
         self.ensure()
         self.kind("photo")
-        self.trace_check(self.settle_trace("T.q('#asp-root [data-kind=\"illustration\"]').click()"), "photo to illustration", False)
+        # photo and illustration panes can come out the same height; infographic has fewer rows, so the drawer moves
+        self.trace_check(self.settle_trace("T.q('#asp-root [data-kind=\"infographic\"]').click()"), "photo to infographic", False)
         self.wait(0.4)
-        self.trace_check(self.settle_trace("T.q('#asp-root [data-kind=\"photo\"]').click()"), "illustration to photo", True)
+        self.trace_check(self.settle_trace("T.q('#asp-root [data-kind=\"photo\"]').click()"), "infographic to photo", True)
 
 
     # ---- part B3: pills start from the style, a style resets them, extra criteria, the lock guard
@@ -1805,6 +1806,33 @@ class SearchInBrowser(unittest.TestCase):
             time.sleep(1.3)
             self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-exp').style.height)"), "auto", f"the drawer did not settle after a second change {gap} ms in")
         self.assertEqual(self.js("JSON.stringify(window.__live)"), 0, "a transitionend listener leaked on the drawer")
+
+    def test_23_the_chosen_kind_shows_and_each_label_sits_on_its_control_s_first_line(self):
+        self.run_browser("set", "viewport", "1280", "900")
+        self.js("var x = T.q('#asp-root .asp-exp'); delete x.addEventListener; delete x.removeEventListener; '1'")
+        self.ensure()
+        measure = """JSON.stringify((function () {
+            function flat(list) { var r = []; list.forEach(function (k) { if (getComputedStyle(k).display === 'contents') r = r.concat(flat(Array.prototype.slice.call(k.children))); else r.push(k); }); return r; }
+            var kids = flat(Array.prototype.slice.call(T.q('#asp-root .asp-sform').children)), out = [];
+            for (var i = 0; i < kids.length - 1; i++) {
+              var l = kids[i]; if (!l.classList.contains('asp-sl')) continue;
+              var c = kids[i + 1], lr = l.getBoundingClientRect(), top, h;
+              if (c.classList.contains('asp-qbox')) { top = c.querySelector('.asp-qtx').getBoundingClientRect().top; h = 18; }
+              else if (c.classList.contains('asp-fld')) { var r = c.getBoundingClientRect(); top = r.top; h = r.height; }
+              else if (c.classList.contains('asp-cnote')) { top = c.getBoundingClientRect().top + parseFloat(getComputedStyle(c).paddingTop); h = 16; }
+              else { var f = c.querySelector('button,select,.asp-pill') || c, fr = f.getBoundingClientRect(); top = fr.top; h = fr.height; }
+              out.push([l.textContent.trim(), +((lr.top + lr.height / 2) - (top + h / 2)).toFixed(1)]);
+            }
+            var on = T.q('#asp-root [data-kind][aria-checked="true"]'), off = T.q('#asp-root [data-kind][aria-checked="false"]');
+            return {rows: out, on: on && getComputedStyle(on).backgroundColor, off: off && getComputedStyle(off).backgroundColor};
+        })())"""
+        for kind in ("photo", "illustration", "infographic", "photo"):
+            self.js("T.q('#asp-root [data-kind=\"" + kind + "\"]').click(); '1'"); self.wait(1.0)
+            m = self.js(measure)
+            self.assertNotEqual(m["on"], m["off"], f"{kind}: the chosen kind should look chosen")
+            self.assertNotEqual(m["on"], "rgba(0, 0, 0, 0)", kind)
+            bad = [r for r in m["rows"] if abs(r[1]) > 0.75]
+            self.assertEqual(bad, [], f"{kind}: labels off their control's first line (px): {m['rows']}")
 
 
 @unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")

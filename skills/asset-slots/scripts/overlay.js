@@ -175,7 +175,7 @@
     '#asp-root input[type="range"]:disabled{opacity:.35;cursor:not-allowed}',
     '#asp-root .asp-seg{display:inline-flex;gap:2px;padding:2px;border-radius:7px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair)}',
     '#asp-root .asp-seg button{height:22px;padding:0 9px;border-radius:5px;color:var(--ink2);font-size:12px;font-weight:500;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease}',
-    '#asp-root .asp-seg button[aria-pressed="true"]{background:rgba(238,241,245,.16);color:#fff}',
+    '#asp-root .asp-seg button[aria-pressed="true"],#asp-root .asp-seg button[aria-checked="true"]{background:rgba(238,241,245,.16);color:#fff}',
     '#asp-root .asp-swi{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:24px;color:var(--ink2);font-size:12px;border-radius:6px}',
     '#asp-root .asp-trk{position:relative;flex:none;width:26px;height:16px;border-radius:999px;background:rgba(238,241,245,.18);transition:background-color 160ms ease}',
     '#asp-root .asp-trk::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:#EEF1F5;box-shadow:0 1px 2px rgba(0,0,0,.4);transition:transform 180ms var(--ease-out),background-color 160ms ease}',
@@ -265,7 +265,7 @@
     '#asp-root .asp-corner[data-bad="1"]{color:#FFD7D7;box-shadow:0 0 0 1px rgba(255,140,140,.5)}',
     '@media (hover:hover) and (pointer:fine){',
     '#asp-root .asp-b:hover:not([aria-pressed="true"]):not([aria-expanded="true"]),#asp-root .asp-ib:hover:not(:disabled):not([aria-pressed="true"]),#asp-root .asp-tx:hover:not([aria-pressed="true"]){background:var(--hov);color:#fff}',
-    '#asp-root .asp-seg button:hover:not([aria-pressed="true"]){color:#fff}',
+    '#asp-root .asp-seg button:hover:not([aria-pressed="true"]):not([aria-checked="true"]){color:#fff}',
     '#asp-root .asp-env:hover{background:#CBBB72}',
     '#asp-root .asp-env:hover svg{transform:translate(1px,-1px)}',
     '}',
@@ -296,8 +296,10 @@
     '#asp-root{--warn:#E8A15A}',
     '#asp-root .asp-sch{display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:0 20px;width:min(696px,calc(100vw - 48px))}',
     '#asp-root .asp-sform{display:grid;grid-template-columns:76px minmax(0,1fr);gap:12px;align-items:start;min-width:0}',
-    '#asp-root .asp-sl{padding-top:5px;color:var(--mute);line-height:16px}',
-    '#asp-root .asp-sl.asp-c{padding-top:8px}',
+    '#asp-root .asp-sl{display:flex;align-items:center;min-height:26px;color:var(--mute);line-height:16px}',
+    '#asp-root .asp-sl.asp-lf{min-height:32px}',
+    '#asp-root .asp-sl.asp-lq{min-height:18px;margin-top:10px}',
+    '#asp-root .asp-sl.asp-lp{min-height:22px}',
     '#asp-root .asp-sbr{padding-right:10px}',
     '#asp-root .asp-sin{flex:1;min-width:0;height:30px;border:0;padding:0;background:transparent;font-size:12px;color:var(--ink)}',
     '#asp-root .asp-sin::placeholder{color:var(--mute);opacity:1}',
@@ -330,7 +332,7 @@
     '#asp-root .asp-pill{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;background:transparent;box-shadow:inset 0 0 0 1px rgba(238,241,245,.2);color:var(--ink2);font-size:12px;font-weight:500;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease,box-shadow 120ms ease}',
     '#asp-root .asp-pill[aria-pressed="true"]{background:rgba(238,241,245,.16);box-shadow:inset 0 0 0 1px rgba(238,241,245,.4);color:#fff}',
     '#asp-root .asp-pill:disabled{opacity:.4}',
-    '#asp-root .asp-cnote{padding-top:5px;color:var(--mute);line-height:16px}',
+    '#asp-root .asp-cnote{padding-top:3px;color:var(--mute);line-height:16px}',
     '@media (hover:hover) and (pointer:fine){#asp-root .asp-pill:hover:not([aria-pressed="true"]):not(:disabled){color:#fff}}',
     '#asp-root .asp-sside{display:flex;flex-direction:column;gap:8px;padding-left:20px;border-left:1px solid var(--hair);min-width:0}',
     '#asp-root .asp-sside .asp-btn{width:100%;height:32px}',
@@ -338,7 +340,7 @@
     '#asp-root .asp-btn.asp-pri{background:#EEF1F5;color:#1B1E23;box-shadow:none}',
     '#asp-root .asp-hist{display:flex;flex-direction:column;gap:4px;margin-top:6px;min-width:0}',
     '#asp-root .asp-hist[hidden]{display:none}',
-    '#asp-root .asp-hh{padding-top:0}',
+    '#asp-root .asp-hh{min-height:0;padding-top:0}',
     '#asp-root .asp-hl{display:flex;flex-direction:column;gap:2px;max-height:132px;overflow-y:auto}',
     '#asp-root .asp-he{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;min-width:0;padding:5px 8px;border-radius:7px;background:transparent;text-align:left;color:var(--ink);transition:background-color 120ms ease}',
     '#asp-root .asp-he:disabled{opacity:.45;cursor:not-allowed}',
@@ -347,7 +349,7 @@
     '#asp-root .asp-hm{display:block;color:var(--mute);font-size:11px}',
     '#asp-root .asp-snote{margin:auto 0 0;padding-top:8px;color:var(--mute);font-size:11px;line-height:1.4}',
     '@media (hover:hover) and (pointer:fine){#asp-root .asp-btn.asp-pri:hover:not([aria-disabled="true"]){background:#fff}}',
-    '@media (max-width:640px){#asp-root .asp-sch{width:auto;grid-template-columns:minmax(0,1fr)}#asp-root .asp-sform{grid-template-columns:minmax(0,1fr);gap:6px}#asp-root .asp-sl,#asp-root .asp-sl.asp-c{padding-top:6px}#asp-root .asp-sside{padding:14px 0 0;margin-top:14px;border-left:0;border-top:1px solid var(--hair)}#asp-root .asp-sin{font-size:16px}#asp-root .asp-sel{max-width:none}}',
+    '@media (max-width:640px){#asp-root .asp-sch{width:auto;grid-template-columns:minmax(0,1fr)}#asp-root .asp-sform{grid-template-columns:minmax(0,1fr);gap:6px}#asp-root .asp-sl,#asp-root .asp-sl.asp-lf,#asp-root .asp-sl.asp-lq,#asp-root .asp-sl.asp-lp{min-height:0;margin-top:0;padding-top:6px}#asp-root .asp-sside{padding:14px 0 0;margin-top:14px;border-left:0;border-top:1px solid var(--hair)}#asp-root .asp-sin{font-size:16px}#asp-root .asp-sel{max-width:none}}',
     '#asp-root .asp-pane :disabled{cursor:not-allowed}',
     '#asp-root .asp-pane .asp-ib:disabled,#asp-root .asp-pane .asp-tx:disabled,#asp-root .asp-pane .asp-swi:disabled,#asp-root .asp-pane .asp-seg button:disabled,#asp-root .asp-pane .asp-sws button:disabled{opacity:.4}',
     '#asp-root .asp-frow{display:flex;align-items:center;gap:8px;height:40px;padding:5px 5px 5px 11px}',
@@ -794,9 +796,9 @@
       var seg = KINDS3.map(function (k) { return '<button type="button" role="radio" data-kind="' + k[0] + '" aria-checked="false" tabindex="-1">' + k[1] + '</button>'; }).join('');
       return '<div class="asp-sch"><div class="asp-sform">' +
         '<span class="asp-sl" id="asp-skl">Kind</span><div class="asp-line" data-r><div class="asp-seg" role="radiogroup" aria-labelledby="asp-skl">' + seg + '</div>' + info(TIP_KIND) + '</div>' +
-        '<label class="asp-sl asp-c" for="asp-sin">This image</label><div class="asp-fld asp-sbr" data-r><input class="asp-sin" id="asp-sin" type="text" autocomplete="off" spellcheck="false" placeholder="Say what this image shows"><span class="asp-snum" data-tip="Characters used of the brief limit"></span></div>' +
+        '<label class="asp-sl asp-lf" for="asp-sin">This image</label><div class="asp-fld asp-sbr" data-r><input class="asp-sin" id="asp-sin" type="text" autocomplete="off" spellcheck="false" placeholder="Say what this image shows"><span class="asp-snum" data-tip="Characters used of the brief limit"></span></div>' +
         '<label class="asp-sl" for="asp-ssel">Style</label><div data-r><div class="asp-line"><select class="asp-sel" id="asp-ssel"></select><span class="asp-avoid"></span></div><div class="asp-chips"></div></div>' +
-        '<span class="asp-sl asp-c">Searching for</span><div class="asp-qbox" data-r><div class="asp-qtx" aria-live="polite"></div><div class="asp-meter"><i></i></div>' +
+        '<span class="asp-sl asp-lq">Searching for</span><div class="asp-qbox" data-r><div class="asp-qtx" aria-live="polite"></div><div class="asp-meter"><i></i></div>' +
         '<div class="asp-leg"><span><em></em>Yours</span><span><u></u>From the style</span><span class="asp-grow"></span><span class="asp-slen"></span></div><div class="asp-swarn" hidden></div></div>' +
         '<div class="asp-crit"></div>' +
         '</div><div class="asp-sside"><div class="asp-sst" data-r hidden></div>' +
@@ -2549,7 +2551,7 @@
     return b;
   }
   function critRow(box, label, pills) {
-    var l = document.createElement('span'); l.className = 'asp-sl'; l.textContent = label;
+    var l = document.createElement('span'); l.className = 'asp-sl asp-lp'; l.textContent = label;
     var d = document.createElement('div'); d.className = 'asp-pills'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', label);
     pills.forEach(function (b) { d.appendChild(b); });
     box.appendChild(l); box.appendChild(d);
@@ -2570,7 +2572,7 @@
       });
       critRow(box, 'Sort', (SEARCH.styles.sorts || []).map(function (x) { return pill(x.label, { sort: x.id }); }));
       if (bools.length) critRow(box, 'Only', bools.map(function (c) { return pill(critLabel(c.name), { crit: c.name, val: 'on' }); }));
-      if (CRIT_NOTE[k]) { var l = document.createElement('span'); l.className = 'asp-sl'; l.textContent = 'Colour'; var n = document.createElement('span'); n.className = 'asp-cnote'; n.textContent = CRIT_NOTE[k]; box.appendChild(l); box.appendChild(n); }
+      if (CRIT_NOTE[k]) { var l = document.createElement('span'); l.className = 'asp-sl asp-lp'; l.textContent = 'Colour'; var n = document.createElement('span'); n.className = 'asp-cnote'; n.textContent = CRIT_NOTE[k]; box.appendChild(l); box.appendChild(n); }
     }
     var now = critNow(id), srt = sortNow(id) || 'relevance', lk = slots[id].state !== 'draft', kinds = {};
     specs.forEach(function (c) { kinds[c.name] = c.type; });
