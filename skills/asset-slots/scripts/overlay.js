@@ -53,7 +53,7 @@
   var E = {};              // id -> entry on this page {el, id, kind, mbox, hud, img, t}
   var seen = new WeakSet();
   var active = null, tool = null, compare = false, leaveTimer = 0;
-  var gen = 0, endTimer = 0, endHandler = null;
+  var gen = 0, endTimer = 0, endHandler = null, leaving = 0;   // leaving: the gen of a tool switch whose old pane is still fading or whose drawer is closing
   var saveTimer = 0, pending = {};
   var SW = [['#23272E', 'Charcoal'], ['#1B1E23', 'Warm dark'], ['#C1B065', 'Gold'], ['#98873D', 'Gold edge'], ['#FFFFFF', 'White'], ['#EFF0F2', 'Surface']];
   var HEXRE = /^#[0-9A-Fa-f]{6}$/;
@@ -517,7 +517,8 @@
     '#asp-root .asp-fixed{display:inline-flex;align-items:center;gap:7px;align-self:start;height:30px;padding:0 11px 0 9px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair);color:var(--mute);cursor:default}',
     '#asp-root .asp-fixed svg{width:15px;height:15px}',
     '#asp-root .asp-spills{display:grid;gap:12px}',
-    '#asp-root .asp-sact{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}',
+    '#asp-root .asp-sact{display:flex;gap:8px;flex-wrap:nowrap;margin-top:2px}',
+    '#asp-root .asp-sact [data-sa="rm"]{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',   /* the confirm text never wraps the row (a wrap would step the height) */
     '#asp-root .asp-sact .asp-lbb{height:32px}',
     '#asp-root .asp-sact [aria-disabled="true"]{opacity:.45;cursor:default}',
     '#asp-root .asp-sdanger{background:transparent;box-shadow:inset 0 0 0 1px rgba(240,160,160,.4);color:#F0A0A0}',
@@ -976,6 +977,10 @@
     return hh;
   }
   function animateHeight(to, dur, ease, my, done) {
+    // this call is the animation that runs last, so it is the one that must settle the drawer: a resize started
+    // while the caller was preparing (a pane redraw calling softReflow) has bumped gen since the caller read it,
+    // and with the stale value fin would return early and leave the drawer at a fixed height
+    my = gen;
     // an animation still running is replaced: drop its listener and timer, or its stale handler would later
     // remove this one's and the drawer would never settle back to auto
     if (endHandler) { exp.removeEventListener('transitionend', endHandler); endHandler = null; }
@@ -1068,11 +1073,14 @@
       ripple();
       if (opts.kbd) focusFirst();
     } else if (!next) {
+      leaving = my;
       fadeOut(my);
-      animateHeight(0, DUR.close, EASE_OUT, my, hideExp);
+      animateHeight(0, DUR.close, EASE_OUT, my, function () { leaving = 0; hideExp(); });
     } else {
       showExp();
+      leaving = my;
       fadeOut(my, function () {
+        leaving = 0;
         renderPane(next);
         keepInView(expIn.getBoundingClientRect().height);
         animateHeight(expIn.getBoundingClientRect().height, DUR.swap, EASE_DRAWER, my, settle);
@@ -1303,7 +1311,13 @@
   }
   function undo() {
     var s = slots[active]; if (!s || s.state !== 'draft' || !(s.removed || []).length) return;
-    var c = ms(active), ids = c.undo && c.undo.length ? c.undo.pop() : [s.removed[s.removed.length - 1]];
+    var c = ms(active);
+    if (!(c.undo && c.undo.length)) {   /* after a reload the stack is empty: the helper knows the whole last removal */
+      send(active, { restore_last: true }, true);
+      sr.textContent = 'Last removal restored';
+      return;
+    }
+    var ids = c.undo.pop();
     restoreIds(ids.filter(function (i) { return s.removed.indexOf(i) > -1; }), false);
   }
   function restoreAll() { var s = slots[active]; if (s && s.state === 'draft' && (s.removed || []).length) restoreIds(s.removed.slice(), true); }
@@ -2514,7 +2528,8 @@
   }
   /* a change in the drawer's content: ease its height to the new natural height, as the tone sections do */
   function reflow(fn) {
-    if (reduce.matches || !exp.offsetHeight) { fn(); exp.style.height = 'auto'; return; }
+    var mid = leaving && leaving === gen;           // a tool switch is fading its old pane: it carries the height
+    if (reduce.matches || !exp.offsetHeight || mid) { fn(); if (!mid) exp.style.height = 'auto'; return; }
     var my = ++gen;
     freeze();
     fn();
@@ -2681,7 +2696,7 @@
   }
   var searchEl = function (sel) { return q(sel, expIn); };
   function softReflow(fn) {
-    if (reduce.matches || !exp.offsetHeight) { fn(); return; }
+    if (reduce.matches || !exp.offsetHeight || (leaving && leaving === gen)) { fn(); return; }   // mid-switch: the switch carries the height
     var my = ++gen, from = freeze();
     fn();
     var to = expIn.getBoundingClientRect().height;
@@ -2689,6 +2704,8 @@
     keepInView(to);
     animateHeight(to, DUR.resize, EASE_DRAWER, my, settle);
   }
+  /* tests only: the page sets window.__ASP_TEST__ before this file loads, to start height animations directly */
+  if (window.__ASP_TEST__) window.__aspTest = { animateHeight: animateHeight, softReflow: softReflow, settle: settle, expIn: function () { return expIn; }, gen: function () { return gen; } };
   function paintStyle(id) {
     paintPicker();
     var sel = searchEl('.asp-sel'); if (!sel) return;
@@ -3006,8 +3023,8 @@
     var d = styQ('[data-sa="def"]'), r = styQ('[data-sa="rm"]'), used = s.uses.linked > 0;
     d.textContent = s.default ? 'Default' : 'Make default'; d.setAttribute('aria-disabled', String(!!s.default)); d.dataset.on = s.default ? '1' : '0';
     d.dataset.tip = s.default ? 'This is the default ' + styKindName(s.kind).toLowerCase() + ' style' : 'Use this style for every ' + styKindName(s.kind).toLowerCase() + ' image that has no style of its own';
-    r.setAttribute('aria-disabled', String(used));
-    if (used) r.dataset.tip = 'Assign its images to another style first'; else r.dataset.tip = 'Remove this style';
+    r.dataset.n = String(s.uses.linked);
+    r.dataset.tip = used ? 'Remove this style: its ' + s.uses.linked + ' linked images go back to the default' : 'Remove this style';
     styQ('.asp-stk').textContent = styKindName(s.kind);
     styPaintImages(s);
     styPaintPills(s);
@@ -3100,14 +3117,15 @@
     stySend({ filters: ex });
   }
   function styRemove(btn) {
-    if (btn.getAttribute('aria-disabled') === 'true') return;
     if (btn.dataset.arm !== '1') {
-      btn.dataset.arm = '1'; btn.textContent = 'Remove it?';
+      var n = +btn.dataset.n || 0;
+      btn.dataset.arm = '1'; btn.textContent = n ? 'Remove? ' + n + ' to default' : 'Remove it?';
+      if (n) btn.dataset.tip = 'Click again to remove this style. Its ' + n + ' linked ' + (n === 1 ? 'image goes' : 'images go') + ' back to the default style.';
       clearTimeout(STY.armT); STY.armT = setTimeout(function () { btn.dataset.arm = '0'; btn.textContent = 'Remove'; }, 3000);
       return;
     }
     clearTimeout(STY.armT);
-    api('POST', '/api/styles', { action: 'remove', id: STY.id }).then(function (j) {
+    api('POST', '/api/styles', { action: 'remove', id: STY.id, unlink: true }).then(function (j) {
       styApply(j); STY.view = 'list'; STY.id = null; styPickOff();
       styEase(function () { styRenderList(); styQ('[data-v="edit"]').hidden = true; styQ('[data-v="list"]').hidden = false; dsc.scrollTop = 0; }, styQ('[data-v="list"]'));
     }, function (e) { btn.dataset.arm = '0'; btn.textContent = 'Remove'; styMsg(e.message, true); });
