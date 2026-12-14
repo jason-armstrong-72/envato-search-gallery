@@ -7,6 +7,13 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## Unreleased
+
+### Changed
+
+- Tests only: the helper test classes no longer re-run inherited tests. Shared setup moved into
+  `HelperBase` and `LiveLinkBase`, which hold no tests, so each test runs once (263 runs down to 181).
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's
