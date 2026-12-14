@@ -1397,6 +1397,14 @@ class SearchTool(LiveLink):
         self.assertRegex(s[0]["when"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
         slots.load(self.file)
 
+    def test_done_over_http_records_search_history_too(self):
+        code, j = self.post_req(brief="calm", style="cand")
+        self.call("GET", "/api/next?wait=0", headers=self.tok)
+        r, _ = self.call("POST", f"/api/requests/{j['request']['id']}/done", {"added": 4, "query": "calm office", "slot": "hero"}, self.tok)
+        self.assertEqual(r.status, 200)
+        s = self.data()["slots"]["hero"]["searches"]
+        self.assertEqual((s[0]["query"], s[0]["added"], s[0]["style"]), ("calm office", 4, "cand"))
+
     def test_done_without_a_style_records_the_resolved_one(self):
         code, j = self.post_req()
         self.done(j["request"]["id"])

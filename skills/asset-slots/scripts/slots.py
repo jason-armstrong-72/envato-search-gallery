@@ -2480,6 +2480,12 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
                 req = finish(qdir, rid, state, fields)
             except SlotError as exc:
                 return self.send(404 if "no request" in str(exc) else 409, {"ok": False, "error": str(exc)})
+            if state == "done":
+                try:
+                    with lock:
+                        note_search(path, req, fields)
+                except (SlotError, OSError) as exc:
+                    print(f"search history not saved: {exc}", flush=True)
             self.send(200, {"ok": True, "request": req})
 
         def do_GET(self):
