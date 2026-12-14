@@ -26,6 +26,12 @@
   `accepted` answers 409 for any change to `index`, `crop` or `look`, unless the same body sets `state` to
   `draft` (the unlock is applied first, then the other fields). A body that changes only `state` is fine.
   Licensed slots keep their own rule (crop and look only). The overlay disables every control while locked.
+- `kept` (per candidate, optional): `true` when the person kept it with the bookmark. Anything else is refused;
+  absent means not kept.
+- `removed` (per slot, optional): up to 300 item codes the person took out of this slot, oldest first. `fill`
+  and `fill --append` never bring one back (they say how many they skipped). The full record of each removed
+  candidate lives in `.envato-slots/removed.json` (0600, by slot: `{"at": position, "c": candidate}`), not in
+  the slot file, so the file stays small and Undo and Restore all work after a reload or a helper restart.
 - `palette` (top level, optional): up to 12 `#RRGGBB` colours the overlay offers as swatches for tint,
   shadows and highlights. Without it the overlay uses its own defaults.
 - `style` (top level, optional): the site-wide note, `{"avoid": ["halloween", "polygraph"], "aim": "calm"}`. Only
@@ -164,8 +170,10 @@ to override the slot's type) prints JSON, and `slots.py wait` adds the same thin
   its leading segments for at least half of them (and at least 2): one row of cards is one section.
 - `chosen`, `reuse`: the chosen candidate of the slot itself and of each neighbour that is locked, accepted or
   licensed, and its title words (lowercase, without stop words, numbers and generic stock words, at most 12).
-- `skip`: title words of the candidates before this slot's `index` (the ones the person stepped past) that
-  are not in a chosen title, at most 12. Empty until the slot is settled or the index has moved.
+- `kept`, `removedCount`: the titles of the slot's kept candidates, and how many were removed. Kept titles are the
+  strongest signal: their words come first in `reuse`, before the chosen titles' words.
+- `skip`: title words of the candidates the person removed from this slot (read from `.envato-slots/removed.json`)
+  that are not in `reuse`, at most 12. This replaces the old guess from the candidates before `index`.
 
 ## The helper
 
@@ -177,6 +185,13 @@ group by group (`{"scrim": {"angle": 90}}` changes only the angle). A body with 
 nothing. A **licensed** slot may still take `crop` and `look`, because they are only CSS on the
 licensed file, but never `index` or `state` (swap alone settles those): a body with either is refused
 whole. Files are written atomically with mode 0600.
+
+The same endpoint takes four lists of item codes (at most 60 each): `keep` and `unkeep` (set or clear `kept`),
+`remove` (out of `candidates`, into `removed` and the private record; `index` follows the candidate that was
+showing, or the next one left, else the last) and `restore` (back from the record, in their old places).
+Unknown ids are refused (400); removing every image is refused. A locked, accepted or licensed slot answers
+409 to all four, unless the same body sets `state` to `draft`. With `index` in the same body, `index` counts in
+the list as it will be. Command line mirrors: `slots.py keep|unkeep|remove SLOT ID...`, `restore SLOT ID...|--all`.
 
 `slots.py fill <slot> <file|-> --append` adds candidates (deduped by item code, at most 60 per slot)
 without touching the choice, crop, look or state, so more result pages can be fetched up front.

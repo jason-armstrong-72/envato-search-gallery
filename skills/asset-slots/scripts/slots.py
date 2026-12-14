@@ -10,6 +10,7 @@ licensed files. Standard library only (Python 3.8+).
                                                     the look per image type (medium, words, search filters)
     slots.py query "SCENE" --type illustration      2 or 3 wordings within 60 characters, with the look and filters
     slots.py context SLOT | --page P --selector S   search context for Claude: style, colours, tool, neighbours, words
+    slots.py keep|unkeep|remove SLOT ID...          mark kept, or take out of the slot (restore SLOT ID... | --all brings back)
     slots.py list                                   every slot, its state, chosen candidate and crop
     slots.py accept SLOT                            mark accepted and print the Envato link
     slots.py serve [--port N] [--origin URL]        local helper the dev overlay talks to (--watch: swap in downloads while
@@ -79,6 +80,10 @@ LISTEN_WINDOW = 75       # seconds a listener counts as listening after its last
 MAX_WAIT = 50            # longest single long-poll
 MAX_CANDIDATES = 60
 WHY = ("author", "series", "terms")   # why a candidate ranked first: a locked author, a locked series, a locked style term
+MAX_REMOVED = 300        # item codes a slot remembers as taken out
+REMOVED_FILE = "removed.json"   # in .envato-slots/: the full record of each removed candidate, by slot, so Undo works across reloads
+CURATE_OPS = ("keep", "unkeep", "remove", "restore")
+ITEM_CODE = re.compile(r"[A-Z0-9]{6,8}")
 STATES = ("draft", "locked", "accepted", "licensed")
 SETTABLE = ("draft", "locked", "accepted")
 SLOT_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -152,6 +157,8 @@ def check_candidate(c):
             raise SlotError(f"candidate {k} must be text")
     if "why" in c and c["why"] not in WHY:
         raise SlotError(f"candidate why must be one of {', '.join(WHY)}")
+    if "kept" in c and c["kept"] is not True:
+        raise SlotError("candidate kept must be true (leave it out for not kept)")
 
 
 def check_crop(crop):
@@ -598,6 +605,11 @@ def validate(data):
             check_candidate(c)
         if len({c["id"] for c in cands}) != len(cands):
             raise SlotError(f"slot {sid}: duplicate candidate")
+        if "removed" in s:
+            rem = s["removed"]
+            if (not isinstance(rem, list) or len(rem) > MAX_REMOVED or len(set(map(str, rem))) != len(rem)
+                    or not all(isinstance(r, str) and ITEM_CODE.fullmatch(r) for r in rem)):
+                raise SlotError(f"slot {sid}: removed must be a list of at most {MAX_REMOVED} different item codes")
         idx = s.get("index")
         if isinstance(idx, bool) or not isinstance(idx, int) or not 0 <= idx <= max(0, len(cands) - 1):
             raise SlotError(f"slot {sid}: index out of range")
@@ -738,6 +750,13 @@ def cmd_fill(a):
         raise SlotError(f"could not read that input: {exc}")
     if dropped:
         print(f"{a.slot}: dropped {len(dropped)} for a word to avoid ({', '.join(sorted({w for _, ws in dropped for w in ws}))})")
+    gone = set(slot.get("removed", []))   # taken out of this slot by the person: never brought back
+    skipped = len([c for c in cands if c["id"] in gone])
+    cands = [c for c in cands if c["id"] not in gone]
+    if skipped:
+        print(f"{a.slot}: skipped {skipped} removed from this slot earlier")
+        if not cands:
+            raise SlotError(f"all {skipped} results were removed from {a.slot} earlier: search again with different words")
     note = ""
     if not a.no_rank and kind_of(slot["type"]) in KIND3:   # consistency order, after the avoid filter and the dedupe
         lock = collect_lock(data, kind_of(slot["type"]), a.slot, slot_style(data, slot)[0])   # this slot's own choice is left out: a refill must not move it
@@ -758,6 +777,10 @@ def cmd_fill(a):
         return
     keep = chosen(slot)
     ids = [c["id"] for c in cands]
+    was_kept = {c["id"] for c in slot["candidates"] if c.get("kept")}
+    for c in cands:
+        if c["id"] in was_kept:
+            c["kept"] = True
     if keep and keep["id"] in ids:
         slot["index"] = ids.index(keep["id"])
     else:
@@ -784,6 +807,22 @@ def cmd_list(a):
         if s["state"] == "licensed":
             what = s["file"]
         print(f"{sid:<{w}}  {s['state']:<8}  {what}  crop {crop['x']:g}/{crop['y']:g} x{crop['zoom']:g}")
+
+
+def cmd_curate(a):
+    """keep, unkeep, remove, restore: the same change the page's buttons make, through the same code."""
+    data = load(a.file)
+    if a.slot not in data["slots"]:
+        raise SlotError(f"no slot {a.slot}: add it first")
+    ids = list(a.ids)
+    if a.cmd == "restore" and a.all:
+        ids = list((read_removed(queue_dir(a.file)).get(a.slot) or {}))
+    if not ids:
+        raise SlotError(f"give at least one item code{' or --all' if a.cmd == 'restore' else ''}")
+    update_slot(a.file, data, a.slot, {a.cmd: ids})
+    s = data["slots"][a.slot]
+    print(f"{a.slot}: {a.cmd} {len(ids)}; {len(s['candidates'])} candidates, "
+          f"{sum(1 for c in s['candidates'] if c.get('kept'))} kept, {len(s.get('removed', []))} removed")
 
 
 def cmd_accept(a):
@@ -1441,7 +1480,8 @@ def neighbour_ids(slots_, page, selector, exclude=None):
     return out
 
 
-def search_context(data, slot_id=None, page="", selector="", kind=None):
+def search_context(data, slot_id=None, page="", selector="", kind=None, removed=()):
+    """`removed`: the titles of the candidates the person took out of this slot (from the private removed record)."""
     slots_ = data["slots"]
     own = slots_.get(slot_id) if slot_id else None
     if slot_id and own is None:
@@ -1458,18 +1498,19 @@ def search_context(data, slot_id=None, page="", selector="", kind=None):
         c = chosen(sl)
         if sl["state"] in LOCKED and c:
             picked.append((sid, c["title"]))
-    reuse = uniq(w for _, t in picked for w in title_words(t))
+    kept = [c["title"] for c in (own or {}).get("candidates", []) if c.get("kept")]   # the strongest signal: words first
+    reuse = uniq([w for t in kept for w in title_words(t)] + [w for _, t in picked for w in title_words(t)])
     skip = []
-    if own and (own["state"] in LOCKED or own["index"] > 0):
-        keep = set(title_words(" ".join(t for _, t in picked)))
-        passed = own["candidates"][:own["index"]]
-        skip = uniq(w for c in passed for w in title_words(c["title"]) if w not in keep)
+    if own and removed:
+        wanted = set(reuse)
+        skip = uniq(w for t in removed for w in title_words(t) if w not in wanted)
     sid, sbody, how = slot_style(data, own if own and kind_of(own.get("type")) == kind else None, kind)
     ctx = {"slot": slot_id, "page": page, "selector": selector, "type": kind, "tool": TOOLS.get(kind),
            "style": style, "colors": colours, "colorFilter": [c for c in colours if c not in NEUTRAL],
            "neighbours": [{"slot": sid, "state": slots_[sid]["state"], "title": (chosen(slots_[sid]) or {}).get("title")
                            if slots_[sid]["state"] in LOCKED else None} for sid in neighbours],
-           "chosen": [{"slot": sid, "title": t} for sid, t in picked], "reuse": reuse, "skip": skip, "limits": LIMITS}
+           "chosen": [{"slot": sid, "title": t} for sid, t in picked], "reuse": reuse, "skip": skip, "kept": kept,
+           "removedCount": len((own or {}).get("removed", [])), "limits": LIMITS}
     if kind in KIND3:
         lock = collect_lock(data, kind, slot_id, sid)
         lock["filters"] = kind_filters(kind, sbody, lock["medium"])
@@ -1492,7 +1533,7 @@ def search_context(data, slot_id=None, page="", selector="", kind=None):
 def cmd_context(a):
     data = load(a.file)
     if a.slot:
-        ctx = search_context(data, a.slot, kind=a.type)
+        ctx = search_context(data, a.slot, kind=a.type, removed=removed_titles(a.file, a.slot))
     elif a.page and a.selector:
         ctx = search_context(data, None, a.page, a.selector, a.type)
     else:
@@ -1502,19 +1543,103 @@ def cmd_context(a):
 
 # ---- the helper the overlay talks to ---------------------------------------------------------
 
-def apply_update(slot, body):
+def read_removed(qdir):
+    """{slot id: {item code: {"at": position it had, "c": its candidate record}}} from .envato-slots/removed.json."""
+    try:
+        d = json.loads((Path(qdir) / REMOVED_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+def write_removed(qdir, store):
+    gallery_server.private_dir(qdir)
+    gallery_server.write_private(Path(qdir) / REMOVED_FILE, json.dumps(store, indent=1, ensure_ascii=False) + "\n")
+
+
+def removed_titles(slot_file, slot_id):
+    recs = read_removed(queue_dir(slot_file)).get(slot_id) or {}
+    return [r["c"].get("title", "") for r in recs.values() if isinstance(r, dict) and isinstance(r.get("c"), dict)]
+
+
+def _ids(v, what, pool=None):
+    if (not isinstance(v, list) or len(v) > MAX_CANDIDATES or len(set(map(str, v))) != len(v)
+            or not all(isinstance(i, str) and ITEM_CODE.fullmatch(i) for i in v)):
+        raise SlotError(f"{what} must be a list of at most {MAX_CANDIDATES} different item codes")
+    if pool is not None:
+        for i in v:
+            if i not in pool:
+                raise SlotError(f"{what}: {i} is not one of this slot's {'removed images' if what == 'restore' else 'candidates'}")
+    return v
+
+
+def curate(slot, body, records):
+    """keep, unkeep, remove, restore on one slot. Returns the new (candidates, removed, index) and changes
+    `records` (this slot's removed records) in place; the caller has checked the lock."""
+    cands = [dict(c) for c in slot["candidates"]]
+    removed = list(slot.get("removed", []))
+    cur = cands[slot["index"]]["id"] if cands else None
+    have = {c["id"] for c in cands}
+    ks, us = _ids(body.get("keep", []), "keep", have), _ids(body.get("unkeep", []), "unkeep", have)
+    rm, rs = _ids(body.get("remove", []), "remove", have), _ids(body.get("restore", []), "restore", set(records) | set(removed))
+    for i in rs:
+        if i not in records:
+            raise SlotError(f"restore: the record of {i} is gone, search again to find it")
+    if rm and len(rm) >= len(have | set(rs)):
+        raise SlotError("remove: keep at least one image in the slot")
+    for i in rs:   # back where it was, if there is room
+        if i in have:
+            continue
+        if len(cands) >= MAX_CANDIDATES:
+            raise SlotError(f"restore: a slot holds at most {MAX_CANDIDATES} images")
+        rec = records.pop(i)
+        check_candidate(rec["c"])
+        cands.insert(min(max(0, int(rec.get("at", len(cands)))), len(cands)), dict(rec["c"]))
+        have.add(i)
+        if i in removed:
+            removed.remove(i)
+    for c in cands:
+        if c["id"] in ks:
+            c["kept"] = True
+        elif c["id"] in us:
+            c.pop("kept", None)
+    old = [c["id"] for c in cands]
+    for i in rm:
+        pos = old.index(i)
+        c = next(x for x in cands if x["id"] == i)
+        records[i] = {"at": pos, "c": c}
+        if i in removed:
+            removed.remove(i)
+        removed.append(i)
+    cands = [c for c in cands if c["id"] not in rm]
+    for i in removed[:-MAX_REMOVED]:
+        records.pop(i, None)
+    removed = removed[-MAX_REMOVED:]
+    if cur in rm:   # the one showing went: the next one that is left, else the last
+        after = [i for i in old[old.index(cur) + 1:] if i not in rm]
+        idx = [c["id"] for c in cands].index(after[0]) if after else len(cands) - 1
+    else:
+        idx = [c["id"] for c in cands].index(cur) if cur else 0
+    return cands, removed, idx
+
+
+def apply_update(slot, body, records=None):
     """Apply a POSTed change to one slot in place. Raises SlotError.
 
     A licensed slot may still change its crop and look (they are CSS on the licensed file), but never
-    its index or state: those are settled by swap.
+    its index or state: those are settled by swap. keep, unkeep, remove and restore follow the lock like
+    index does; `records` is the slot's removed records (see read_removed), changed in place.
     """
-    if not isinstance(body, dict) or not body or set(body) - {"index", "crop", "state", "look"}:
-        raise SlotError("send an object with any of index, crop, state, look")
+    if not isinstance(body, dict) or not body or set(body) - {"index", "crop", "state", "look", *CURATE_OPS}:
+        raise SlotError("send an object with any of index, crop, state, look, keep, unkeep, remove, restore")
     if slot["state"] == "licensed" and set(body) & {"index", "state"}:
         raise SlotError("this slot is licensed: only its crop and look can change here")
-    if slot["state"] in ("locked", "accepted") and body.get("state") != "draft" and set(body) & {"index", "crop", "look"}:
+    ops = set(body) & set(CURATE_OPS)
+    if ops and slot["state"] == "licensed":
+        raise SlotLocked("this slot is licensed: its images can no longer be kept or removed")
+    if slot["state"] in ("locked", "accepted") and body.get("state") != "draft" and set(body) & {"index", "crop", "look", *CURATE_OPS}:
         raise SlotLocked(f"this slot is {slot['state']}: unlock it (send state draft, alone or with the change) to change its image, position or look")
-    if "index" in body:
+    if "index" in body and not ops:
         i = body["index"]
         if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(slot["candidates"]):
             raise SlotError("index out of range")
@@ -1525,8 +1650,19 @@ def apply_update(slot, body):
     if "state" in body and body["state"] not in SETTABLE:
         raise SlotError("state must be draft, locked or accepted: licensed is set only by swap")
     look = merge_look(slot.get("look"), body["look"]) if "look" in body else None
+    new = curate(slot, body, records if records is not None else {}) if ops else None
+    if new and "index" in body:   # with a list change, index counts in the list as it will be
+        i = body["index"]
+        if isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < len(new[0]):
+            raise SlotError("index out of range")
     if "state" in body:   # an unlock in the same request is applied first
         slot["state"] = body["state"]
+    if new:
+        slot["candidates"], slot["index"] = new[0], new[2]
+        if new[1]:
+            slot["removed"] = new[1]
+        else:
+            slot.pop("removed", None)
     if "index" in body:
         slot["index"] = body["index"]
     if "crop" in body:
@@ -1535,6 +1671,28 @@ def apply_update(slot, body):
         slot["state"] = body["state"]
     if look is not None:
         slot["look"] = look
+
+
+def update_slot(path, data, sid, body):
+    """apply_update with the removed records: reads them for a list change and writes them back with the slot file."""
+    slot = data["slots"][sid]
+    ops = set(body) & set(CURATE_OPS) if isinstance(body, dict) else set()
+    if not ops:
+        apply_update(slot, body)
+        save(path, data)
+        return
+    qdir = queue_dir(path)
+    with queue_locked(qdir):
+        store = read_removed(qdir)
+        records = store.setdefault(sid, {})
+        apply_update(slot, body, records)
+        for i in [i for i in records if i not in slot.get("removed", [])]:
+            del records[i]
+        if not records:
+            store.pop(sid, None)
+        save(path, data)
+        write_removed(qdir, store)
+
 
 # ---- the request queue: the page asks, Claude answers --------------------------------------------
 #
@@ -2235,8 +2393,7 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
                     slot = data["slots"].get(m.group(1))
                     if slot is None:
                         return self.send(404, {"ok": False, "error": "no such slot"})
-                    apply_update(slot, body)
-                    save(path, data)
+                    update_slot(path, data, m.group(1), body)
             except SlotLocked as exc:
                 return self.send(409, {"ok": False, "error": str(exc)})
             except (ValueError, UnicodeDecodeError, RecursionError) as exc:
@@ -2297,7 +2454,7 @@ def request_context(path, req):
     try:
         data = load(path)
         if req.get("action") == "more":
-            return search_context(data, req.get("slot"), kind=req.get("type"))
+            return search_context(data, req.get("slot"), kind=req.get("type"), removed=removed_titles(path, req.get("slot")))
         t = req.get("target") or {}
         return search_context(data, None, t.get("page", ""), t.get("selector", ""), req.get("type"))
     except SlotError as exc:
@@ -2637,6 +2794,13 @@ def parser():
     s.add_argument("--no-rank", action="store_true", help="keep the results in the order they came, no ranking by locked author or style terms")
     s.add_argument("--keep-avoided", action="store_true", help="keep results whose title holds a word from the style note's avoid list")
     s.set_defaults(fn=cmd_fill)
+    for name in CURATE_OPS:
+        s = sub.add_parser(name, parents=[common], help=f"{name} candidates of a slot by item code")
+        s.add_argument("slot")
+        s.add_argument("ids", nargs="*" if name == "restore" else "+", help="item codes (the id of a candidate)")
+        if name == "restore":
+            s.add_argument("--all", action="store_true", help="bring back everything removed from this slot")
+        s.set_defaults(fn=cmd_curate, cmd=name)
     s = sub.add_parser("style", parents=[common])
     s.add_argument("--aim", help="the look in a few words (at most 120 characters)")
     s.add_argument("--avoid", help="comma separated words or short phrases to keep out of results")

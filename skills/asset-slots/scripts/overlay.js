@@ -27,7 +27,7 @@
   var NS = 'http://www.w3.org/2000/svg';
 
   var slots = {};          // id -> slot as the helper has it
-  var E = {};              // id -> entry on this page {el, id, kind, mbox, hud, img, t, shown}
+  var E = {};              // id -> entry on this page {el, id, kind, mbox, hud, img, t}
   var seen = new WeakSet();
   var active = null, tool = null, compare = false, leaveTimer = 0;
   var gen = 0, endTimer = 0, endHandler = null;
@@ -46,7 +46,6 @@
   var TOOL_NAMES = { images: 'Images', position: 'Position', colour: 'Colour', scrim: 'Scrim', effects: 'Effects' };
   var EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)', EASE_DRAWER = 'cubic-bezier(0.32, 0.72, 0, 1)';
   var DUR = { open: 220, close: 200, swap: 240, resize: 200, out: 80, item: 140, stagger: 20 };
-  var PAGE = 6;            // candidates shown at a time
   var DRW = { open: 280, close: 240, swap: 200, fadeOut: 120, fadeIn: 180, row: 160, stagger: 30 };   // the side panel
   var DW = 360;            // the side panel's width, and how far it pushes the page
   var html = document.documentElement;
@@ -195,22 +194,58 @@
     '#asp-root .asp-tx[aria-pressed="true"]{background:var(--on);color:#fff}',
     '#asp-root .asp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px -4px 0 0;padding-top:8px;border-top:1px solid var(--hair);color:var(--mute)}',
     '#asp-root .asp-foot > span{display:inline-flex;align-items:center;min-width:0}',
-    '#asp-root .asp-thumbs{display:flex;gap:4px;margin:-3px;padding:3px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}',
-    '#asp-root .asp-thumbs::-webkit-scrollbar{display:none}',
-    '#asp-root .asp-thumbs.asp-ovf{-webkit-mask-image:linear-gradient(to right,transparent,#000 14px,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(to right,transparent,#000 14px,#000 calc(100% - 14px),transparent)}',
-    '#asp-root .asp-th,#asp-root .asp-more{position:relative;flex:0 0 auto;width:calc((100% - 24px) / 7);aspect-ratio:3/2;border-radius:5px;overflow:hidden;background:#2A2E35;box-shadow:0 0 0 1px var(--hair);transition:box-shadow 140ms ease,transform 120ms var(--ease-out)}',
-    '#asp-root .asp-th img{display:block;width:100%;height:100%;object-fit:cover;opacity:.72;transition:opacity 140ms ease}',
-    '#asp-root .asp-th:active:not(:disabled),#asp-root .asp-more:active{transform:scale(.95)}',
-    '#asp-root .asp-th[aria-pressed="true"]{box-shadow:0 0 0 1.5px var(--bg),0 0 0 3px #EEF1F5}',
-    '#asp-root .asp-th[aria-pressed="true"] img{opacity:1}',
-    '#asp-root .asp-th:disabled{cursor:not-allowed}',
-    '#asp-root .asp-th:disabled:not([aria-pressed="true"]) img{opacity:.3}',
-    '#asp-root .asp-more{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;background:transparent;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink2);font-size:11px;line-height:1}',
-    '#asp-root .asp-more svg{width:14px;height:14px}',
+    '#asp-root .asp-hd{margin-bottom:8px}',
+    '#asp-root .asp-cnt{font-weight:600;font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-seg .asp-nm{margin-left:4px;color:var(--mute);font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-height:clamp(132px,calc(100vh - 300px),272px);margin:-3px;padding:3px;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(238,241,245,.2) transparent}',
+    '#asp-root .asp-tile{position:relative;aspect-ratio:3/2;border-radius:7px}',
+    '#asp-root .asp-try{position:absolute;inset:0;display:block;width:100%;border-radius:7px;overflow:hidden;background:#2A2E35;box-shadow:0 0 0 1px rgba(255,255,255,.1);transition:box-shadow 140ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-try img{display:block;width:100%;height:100%;object-fit:cover}',
+    '#asp-root .asp-try:active:not(:disabled){transform:scale(.97)}',
+    '#asp-root .asp-try:disabled:not([aria-pressed="true"]) img{opacity:.3}',
+    '#asp-root .asp-tile[data-on="1"] .asp-try{box-shadow:0 0 0 1.5px var(--bg),0 0 0 3px #EEF1F5}',
+    '#asp-root .asp-rsn{position:absolute;left:4px;bottom:4px;max-width:calc(100% - 28px);padding:2px 6px;border-radius:999px;background:rgba(27,30,35,.82);color:#EEF1F5;font-size:10px;font-weight:500;line-height:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}',
+    '#asp-root .asp-onp{position:absolute;right:4px;bottom:4px;display:none;align-items:center;justify-content:center;padding:2px 4px;border-radius:999px;background:#EEF1F5;color:#1B1E23;pointer-events:none}',
+    '#asp-root .asp-onp svg{width:11px;height:11px;stroke-width:2}',
+    '#asp-root .asp-tile[data-on="1"] .asp-onp{display:inline-flex}',
+    '#asp-root .asp-tact{position:absolute;top:4px;display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;background:rgba(27,30,35,.86);color:#EEF1F5;box-shadow:0 0 0 1px rgba(238,241,245,.14);transition:opacity 120ms ease,background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-tact::after{content:"";position:absolute;inset:-4px}',
+    '#asp-root .asp-tact svg{width:14px;height:14px;stroke-width:1.75}',
+    '#asp-root .asp-tact:active:not(:disabled){transform:scale(.96)}',
+    '#asp-root .asp-tact:disabled{opacity:.4}',
+    '#asp-root .asp-pin{right:4px}',
+    '#asp-root .asp-pin svg{transition:fill-opacity 140ms ease}',
+    '#asp-root .asp-pin[aria-pressed="true"]{background:#EEF1F5;color:#1B1E23}',
+    '#asp-root .asp-pin[aria-pressed="true"] svg{fill:currentColor}',
+    '#asp-root .asp-x{left:4px;opacity:0}',
+    '#asp-root .asp-tile:focus-within .asp-x{opacity:1}',
+    '#asp-root .asp-x:disabled{opacity:0}',
+    '#asp-root .asp-tile:focus-within .asp-x:disabled,#asp-root .asp-tile:hover .asp-x:disabled{opacity:.4}',
+    '#asp-root .asp-empty{grid-column:1/-1;padding:28px 12px;color:var(--mute);text-align:center}',
+    '#asp-root .asp-empty b{display:block;margin-bottom:2px;color:var(--ink2);font-weight:500}',
+    '#asp-root .asp-rml{gap:2px;margin:2px -4px 0 0;color:var(--mute)}',
+    '#asp-root .asp-rmt{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
+    '#asp-root .asp-rml b{color:var(--ink2);font-weight:500}',
+    '#asp-root .asp-rml .asp-tx{display:inline-flex;align-items:center;gap:5px;flex:none}',
+    '#asp-root .asp-rml .asp-tx svg{width:14px;height:14px}',
+    '#asp-root .asp-rml .asp-tx:disabled{opacity:.4}',
+    '#asp-root .asp-kf{display:flex;align-items:center;gap:8px;margin-top:8px;padding-top:10px;border-top:1px solid var(--hair)}',
+    '#asp-root .asp-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:28px;padding:0 11px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-size:12px;font-weight:600;white-space:nowrap;transition:background-color 120ms ease,box-shadow 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-btn svg{width:15px;height:15px}',
+    '#asp-root .asp-btn:active:not([aria-disabled="true"]){transform:scale(.96)}',
+    '#asp-root .asp-btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed}',
+    '#asp-root .asp-btn[aria-expanded="true"]{background:var(--on);box-shadow:inset 0 0 0 1px rgba(238,241,245,.34)}',
+    '@media (hover:hover) and (pointer:fine){',
+    '#asp-root .asp-tile:hover .asp-x{opacity:1}',
+    '#asp-root .asp-tact:hover:not(:disabled){background:#EEF1F5;color:#1B1E23}',
+    '#asp-root .asp-btn:hover:not([aria-disabled="true"]){background:var(--hov);box-shadow:inset 0 0 0 1px rgba(238,241,245,.24)}',
+    '}',
+    '@media (hover:none){#asp-root .asp-x{opacity:1}}',
+    '@media (prefers-reduced-motion:reduce){#asp-root .asp-try:active,#asp-root .asp-tact:active,#asp-root .asp-btn:active{transform:none!important}}',
+    '@media (max-width:640px){#asp-root .asp-grid{max-height:none}#asp-root .asp-tact{width:28px;height:28px}#asp-root .asp-x{opacity:1}#asp-root .asp-x:disabled{opacity:.4}}',
     '#asp-root .asp-capl{display:flex;align-items:center;gap:8px;height:26px;margin-top:8px}',
-    '#asp-root .asp-capt{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink2);opacity:0;transition:opacity 120ms ease}',
+    '#asp-root .asp-capt{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--ink2)}',
     '#asp-root .asp-capt b{color:var(--ink);font-weight:500}',
-    '#asp-root .asp-capt.asp-on{opacity:1}',
     '#asp-root .asp-nav{display:flex;align-items:center;flex:none;margin-right:-4px}',
     '#asp-root .asp-n{min-width:52px;text-align:center;color:var(--ink2);font-variant-numeric:tabular-nums}',
     '#asp-root .asp-scr{display:flex;align-items:center;gap:16px}',
@@ -232,13 +267,11 @@
     '#asp-root .asp-seg button:hover:not([aria-pressed="true"]){color:#fff}',
     '#asp-root .asp-env:hover{background:#CBBB72}',
     '#asp-root .asp-env:hover svg{transform:translate(1px,-1px)}',
-    '#asp-root .asp-th:hover:not(:disabled) img{opacity:1}',
-    '#asp-root .asp-more:hover{color:#fff;box-shadow:inset 0 0 0 1px rgba(238,241,245,.28)}',
     '}',
     '@media (prefers-reduced-motion:reduce){',
     '#asp-root .asp-strip,#asp-root .asp-strip[data-state]{transform:none!important;transition:opacity 140ms linear!important}',
     '#asp-root .asp-shk,#asp-root .asp-trk::after{transition:none}',
-    '#asp-root .asp-b:active,#asp-root .asp-ib:active,#asp-root .asp-th:active,#asp-root .asp-more:active,#asp-root .asp-env:active{transform:none!important}',
+    '#asp-root .asp-b:active,#asp-root .asp-ib:active,#asp-root .asp-env:active{transform:none!important}',
     '#asp-root .asp-env[data-dl="1"] .asp-dot{animation:none}',
     '}',
     '@media (max-width:640px){',
@@ -259,7 +292,7 @@
     '}',
     '#asp-root .asp-lockn{margin:0 0 8px;color:var(--mute)}',
     '#asp-root .asp-pane :disabled{cursor:not-allowed}',
-    '#asp-root .asp-pane .asp-ib:disabled,#asp-root .asp-pane .asp-tx:disabled,#asp-root .asp-pane .asp-swi:disabled,#asp-root .asp-pane .asp-seg button:disabled,#asp-root .asp-pane .asp-sws button:disabled,#asp-root .asp-pane .asp-more:disabled{opacity:.4}',
+    '#asp-root .asp-pane .asp-ib:disabled,#asp-root .asp-pane .asp-tx:disabled,#asp-root .asp-pane .asp-swi:disabled,#asp-root .asp-pane .asp-seg button:disabled,#asp-root .asp-pane .asp-sws button:disabled{opacity:.4}',
     '#asp-root .asp-frow{display:flex;align-items:center;gap:8px;height:40px;padding:5px 5px 5px 11px}',
     '#asp-root .asp-frow > svg{width:16px;height:16px;color:var(--ink2)}',
     '#asp-root .asp-ft{color:var(--ink);font-weight:600}',
@@ -292,15 +325,12 @@
     '#asp-root .asp-qn span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
     '#asp-root .asp-qn b{color:var(--ink2);font-weight:500}',
     '#asp-root .asp-typ{margin-top:10px}',
-    '#asp-root .asp-more[aria-expanded="true"]{color:#fff;box-shadow:inset 0 0 0 1px rgba(238,241,245,.34);background:var(--fill)}',
-    '#asp-root .asp-more[aria-disabled="true"]{opacity:.45;cursor:default}',
     '#asp-root .asp-conn{position:relative;flex:none;width:6px;height:6px;border-radius:50%;background:#6B717A;transition:background-color 200ms ease,box-shadow 200ms ease}',
     '#asp-root[data-conn="on"] .asp-conn{background:#6FC49A;box-shadow:0 0 0 3px rgba(111,196,154,.14)}',
     '#asp-root .asp-fld .asp-conn::after{content:"";position:absolute;inset:-7px}',
     '#asp-root .asp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}',
     '@media (hover:hover) and (pointer:fine){',
     '#asp-root .asp-send:hover{background:#fff}',
-    '#asp-root .asp-more[aria-disabled="true"]:hover{color:var(--ink2);box-shadow:inset 0 0 0 1px var(--line)}',
     '}',
     '@media (prefers-reduced-motion:reduce){',
     '#asp-root .asp-ind[data-ph="search"]::before{animation:asp-pulse 1.4s ease-in-out infinite}',
@@ -318,7 +348,6 @@
     '#asp-root .asp-fbox{position:fixed;z-index:0;pointer-events:none;outline:1.5px dashed rgba(46,125,230,.55);outline-offset:3px;border-radius:2px}',
     '#asp-root .asp-stat[data-bad="1"]{box-shadow:inset 0 0 0 1px rgba(255,140,140,.45)}',
     '#asp-root .asp-stat[data-bad="1"] > svg{color:#FF9B9B}',
-    '#asp-root .asp-more span{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:clip}',
     '@media (hover:hover) and (pointer:fine){#asp-root .asp-fchip:hover{background:#2A2E35}#asp-root .asp-fchip{width:28px;height:28px;padding:0;gap:0;justify-content:center}#asp-root .asp-fchip svg{width:15px;height:15px}#asp-root .asp-fchip .asp-ibl{display:none}}',
     '@media (hover:hover) and (pointer:fine){#asp-root .asp-info:hover{color:#fff}}',
     '@media (prefers-reduced-motion:reduce){#asp-root .asp-fchip{animation:none}}',
@@ -672,6 +701,9 @@
     prev: '<svg viewBox="0 0 24 24"><path d="M14.5 6.5L9 12l5.5 5.5"/></svg>',
     next: '<svg viewBox="0 0 24 24"><path d="M9.5 6.5L15 12l-5.5 5.5"/></svg>',
     plus: '<svg viewBox="0 0 24 24"><path d="M12 5.5v13M5.5 12h13"/></svg>',
+    pin: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4h10v16l-5-3.500L7 20z"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.500-6 9-6 9 6 9 6-3.500 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.500"/></svg>',
+    undo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h7a4.500 4.500 0 0 1 0 9H9"/><path d="m11 5-3 3 3 3"/></svg>',
     flip: '<svg viewBox="0 0 24 24"><path d="M12 3.5v17" stroke-dasharray="1.5 2.5"/><path d="M9 7.5L4 17h5z"/><path d="M15 7.5l5 9.5h-5z"/></svg>'
   };
   var rng = function (k, label, min, max, step) { return '<div class="asp-c" data-r><div class="asp-ch"><span>' + label + '</span><output data-o="' + k + '"></output></div><input type="range" data-k="' + k + '" min="' + min + '" max="' + max + '" step="' + (step || 1) + '" aria-label="' + label + '"></div>'; };
@@ -687,10 +719,18 @@
 
   var PANES = {
     images: function () {
-      return '<div class="asp-thumbs"></div><div class="asp-fr" data-r hidden></div>' +
-        '<div class="asp-capl" data-r><span class="asp-capt" aria-live="polite"></span><div class="asp-nav">' +
-        '<button type="button" class="asp-ib" data-act="prev" aria-label="Previous image">' + I.prev + '</button><span class="asp-n"></span>' +
-        '<button type="button" class="asp-ib" data-act="next" aria-label="Next image">' + I.next + '</button></div></div>';
+      var f = function (k, label) { return '<button type="button" data-flt="' + k + '" aria-pressed="false">' + label + '<span class="asp-nm"></span></button>'; };
+      return '<div class="asp-line asp-hd" data-r><b class="asp-cnt"></b>' + info(TIP_INFO) + '<span class="asp-grow"></span>' +
+        '<span class="asp-seg" role="group" aria-label="Show">' + f('all', 'All') + f('kept', 'Kept') + f('rest', 'Not kept') + '</span></div>' +
+        '<div class="asp-grid" role="list" aria-label="Images for this slot"><div class="asp-empty" hidden><b></b><span></span></div></div><div class="asp-fr" data-r hidden></div>' +
+        '<div class="asp-line asp-capl" data-r><span class="asp-capt asp-grow"></span><span class="asp-nav">' +
+        '<button type="button" class="asp-ib" data-act="prev" data-tip="Previous image" aria-label="Previous image">' + I.prev + '</button><span class="asp-n"></span>' +
+        '<button type="button" class="asp-ib" data-act="next" data-tip="Next image" aria-label="Next image">' + I.next + '</button></span></div>' +
+        '<div class="asp-line asp-rml" data-r><span class="asp-rmt asp-grow" data-tip="' + TIP_REMOVED + '"></span>' +
+        '<button type="button" class="asp-tx" data-act="undo" data-tip="Put back the last removal (Z)">' + I.undo + 'Undo</button>' +
+        '<button type="button" class="asp-tx" data-act="restoreall" data-tip="Put back every removed image">Restore all</button></div>' +
+        '<div class="asp-kf" data-r><button type="button" class="asp-btn" data-act="clear" aria-disabled="true"><span class="asp-clr"></span></button><span class="asp-grow"></span>' +
+        '<button type="button" class="asp-btn" data-act="more" aria-expanded="false" aria-controls="asp-exp">' + I.search + 'Search again</button></div>';
     },
     position: function () {
       return '<div class="asp-g">' + rng('zoom', 'Zoom', 100, 300, 5) + rng('radius', 'Radius', 0, 48, 1) + '</div>' +
@@ -733,14 +773,9 @@
     });
     p.querySelectorAll('[data-sw]').forEach(function (b) { b.style.background = b.dataset.sw; });
     p.querySelectorAll('[data-when]').forEach(function (el) { el.hidden = t.tone !== el.dataset.when; });
-    p.querySelectorAll('[data-pick]').forEach(function (b) { b.setAttribute('aria-pressed', String(+b.dataset.pick === s.index)); b.disabled = !draft; });
-    var n = q('.asp-n', p);
-    if (n) {
-      n.textContent = (s.index + 1) + ' of ' + s.candidates.length;
-      p.querySelectorAll('[data-act="prev"],[data-act="next"]').forEach(function (b) { b.disabled = !draft || s.candidates.length < 2; });
-    }
+    if (gridEl()) { syncGrid(); refreshCurate(); }
     var locked = !draft;
-    p.querySelectorAll('input[data-k],[data-set],[data-act="reset"],[data-act="scrimoff"],.asp-more').forEach(function (b) { b.disabled = locked; });
+    p.querySelectorAll('input[data-k],[data-set],[data-act="reset"],[data-act="scrimoff"]').forEach(function (b) { b.disabled = locked; });
     var ln = q('.asp-lockn', p); if (ln) ln.hidden = !locked;
     var dial = q('.asp-dial', p);
     if (dial) {
@@ -767,7 +802,7 @@
     exp.setAttribute('aria-label', TOOL_NAMES[name]);
     if (name === 'images') buildThumbs();
     syncPane();
-    if (name === 'images') scrollThumb(false);
+    if (name === 'images' && curC(slots[active])) scrollToTile(curC(slots[active]).id, false);
   }
   function showExp() { exp.style.visibility = 'visible'; exp.inert = false; }
   function hideExp() { exp.style.transition = 'none'; exp.style.height = '0px'; exp.style.visibility = 'hidden'; exp.inert = true; expIn.textContent = ''; }
@@ -872,63 +907,135 @@
     shown.forEach(function (el) { ripple(el.children); });
   }
 
-  /* ---------- images: thumbnails, hover caption, more ---------- */
-  var capEl = function () { return q('.asp-capt', expIn); };
-  var capTimer = 0, noting = false;
-  function makeThumb(c, i) {
-    var b = document.createElement('button');
-    b.type = 'button'; b.className = 'asp-th'; b.dataset.pick = String(i); b.setAttribute('data-r', '');
-    b.setAttribute('aria-label', 'Image ' + (i + 1) + ': ' + c.title + (c.author ? ' by ' + c.author : ''));
-    var im = document.createElement('img');
-    im.referrerPolicy = 'no-referrer'; im.alt = ''; im.draggable = false; im.setAttribute('src', c.img);
-    b.appendChild(im);
-    return b;
+  /* ---------- images: the shortlist ----------
+     Click a thumbnail to try it on the page. The bookmark keeps it; the X takes it out of this slot. Clear the rest takes out
+     everything not kept. A removal is one request to the helper, which keeps the full record privately so Undo and Restore all
+     work after a reload. Every change that adds, hides or removes tiles goes through curateChange: the tiles glide to their new
+     places and the drawer's height eases to its new natural height, so nothing steps after the motion stops. */
+  var WHYTXT = { author: 'Same author', series: 'Matches style', terms: 'Matches style' };
+  var TIP_INFO = 'Click an image to try it on the page. The bookmark keeps it. Clear the rest removes everything you have not kept.';
+  var TIP_REMOVED = 'Removed images are hidden from this slot only and never come back in a later search. Undo brings them back.';
+  var capHover = null;
+  var gridEl = function () { return q('.asp-grid', expIn); };
+  var tileEl = function (id) { var g = gridEl(); return g && q('.asp-tile[data-id="' + id + '"]', g); };
+  var byId = function (s, id) { for (var i = 0; i < s.candidates.length; i++) if (s.candidates[i].id === id) return s.candidates[i]; return null; };
+  var curC = function (s) { return s.candidates[s.index] || null; };
+  var inFilter = function (c) { var f = ms(active).flt; return f === 'all' || (f === 'kept') === !!c.kept; };
+  var shownIn = function (s) { return s.candidates.filter(inFilter); };
+  function tally(s) { var k = 0; s.candidates.forEach(function (c) { if (c.kept) k++; }); return { all: s.candidates.length, kept: k, rest: s.candidates.length - k }; }
+  function makeTile(c) {
+    var d = h('<div class="asp-tile" role="listitem" data-r><button type="button" class="asp-try" aria-pressed="false" tabindex="-1"><img alt="" draggable="false"></button>' +
+      '<span class="asp-onp" aria-hidden="true">' + I.eye + '</span><span class="asp-rsn" hidden></span>' +
+      '<button type="button" class="asp-tact asp-pin" aria-pressed="false" tabindex="-1" data-tip="Keep (K)">' + I.pin + '</button>' +
+      '<button type="button" class="asp-tact asp-x" tabindex="-1" data-tip="Remove from this slot (Delete)">' + I.x + '</button></div>');
+    d.dataset.id = c.id;
+    var im = q('img', d); im.referrerPolicy = 'no-referrer'; im.setAttribute('src', c.img);
+    return d;
   }
-  function moreTile() {
-    var b = document.createElement('button');
-    b.type = 'button'; b.className = 'asp-more'; b.dataset.act = 'more'; b.setAttribute('data-r', '');
-    b.appendChild(h(I.plus));
-    b.appendChild(document.createElement('span'));
-    return b;
+  function syncTile(d, c, s) {
+    var on = curC(s) === c, lk = s.state !== 'draft', who = c.title + (c.author ? ' by ' + c.author : '');
+    d.dataset.on = on ? '1' : '0'; d.dataset.kept = c.kept ? '1' : '0';
+    var t = q('.asp-try', d), rs = q('.asp-rsn', d), pin = q('.asp-pin', d), x = q('.asp-x', d);
+    t.setAttribute('aria-pressed', String(on)); t.disabled = lk;
+    t.setAttribute('aria-label', who + (c.why && WHYTXT[c.why] ? ', ' + WHYTXT[c.why].toLowerCase() : '') + (on ? ', showing on the page' : ''));
+    rs.hidden = !(c.why && WHYTXT[c.why]); rs.textContent = rs.hidden ? '' : WHYTXT[c.why];
+    pin.setAttribute('aria-pressed', String(!!c.kept)); pin.disabled = lk;
+    pin.setAttribute('aria-label', 'Keep ' + who); pin.dataset.tip = c.kept ? 'Kept (K to undo)' : 'Keep (K)';
+    x.setAttribute('aria-label', 'Remove ' + who);
+    x.disabled = lk || s.candidates.length < 2;
+    x.dataset.tip = s.candidates.length < 2 ? 'Keep at least one image in the slot' : 'Remove from this slot (Delete)';
   }
-  /* "N more" while fetched candidates are still hidden; once all are shown the same tile becomes Find more */
-  function labelMore(tile) {
-    var s = slots[active], left = s.candidates.length - E[active].shown, n = Math.min(PAGE, left), c = ms(active);
-    tile.replaceChild(h(left > 0 ? I.plus : I.search), tile.firstChild);
-    tile.lastChild.textContent = left > 0 ? n + ' more' : 'Find';
-    tile.setAttribute('aria-label', left > 0 ? 'Show ' + n + ' more images' : 'Find more: ask Claude for more images');
-    if (left > 0) tile.removeAttribute('aria-expanded'); else tile.setAttribute('aria-expanded', String(c.fr === 'field'));
-    tile.setAttribute('aria-disabled', String(left <= 0 && c.fr === 'status'));
+  /* the tiles follow the slot's candidates: new ones made, gone ones dropped, the order kept, the filter applied */
+  function syncGrid() {
+    var s = slots[active], g = gridEl(), have = {}, want = {};
+    Array.prototype.forEach.call(g.querySelectorAll('.asp-tile'), function (d) { have[d.dataset.id] = d; });
+    s.candidates.forEach(function (c) { want[c.id] = 1; });
+    Object.keys(have).forEach(function (id) { if (!want[id]) have[id].remove(); });
+    var prev = null;
+    s.candidates.forEach(function (c) {
+      var d = have[c.id] || makeTile(c), ref = prev ? prev.nextSibling : g.firstChild;
+      if (d !== ref) g.insertBefore(d, ref);
+      d.hidden = !inFilter(c);
+      syncTile(d, c, s);
+      prev = d;
+    });
+    rove();
   }
-  function buildThumbs() {
-    var box = q('.asp-thumbs', expIn), s = slots[active], e = E[active];
-    e.shown = Math.min(s.candidates.length, Math.max(e.shown, Math.ceil((s.index + 1) / PAGE) * PAGE));
-    for (var i = 0; i < e.shown; i++) box.appendChild(makeThumb(s.candidates[i], i));
-    var tile = moreTile(); box.appendChild(tile); labelMore(tile);
-    renderFr();
+  /* one tab stop for the grid: the tile that has focus, else the one showing, else the first */
+  function rove(id) {
+    var g = gridEl(); if (!g) return;
+    var s = slots[active], tiles = Array.prototype.filter.call(g.querySelectorAll('.asp-tile'), function (d) { return !d.hidden; });
+    var f = document.activeElement && document.activeElement.closest ? document.activeElement.closest('.asp-tile') : null;
+    var at = (id && tileEl(id)) || (f && !f.hidden && f) || (curC(s) && tileEl(curC(s).id)) || tiles[0];
+    if (at && at.hidden) at = tiles[0];
+    Array.prototype.forEach.call(g.querySelectorAll('.asp-tile'), function (d) {
+      Array.prototype.forEach.call(d.querySelectorAll('button'), function (b) { b.tabIndex = d === at ? 0 : -1; });
+    });
   }
-  function showCap(th) {
-    var c = capEl(); if (!c || noting) return;
-    var it = slots[active].candidates[+th.dataset.pick];
+  function scrollToTile(id, smooth) {
+    var g = gridEl(), d = tileEl(id);
+    if (!g || !d || d.hidden) return;
+    var tr = d.getBoundingClientRect(), gr = g.getBoundingClientRect(), y = g.scrollTop;
+    if (tr.top < gr.top + 3) y += tr.top - gr.top - 3; else if (tr.bottom > gr.bottom - 3) y += tr.bottom - gr.bottom + 3; else return;
+    g.scrollTo({ top: y, behavior: smooth && !reduce.matches ? 'smooth' : 'auto' });
+  }
+  function paintCap() {
+    var c = capEl(), s = slots[active]; if (!c) return;
+    if (capHover && s.candidates.indexOf(capHover) < 0) capHover = null;   // the one under the pointer was just removed
+    var it = capHover || curC(s);
     c.textContent = '';
+    if (!it) return;
     var b = document.createElement('b'); b.textContent = it.title;
     c.appendChild(b); c.appendChild(document.createTextNode(it.author ? ' by ' + it.author : ''));
-    c.classList.add('asp-on');
   }
-  function hideCap(force) { var c = capEl(); if (!c || (noting && !force)) return; c.classList.remove('asp-on'); if (force) { noting = false; clearTimeout(capTimer); } }
-  function note(text) {
-    var c = capEl(); if (!c) return;
-    noting = true; clearTimeout(capTimer);
-    c.textContent = text; c.classList.add('asp-on');
-    capTimer = setTimeout(function () { noting = false; c.classList.remove('asp-on'); }, 2600);
+  var capEl = function () { return q('.asp-capt', expIn); };
+  function showCap(th) { capHover = byId(slots[active], th.dataset.id); paintCap(); }
+  function hideCap(force) { if (!capHover && !force) return; capHover = null; if (active && capEl()) paintCap(); }
+  /* every number, label and disabled state in the drawer, from the slot */
+  function refreshCurate() {
+    var s = slots[active], t = tally(s), c = ms(active), lk = s.state !== 'draft', sh = shownIn(s), cc = curC(s);
+    var cnt = q('.asp-cnt', expIn); if (!cnt) return;
+    cnt.textContent = t.kept + ' kept of ' + t.all;
+    Array.prototype.forEach.call(expIn.querySelectorAll('[data-flt]'), function (b) {
+      b.setAttribute('aria-pressed', String(b.dataset.flt === c.flt)); q('.asp-nm', b).textContent = String(t[b.dataset.flt]);
+    });
+    var cl = q('[data-act="clear"]', expIn), none = t.kept === 0, off = lk || none || t.rest === 0;
+    q('.asp-clr', cl).textContent = 'Clear the rest (' + t.rest + ')';
+    cl.setAttribute('aria-disabled', String(off));
+    cl.dataset.tip = lk ? 'Unlock this image to remove images' : none ? 'Keep at least one image first' : t.rest === 0 ? 'Everything here is kept' : 'Removes every image you have not kept. Undo brings them back';
+    var ag = q('[data-act="more"]', expIn);
+    ag.setAttribute('aria-expanded', String(c.fr === 'field')); ag.setAttribute('aria-disabled', String(lk || c.fr === 'status'));
+    ag.dataset.tip = lk ? 'Unlock this image to search again' : 'Ask Claude for more images';
+    paintCap();
+    var at = cc ? sh.indexOf(cc) + 1 : 0, n = q('.asp-n', expIn);
+    n.textContent = at + ' of ' + sh.length;
+    expIn.querySelectorAll('[data-act="prev"],[data-act="next"]').forEach(function (b) { b.disabled = lk || sh.length < 1 || (sh.length < 2 && at === 1); });
+    var rm = (s.removed || []).length, last = c.undo && c.undo.length ? c.undo[c.undo.length - 1].length : 1, rt = q('.asp-rmt', expIn);
+    rt.textContent = '';
+    if (rm) { var b = document.createElement('b'); b.textContent = rm + ' removed'; rt.appendChild(b); rt.appendChild(document.createTextNode(' from this slot')); } else rt.textContent = 'Nothing removed';
+    q('[data-act="undo"]', expIn).disabled = lk || !rm;
+    q('[data-act="restoreall"]', expIn).disabled = lk || rm <= last;
+    var em = q('.asp-empty', expIn);
+    em.hidden = sh.length > 0;
+    if (!sh.length) { q('b', em).textContent = c.flt === 'kept' ? 'Nothing kept yet' : 'Nothing left to sort'; em.lastChild.textContent = c.flt === 'kept' ? 'Use the bookmark on an image, or press K.' : 'Every image is kept.'; }
   }
-  function scrollThumb(smooth) {
-    var box = q('.asp-thumbs', expIn), th = box && q('[data-pick="' + slots[active].index + '"]', box);
-    if (!th) return;
-    box.classList.toggle('asp-ovf', box.scrollWidth > box.clientWidth + 1);
-    var l = th.offsetLeft - box.offsetLeft, r = l + th.offsetWidth, x = box.scrollLeft;
-    if (l < x + 3) x = l - 3; else if (r > x + box.clientWidth - 3) x = r - box.clientWidth + 3;
-    box.scrollTo({ left: x, behavior: smooth && !reduce.matches ? 'smooth' : 'auto' });
+  function buildThumbs() { syncGrid(); renderFr(); }
+  /* tiles glide to their new places (FLIP); the drawer's height eases from the old to the new natural height */
+  function curateChange(fn) {
+    var g = gridEl();
+    reflow(function () {
+      var first = new Map(), kids = Array.prototype.slice.call(g.children);
+      kids.forEach(function (k) { first.set(k, k.getBoundingClientRect()); });
+      fn();
+      if (reduce.matches) return;
+      Array.prototype.forEach.call(g.children, function (k) {
+        var f = first.get(k), l = k.getBoundingClientRect();
+        if (!l.width) return;
+        if (!f || !f.width) { if (k.classList.contains('asp-tile')) k.animate([{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: EASE_OUT }); return; }
+        var dx = f.left - l.left, dy = f.top - l.top;
+        if (dx || dy) k.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'none' }], { duration: 220, easing: EASE_OUT });
+      });
+    });
   }
   function copyText(text) {
     var fallback = function () {
@@ -939,25 +1046,111 @@
     };
     try { navigator.clipboard.writeText(text).catch(fallback); } catch (x) { fallback(); }
   }
+  /* "Search again" opens today's Find more field: it asks Claude for more candidates, which simply join the grid */
   function more() {
     if (slots[active].state !== 'draft') return;
-    var e = E[active], s = slots[active], box = q('.asp-thumbs', expIn), tile = q('.asp-more', box);
-    if (e.shown < s.candidates.length) {
-      var start = e.shown, added = [];
-      e.shown = Math.min(s.candidates.length, start + PAGE);
-      for (var i = start; i < e.shown; i++) { var th = makeThumb(s.candidates[i], i); box.insertBefore(th, tile); added.push(th); }
-      labelMore(tile);
-      syncPane();
-      ripple(added);
-      box.classList.toggle('asp-ovf', box.scrollWidth > box.clientWidth + 1);
-      box.scrollTo({ left: added[0].offsetLeft - box.offsetLeft - 3, behavior: reduce.matches ? 'auto' : 'smooth' });
-      return;
-    }
     var c = ms(active);
     if (c.fr === 'status') return;
     c.fr = c.fr === 'field' ? 'none' : 'field';
-    reflow(function () { renderFr(); labelMore(tile); });
+    reflow(function () { renderFr(); refreshCurate(); });
     if (c.fr === 'field') { var inp = q('.asp-in', expIn); if (inp) inp.focus({ preventScroll: true }); }
+  }
+  function setFilter(f) {
+    var c = ms(active); if (c.flt === f) return;
+    c.flt = f;
+    curateChange(function () { syncGrid(); refreshCurate(); });
+    var cc = curC(slots[active]); if (cc && inFilter(cc)) scrollToTile(cc.id, false);
+  }
+  function toggleKeep(id, focusNext) {
+    var s = slots[active]; if (s.state !== 'draft') return;
+    var c = byId(s, id); if (!c) return;
+    if (c.kept) delete c.kept; else c.kept = true;
+    send(active, c.kept ? { keep: [id] } : { unkeep: [id] });
+    sr.textContent = c.kept ? 'Kept' : 'Not kept';
+    var hide = !inFilter(c), nx = hide ? nextShown(id) : null;
+    if (hide) curateChange(function () { syncGrid(); refreshCurate(); }); else { syncGrid(); refreshCurate(); }
+    if (hide && nx && focusNext) focusTile(nx);
+  }
+  function nextShown(id) {
+    var g = gridEl(), tiles = Array.prototype.filter.call(g.querySelectorAll('.asp-tile'), function (d) { return !d.hidden; });
+    var i = tiles.indexOf(tileEl(id));
+    var n = tiles[i + 1] || tiles[i - 1];
+    return n ? n.dataset.id : null;
+  }
+  function focusTile(id, sel) { var d = tileEl(id); if (!d) return; rove(id); var b = q(sel || '.asp-try', d); if (b) b.focus({ preventScroll: true }); scrollToTile(id, true); }
+  /* take these out of the slot. The one showing moves to the next that is left (else the last), as the helper does */
+  function removeIds(ids, focusNext) {
+    var s = slots[active]; if (s.state !== 'draft') return;
+    ids = ids.filter(function (id) { return byId(s, id); });
+    if (!ids.length) return;
+    if (ids.length >= s.candidates.length) { sr.textContent = 'Keep at least one image in the slot'; return; }
+    var old = s.candidates.map(function (c) { return c.id; }), cur = curC(s).id, moved = ids.indexOf(cur) > -1;
+    var nxId = focusNext || null;
+    s.candidates = s.candidates.filter(function (c) { return ids.indexOf(c.id) < 0; });
+    s.removed = (s.removed || []).concat(ids);
+    var left = s.candidates.map(function (c) { return c.id; }), idx;
+    if (moved) {
+      var after = old.slice(old.indexOf(cur) + 1).filter(function (id) { return ids.indexOf(id) < 0; });
+      idx = after.length ? left.indexOf(after[0]) : left.length - 1;
+    } else idx = left.indexOf(cur);
+    s.index = idx;
+    var c = ms(active); (c.undo = c.undo || []).push(ids);
+    send(active, { remove: ids });
+    sr.textContent = ids.length + (ids.length === 1 ? ' image removed' : ' images removed');
+    curateChange(function () { syncGrid(); refreshCurate(); });
+    if (moved) { draw(active); renderStrip(); renderList(); }
+    if (nxId && tileEl(nxId)) focusTile(nxId);
+    renderList();
+  }
+  function clearRest() {
+    var s = slots[active];
+    if (s.state !== 'draft' || !tally(s).kept) return;
+    var ids = s.candidates.filter(function (c) { return !c.kept; }).map(function (c) { return c.id; });
+    if (!ids.length) return;
+    removeIds(ids);
+    var u = q('[data-act="undo"]', expIn); if (u && !u.disabled) u.focus({ preventScroll: true });
+  }
+  /* put them back: the helper holds the records, so the answer is the slot as it now is */
+  function restoreIds(ids, all) {
+    var s = slots[active]; if (s.state !== 'draft' || !ids.length) return;
+    var id = active, c = ms(id);
+    if (all) c.undo = [];
+    send(id, { restore: ids }, true);
+    sr.textContent = ids.length + (ids.length === 1 ? ' image restored' : ' images restored');
+  }
+  function undo() {
+    var s = slots[active]; if (!s || s.state !== 'draft' || !(s.removed || []).length) return;
+    var c = ms(active), ids = c.undo && c.undo.length ? c.undo.pop() : [s.removed[s.removed.length - 1]];
+    restoreIds(ids.filter(function (i) { return s.removed.indexOf(i) > -1; }), false);
+  }
+  function restoreAll() { var s = slots[active]; if (s && s.state === 'draft' && (s.removed || []).length) restoreIds(s.removed.slice(), true); }
+  /* the slot as the helper has it: used after a restore, and to recover when a save did not go through */
+  function adopt(id, n) {
+    var s = slots[id]; if (!s || !n || !Array.isArray(n.candidates)) return;
+    s.candidates = n.candidates; s.removed = n.removed || []; s.index = Math.min(Math.max(0, n.index || 0), Math.max(0, n.candidates.length - 1));
+    if (E[id]) draw(id);
+    if (active === id) {
+      renderStrip(); renderList();
+      if (tool === 'images' && gridEl()) {
+        curateChange(function () { syncGrid(); refreshCurate(); });
+        var cc = curC(s); if (cc) scrollToTile(cc.id, false);
+      }
+    }
+  }
+  /* one image to try: set it, and show it */
+  function tryId(id) {
+    var s = slots[active]; if (s.state !== 'draft') return;
+    var i = s.candidates.indexOf(byId(s, id)); if (i < 0) return;
+    pick(i);
+  }
+  /* previous and next walk the images the filter shows */
+  function stepShown(d) {
+    var s = slots[active], sh = shownIn(s); if (!sh.length) return;
+    var cc = curC(s), i = sh.indexOf(cc), n;
+    if (i > -1) n = sh[(i + d + sh.length) % sh.length];
+    else if (d > 0) n = sh.filter(function (c) { return s.candidates.indexOf(c) > s.index; })[0] || sh[0];
+    else { var bef = sh.filter(function (c) { return s.candidates.indexOf(c) < s.index; }); n = bef.length ? bef[bef.length - 1] : sh[sh.length - 1]; }
+    pick(s.candidates.indexOf(n));
   }
 
   /* ---------- open and close the strip ---------- */
@@ -1011,16 +1204,35 @@
     clearTimeout(saveTimer);
     saveTimer = setTimeout(flush, 300);
   }
+  /* saves go one after another per slot, so a keep or a remove never overtakes the index sent just before it */
+  var chain = {}, busy = {};
+  function post(id, body, thenSlot) {
+    var done = function () { busy[id] = Math.max(0, (busy[id] || 1) - 1); };
+    busy[id] = (busy[id] || 0) + 1;
+    chain[id] = (chain[id] || Promise.resolve()).then(function () {
+      return fetch(BASE + '/api/slots/' + encodeURIComponent(id), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      }).then(function (r) { return r.json().then(function (j) { return [r.ok, j]; }); });
+    }).then(function (res) {
+      done();
+      if (!res[0] || !res[1].ok) throw new Error(res[1] && res[1].error || 'not saved');
+      status('');
+      if (thenSlot) adopt(id, res[1].slot);
+    }, function (err) { done(); throw err; }).catch(function (err) {
+      status('Not saved: ' + err.message, true);
+      return fetch(BASE + '/slots.json').then(function (r) { return r.json(); }).then(function (d) { if (d.slots && d.slots[id]) adopt(id, d.slots[id]); }).catch(function () { /* the next poll tries again */ });
+    });
+    return chain[id];
+  }
   function flush() {
     var batch = pending; pending = {};
-    Object.keys(batch).forEach(function (id) {
-      fetch(BASE + '/api/slots/' + encodeURIComponent(id), {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(batch[id])
-      }).then(function (r) { return r.json().then(function (j) { return [r.ok, j]; }); }).then(function (res) {
-        if (!res[0] || !res[1].ok) throw new Error(res[1] && res[1].error || 'not saved');
-        status('');
-      }).catch(function (err) { status('Not saved: ' + err.message, true); });
-    });
+    Object.keys(batch).forEach(function (id) { post(id, batch[id]); });
+  }
+  /* a keep, unkeep, remove or restore: any look or index change waiting goes first, in order */
+  function send(id, body, adoptAnswer) {
+    clearTimeout(saveTimer);
+    if (pending[id]) { var p = {}; p[id] = pending[id]; delete pending[id]; post(id, p[id]); }
+    post(id, body, adoptAnswer);
   }
   function saveLook(id) {
     var t = E[id].t, s = slots[id];
@@ -1044,13 +1256,8 @@
     var s = slots[active]; if (s.state !== 'draft') return;
     var n = s.candidates.length;
     s.index = (i + n) % n;
-    var e = E[active];
-    if (s.index >= e.shown) {
-      e.shown = Math.min(n, Math.ceil((s.index + 1) / PAGE) * PAGE);
-      var box = q('.asp-thumbs', expIn);
-      if (box) { var tile = q('.asp-more', box); for (var j = box.querySelectorAll('.asp-th').length; j < e.shown; j++) box.insertBefore(makeThumb(s.candidates[j], j), tile); labelMore(tile); }
-    }
-    draw(active); renderStrip(); syncPane(); scrollThumb(true); renderList();
+    draw(active); renderStrip(); syncPane(); renderList();
+    var cc = curC(s); if (cc) scrollToTile(cc.id, true);
     queue(active, { index: s.index });
   }
   function setState(st) {
@@ -1063,8 +1270,11 @@
     var s = active && slots[active];
     if (!s) return;
     switch (a) {
-      case 'prev': case 'next': pick(s.index + (a === 'next' ? 1 : -1)); break;
-      case 'more': more(); break;
+      case 'prev': case 'next': stepShown(a === 'next' ? 1 : -1); break;
+      case 'more': if (s.state === 'draft') more(); break;
+      case 'clear': clearRest(); break;
+      case 'undo': undo(); break;
+      case 'restoreall': restoreAll(); break;
       case 'compare': compare = !compare; setCompare(E[active], compare); draw(active); renderStrip(); break;
       case 'lock': setState(s.state === 'draft' ? 'locked' : 'draft'); break;
       case 'download': setState('accepted'); break;
@@ -1145,16 +1355,42 @@
       if (la) { ev.preventDefault(); hideTip(); liveAct(la.dataset.act); return; }
       var tb = ev.target.closest('.asp-row [data-tool]');
       if (tb) { hideTip(); setTool(tb.dataset.tool, { kbd: ev.detail === 0 }); return; }
+      var fb = ev.target.closest('[data-flt]');
+      if (fb && active) { hideTip(); setFilter(fb.dataset.flt); return; }
+      var tl = ev.target.closest('.asp-tile');
+      if (tl && active) {
+        hideTip();
+        if (ev.target.closest('.asp-pin')) toggleKeep(tl.dataset.id, ev.detail === 0);
+        else if (ev.target.closest('.asp-x')) removeIds([tl.dataset.id], ev.detail === 0 ? nextShown(tl.dataset.id) : null);
+        else { rove(tl.dataset.id); tryId(tl.dataset.id); }
+        return;
+      }
       var ab = ev.target.closest('[data-act]');
-      if (ab) { if (ab.dataset.act !== 'download') ev.preventDefault(); hideTip(); act(ab.dataset.act); return; }
+      if (ab) {
+        if (ab.getAttribute('aria-disabled') === 'true') { ev.preventDefault(); return; } if (ab.dataset.act !== 'download') ev.preventDefault(); hideTip(); act(ab.dataset.act); return; }
       var sb = ev.target.closest('[data-set]'); if (sb) { var i = sb.dataset.set.indexOf(':'); setVal(sb.dataset.set.slice(0, i), sb.dataset.set.slice(i + 1)); return; }
-      var pk = ev.target.closest('[data-pick]'); if (pk) pick(+pk.dataset.pick);
     });
     expIn.addEventListener('input', function (ev) { var k = ev.target.dataset && ev.target.dataset.k; if (k) setVal(k, ev.target.value); });
-    expIn.addEventListener('pointerover', function (ev) { if (ev.pointerType !== 'mouse') return; var th = ev.target.closest('.asp-th'); if (th) showCap(th); });
-    expIn.addEventListener('pointerout', function (ev) { if (ev.target.closest('.asp-th') && !(ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest('.asp-th'))) hideCap(); });
-    expIn.addEventListener('focusin', function (ev) { var th = ev.target.closest('.asp-th'); if (th && th.matches(':focus-visible')) showCap(th); });
-    expIn.addEventListener('focusout', function (ev) { if (ev.target.closest('.asp-th')) hideCap(); });
+    expIn.addEventListener('pointerover', function (ev) { if (ev.pointerType !== 'mouse') return; var th = ev.target.closest('.asp-tile'); if (th) showCap(th); });
+    expIn.addEventListener('pointerout', function (ev) { if (ev.target.closest('.asp-tile') && !(ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest('.asp-tile'))) hideCap(); });
+    expIn.addEventListener('focusin', function (ev) { var th = ev.target.closest('.asp-tile'); if (th) { rove(th.dataset.id); if (ev.target.matches(':focus-visible')) showCap(th); } });
+    expIn.addEventListener('focusout', function (ev) { if (ev.target.closest('.asp-tile')) hideCap(); });
+    /* the grid by keyboard. Arrows move between thumbnails, Home and End to the first and last. Enter or Space on a thumbnail
+       tries it (the button's own click). K keeps or unkeeps, Delete or Backspace removes, Z undoes the last removal. Nothing is
+       taken while the focus is in a text field (the Find more field), or with Ctrl, Cmd or Alt held. */
+    expIn.addEventListener('keydown', function (ev) {
+      if (!active || tool !== 'images' || ev.defaultPrevented || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (ev.target.closest && ev.target.closest('input,textarea,select,[contenteditable]')) return;
+      var key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key, tl = ev.target.closest && ev.target.closest('.asp-tile'), g = gridEl();
+      if (key === 'z' && !ev.shiftKey) { ev.preventDefault(); hideTip(); undo(); return; }
+      if (!tl) return;
+      var tiles = Array.prototype.filter.call(g.querySelectorAll('.asp-tile'), function (d) { return !d.hidden; }), i = tiles.indexOf(tl);
+      var cols = getComputedStyle(g).gridTemplateColumns.split(' ').length;
+      var to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + cols, ArrowUp: i - cols, Home: 0, End: tiles.length - 1 }[key];
+      if (to !== undefined) { ev.preventDefault(); if (tiles[to]) focusTile(tiles[to].dataset.id); return; }
+      if (key === 'k') { ev.preventDefault(); hideTip(); toggleKeep(tl.dataset.id, true); }
+      else if (key === 'Delete' || key === 'Backspace') { ev.preventDefault(); hideTip(); removeIds([tl.dataset.id], nextShown(tl.dataset.id)); }
+    });
     expIn.addEventListener('pointerdown', function (ev) { var d = ev.target.closest('.asp-dial'); if (!d || slots[active].state !== 'draft') return; ev.preventDefault(); d.focus({ preventScroll: true }); dialDrag = true; try { d.setPointerCapture(ev.pointerId); } catch (x) { /* synthetic */ } setVal('scrimAngle', dialAt(d, ev)); });
     expIn.addEventListener('pointermove', function (ev) { if (!dialDrag) return; var d = ev.target.closest('.asp-dial'); if (d) setVal('scrimAngle', dialAt(d, ev)); });
     ['pointerup', 'pointercancel'].forEach(function (n) { expIn.addEventListener(n, function () { dialDrag = false; }); });
@@ -1806,7 +2042,7 @@
   var obs = null, styleEl = null, listenT = 0;
   var chipEl = null, kbEl = null, tapEl = null, chipTimer = 0, moveQ = false, lastPt = [0, 0], copiedTimer = 0;
   var squash = function (t) { return String(t || '').replace(/\s+/g, ' ').trim(); };
-  var ms = function (id) { return MS[id] || (MS[id] = { fr: 'none', draft: '', fresh: 0, reqId: '', phase: '', lastQ: '', added: 0, msg: '', ph: 'More like 3, warmer, with people' }); };
+  var ms = function (id) { return MS[id] || (MS[id] = { flt: 'all', undo: [], fr: 'none', draft: '', fresh: 0, reqId: '', phase: '', lastQ: '', added: 0, msg: '', ph: 'More like 3, warmer, with people' }); };
   function slotType(id) { var t = String(slots[id].type || '').toLowerCase(); return /video/.test(t) ? 'video' : /illus|vector/.test(t) ? 'illustration' : 'photo'; }
 
   function api(method, path, body) {
@@ -2097,7 +2333,7 @@
   }
   function refreshView(c) {
     if (fctx && fctx.c === c) reflow(renderFindPane);
-    else if (active && !fctx && ms(active) === c && tool === 'images') reflow(function () { renderFr(); var t = q('.asp-more', expIn); if (t) labelMore(t); });
+    else if (active && !fctx && ms(active) === c && tool === 'images') reflow(function () { renderFr(); refreshCurate(); });
   }
 
   /* opening and closing the Find options strip */
@@ -2209,19 +2445,22 @@
   }
   function applySlots(data) {
     var inc = data.slots || {};
+    var sig = function (x) { return x.candidates.map(function (c) { return c.id + (c.kept ? '*' : ''); }).join(',') + '|' + (x.removed || []).join(','); };
     Object.keys(inc).forEach(function (id) {
       var cur = slots[id], n = inc[id];
       if (!cur) { slots[id] = n; renderList(); return; }
-      if (cur.state === 'licensed' || n.candidates.length === cur.candidates.length) return;
-      var grown = n.candidates.length - cur.candidates.length;
-      cur.candidates = n.candidates;
-      if (cur.index >= cur.candidates.length) cur.index = 0;
+      if (cur.state === 'licensed' || busy[id] || sig(n) === sig(cur)) return;
+      var grown = n.candidates.length - cur.candidates.length, was = curC(cur) && curC(cur).id;
+      cur.candidates = n.candidates; cur.removed = n.removed || [];
+      var at = cur.candidates.map(function (c) { return c.id; }).indexOf(was);
+      cur.index = at > -1 ? at : Math.min(n.index || 0, cur.candidates.length - 1);
       if (grown > 0) ms(id).fresh += grown;
       if (E[id]) draw(id);
       if (active === id) {
         renderStrip();
-        if (tool === 'images') { ms(id).fresh = 0; var t = q('.asp-more', expIn); if (t) labelMore(t); syncPane(); }
+        if (tool === 'images') { ms(id).fresh = 0; curateChange(function () { syncGrid(); refreshCurate(); }); }
       }
+      renderList();
     });
   }
   function onReq(r) {
@@ -2265,7 +2504,7 @@
     seen.add(el);
     if (s.state === 'licensed' || E[id]) return;   // licensed slots are drawn by the site itself
     var kind = el.getAttribute('data-envato-slot-kind') === 'background' ? 'background' : (el.tagName === 'IMG' ? 'img' : 'background');
-    var e = { id: id, el: el, kind: kind, t: fromSlot(s), shown: PAGE };
+    var e = { id: id, el: el, kind: kind, t: fromSlot(s) };
     var mbox = document.createElement('div'); mbox.className = 'asp-mbox';
     var img = document.createElement('img'); img.referrerPolicy = 'no-referrer'; img.alt = ''; img.draggable = false;
     mbox.appendChild(img);

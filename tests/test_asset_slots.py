@@ -859,23 +859,27 @@ class Style(Base):
         self.assertEqual([n["slot"] for n in c["neighbours"]], ["card-1", "card-2"])
         self.assertEqual([x["slot"] for x in c["chosen"]], ["card-1", "card-2"])
         self.assertEqual(c["reuse"], ["warm", "candid", "cafe", "meeting", "laptop", "friends", "laughing"])
-        self.assertEqual(c["skip"], ["spooky", "halloween", "mask", "polygraph", "examiner"])   # card-3 is a draft, but its index moved past two
+        self.assertEqual(c["skip"], [])   # skip now comes from what the person removed (see Curate), not a guess from the index
         self.assertEqual(c["limits"], {"searchTerms": 60, "perPage": 20, "filters": ["colors", "orientation", "number_of_people"]})
         c1 = json.loads(self.cli("context", "card-1")[1])
         self.assertEqual(c1["chosen"][0]["slot"], "card-1")
-        self.assertEqual(c1["skip"], ["spooky", "halloween", "mask", "polygraph", "examiner"])
+        self.assertEqual(c1["skip"], [])
         self.assertNotIn("warm", c1["skip"])
         self.assertEqual(json.loads(self.cli("context", "pricing")[1])["reuse"], [])
 
     def test_skip_leaves_out_reuse_words_and_caps(self):
         d = self.rich()
-        d["slots"]["card-1"]["candidates"][0]["title"] = "Cafe table with coffee"   # passed, but "cafe" is a settled word
+        d["slots"]["card-1"]["state"] = "draft"   # a locked slot cannot have images removed
+        d["slots"]["card-1"]["candidates"][0]["title"] = "Cafe table with coffee"   # removed, but "cafe" is a settled word
         self.file.write_text(json.dumps(d))
+        self.assertEqual(self.cli("remove", "card-1", d["slots"]["card-1"]["candidates"][0]["id"])[0], 0)
         c1 = json.loads(self.cli("context", "card-1")[1])
         self.assertIn("coffee", c1["skip"])
         self.assertNotIn("cafe", c1["skip"])
+        d = self.data()
         d["slots"]["card-1"]["candidates"][0]["title"] = " ".join(f"word{chr(97 + i)}" for i in range(20))
         self.file.write_text(json.dumps(d))
+        self.cli("remove", "card-1", d["slots"]["card-1"]["candidates"][0]["id"])
         c1 = json.loads(self.cli("context", "card-1")[1])
         self.assertEqual(len(c1["skip"]), 12)
 
@@ -2124,6 +2128,202 @@ class WatchModes(Base):
         out = subprocess.run([sys.executable, str(SCRIPTS / "slots.py"), "serve", "--help"], capture_output=True, text=True).stdout
         for flag in ("--watch", "--from", "--to", "--resize"):
             self.assertIn(flag, out)
+
+
+ITEMS = ["AB00001", "AB00002", "AB00003"]
+
+
+class Curate(Helper):
+    """Issue 107: kept candidates, removed candidates, and the helper's side of Undo."""
+
+    def slot(self):
+        return self.data()["slots"]["hero"]
+
+    def ids(self):
+        return [c["id"] for c in self.slot()["candidates"]]
+
+    def more(self, n=6):
+        (self.dir / "more.json").write_text(json.dumps([make(i) for i in range(1, n + 1)]))
+        return self.cli("fill", "hero", "more.json", "--append")
+
+    def test_validation_of_kept_and_removed(self):
+        d = self.data()
+        for bad in (False, 1, "yes", None):
+            d["slots"]["hero"]["candidates"][0]["kept"] = bad
+            with self.assertRaises(slots.SlotError, msg=repr(bad)):
+                slots.validate(d)
+        del d["slots"]["hero"]["candidates"][0]["kept"]
+        for bad in ("AB00001", ["ab00001"], ["AB00001", "AB00001"], [5], ["AB 1"], ["A" * 300],
+                    [f"AB{n:05d}"[:7] for n in range(301)]):
+            d["slots"]["hero"]["removed"] = bad
+            with self.assertRaises(slots.SlotError, msg=repr(bad)):
+                slots.validate(d)
+        d["slots"]["hero"]["removed"] = ["ZZ99999"]
+        d["slots"]["hero"]["candidates"][0]["kept"] = True
+        slots.validate(d)
+        d["slots"]["hero"]["removed"] = [f"AB{n:05d}"[:7] for n in range(10, 310)]
+        slots.validate(d)   # exactly the cap
+
+    def test_older_files_load_and_a_new_field_is_optional(self):
+        s = self.slot()
+        self.assertNotIn("removed", s)
+        self.assertNotIn("kept", s["candidates"][0])
+        self.assertEqual(self.cli("list")[0], 0)
+
+    def test_keep_and_unkeep(self):
+        r, data = self.post({"keep": ["AB00001", "AB00003"]})
+        self.assertEqual(r.status, 200, data)
+        self.assertEqual([c.get("kept") for c in self.slot()["candidates"]], [True, None, True])
+        self.assertEqual(self.post({"unkeep": ["AB00001"]})[0].status, 200)
+        self.assertEqual([c.get("kept") for c in self.slot()["candidates"]], [None, None, True])   # absent, never false
+        self.assertEqual(self.post({"keep": ["ZZ99999"]})[0].status, 400)
+        self.assertEqual(self.post({"keep": "AB00001"})[0].status, 400)
+        self.assertEqual(self.post({"keep": ["AB00001", "AB00001"]})[0].status, 400)
+
+    def test_origin_size_and_unknown_ids(self):
+        before = self.data()
+        self.assertEqual(self.post({"remove": ["AB00001"]}, origin="http://evil.example")[0].status, 403)
+        self.assertEqual(self.post({"remove": ["AB00001"]}, origin=None)[0].status, 403)
+        self.assertEqual(self.post({"remove": ["NOPE000"]})[0].status, 400)
+        self.assertEqual(self.post({"restore": ["AB00002"]})[0].status, 400)   # never removed
+        self.assertEqual(self.post({"remove": ["AB%05d" % i for i in range(70)]})[0].status, 400)
+        r, _ = self.post({"remove": ["AB00001"], "pad": "x" * 5000})
+        self.assertIn(r.status, (400, 413))
+        self.assertEqual(self.data(), before)
+
+    def test_remove_repoints_index_to_the_same_candidate(self):
+        self.post({"index": 2})
+        r, data = self.post({"remove": ["AB00001"]})
+        self.assertEqual(r.status, 200, data)
+        s = self.slot()
+        self.assertEqual((self.ids(), s["index"], s["removed"]), (["AB00002", "AB00003"], 1, ["AB00001"]))
+        self.assertEqual(s["candidates"][s["index"]]["id"], "AB00003")
+        self.assertEqual(json.loads(data)["slot"]["removed"], ["AB00001"])
+
+    def test_removing_the_current_one_moves_to_the_nearest_remaining(self):
+        self.post({"index": 1})
+        self.post({"remove": ["AB00002"]})
+        self.assertEqual((self.ids(), self.slot()["index"]), (["AB00001", "AB00003"], 1))   # the next one
+        self.post({"remove": ["AB00003"]})
+        self.assertEqual((self.ids(), self.slot()["index"]), (["AB00001"], 0))              # no next: the last left
+
+    def test_the_last_image_cannot_be_removed(self):
+        r, data = self.post({"remove": ITEMS})
+        self.assertEqual(r.status, 400)
+        self.assertIn("at least one", json.loads(data)["error"])
+        self.assertEqual(self.ids(), ITEMS)
+
+    def test_undo_and_restore_all_work_across_a_restart(self):
+        self.post({"keep": ["AB00002"]})
+        self.assertEqual(self.post({"remove": ["AB00001"]})[0].status, 200)
+        self.assertEqual(self.post({"remove": ["AB00003"]})[0].status, 200)
+        rec = json.loads((self.dir / ".envato-slots" / "removed.json").read_text())
+        self.assertEqual(sorted(rec["hero"]), ["AB00001", "AB00003"])
+        self.assertNotIn("removed", json.dumps(self.slot()["candidates"]))      # the slot file stays small
+        self.server.shutdown(); self.server.server_close()
+        self.server = slots.serve(self.file, 0, {self.ORIGIN}, 3600)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+        r, data = self.post({"restore": ["AB00003"]})
+        self.assertEqual((r.status, self.ids(), self.slot()["removed"]), (200, ["AB00002", "AB00003"], ["AB00001"]), data)
+        r, _ = self.post({"restore": ["AB00001"]})
+        self.assertEqual((r.status, self.ids()), (200, ITEMS))                   # back in its old place
+        s = self.slot()
+        self.assertNotIn("removed", s)
+        self.assertEqual(s["candidates"][s["index"]]["id"], "AB00002")           # index still on the one it showed (it moved off AB00001 when that went)
+        self.assertTrue(s["candidates"][1]["kept"])                              # kept is not lost by the trip
+        self.assertEqual(self.post({"restore": ["AB00001"]})[0].status, 400)
+
+    def test_restore_all_on_the_cli_and_cli_mirrors(self):
+        self.assertEqual(self.cli("keep", "hero", "AB00002")[0], 0)
+        self.assertEqual(self.cli("remove", "hero", "AB00001", "AB00003")[0], 0)
+        self.assertEqual((self.ids(), self.slot()["removed"]), (["AB00002"], ["AB00001", "AB00003"]))
+        code, out, _ = self.cli("restore", "hero", "--all")
+        self.assertEqual((code, self.ids()), (0, ITEMS), out)
+        self.assertEqual(self.cli("unkeep", "hero", "AB00002")[0], 0)
+        self.assertNotIn("kept", self.slot()["candidates"][1])
+        self.assertEqual(self.cli("remove", "hero", "ZZ99999")[0], 2)
+        self.assertEqual(self.cli("remove", "nope", "AB00001")[0], 2)
+
+    def test_lock_accepted_and_licensed_refuse_all_four_with_409(self):
+        self.post({"remove": ["AB00001"]})
+        for st in ("locked", "accepted", "licensed"):
+            self.set_state(st)
+            if st == "licensed":
+                d = self.data(); d["slots"]["hero"].update(file="a.jpg", source="s", licensed_at="t"); self.file.write_text(json.dumps(d))
+            before = self.data()
+            for body in ({"keep": ["AB00002"]}, {"unkeep": ["AB00002"]}, {"remove": ["AB00002"]}, {"restore": ["AB00001"]}):
+                r, data = self.post(body)
+                self.assertEqual(r.status, 409, (st, body))
+            self.assertEqual(self.data(), before)
+
+    def test_unlock_in_the_same_body_allows_it(self):
+        self.set_state("locked")
+        r, data = self.post({"state": "draft", "remove": ["AB00001"]})
+        self.assertEqual((r.status, self.slot()["state"], self.ids()), (200, "draft", ["AB00002", "AB00003"]), data)
+
+    def test_index_in_the_same_body_counts_in_the_new_list(self):
+        r, data = self.post({"remove": ["AB00001"], "index": 1})
+        self.assertEqual((r.status, self.slot()["index"]), (200, 1), data)
+        self.assertEqual(self.post({"remove": ["AB00002"], "index": 5})[0].status, 400)
+        self.assertEqual(self.ids(), ["AB00002", "AB00003"])
+
+    def test_removed_is_capped_and_drops_the_oldest(self):
+        d = self.data()
+        d["slots"]["hero"]["removed"] = [f"AB{n:05d}"[:7] for n in range(100, 400)]
+        self.file.write_text(json.dumps(d))
+        self.post({"remove": ["AB00001"]})
+        rm = self.slot()["removed"]
+        self.assertEqual((len(rm), rm[-1], "AB00100" in rm), (300, "AB00001", False))
+
+    def test_fill_skips_removed_and_keeps_kept(self):
+        self.post({"keep": ["AB00002"]})
+        self.post({"remove": ["AB00003"]})
+        (self.dir / "re.json").write_text(json.dumps([make(i) for i in (3, 2, 1, 4)]))
+        code, out, _ = self.cli("fill", "hero", "re.json")
+        self.assertEqual(code, 0, out)
+        self.assertIn("skipped 1 removed", out)
+        s = self.slot()
+        self.assertEqual(self.ids(), ["AB00002", "AB00001", "AB00004"])
+        self.assertEqual([c.get("kept") for c in s["candidates"]], [True, None, None])
+        self.assertEqual(s["removed"], ["AB00003"])
+        self.assertEqual(s["candidates"][s["index"]]["id"], "AB00001")           # the one that was showing
+
+    def test_fill_append_skips_removed(self):
+        self.post({"remove": ["AB00002"]})
+        code, out, _ = self.more(5)
+        self.assertEqual(code, 0, out)
+        self.assertIn("skipped 1 removed", out)
+        self.assertEqual(self.ids(), ["AB00001", "AB00003", "AB00004", "AB00005"])
+        (self.dir / "only.json").write_text(json.dumps([make(2)]))
+        code, _, err = self.cli("fill", "hero", "only.json", "--append")
+        self.assertEqual(code, 2)
+        self.assertIn("removed", err)
+
+    def test_context_reads_kept_and_removed(self):
+        d = self.data()
+        for c, t in zip(d["slots"]["hero"]["candidates"], ("Sunny meadow walk", "Dark alley rain", "Golden meadow light")):
+            c["title"] = t
+        self.file.write_text(json.dumps(d))
+        self.cli("keep", "hero", "AB00001", "AB00003")
+        self.cli("remove", "hero", "AB00002")
+        c = json.loads(self.cli("context", "hero")[1])
+        self.assertEqual(c["kept"], ["Sunny meadow walk", "Golden meadow light"])
+        self.assertEqual(c["reuse"][:5], ["sunny", "meadow", "walk", "golden", "light"])
+        self.assertEqual(c["skip"], ["dark", "alley", "rain"])
+        self.assertEqual(c["removedCount"], 1)
+        for k in ("slot", "chosen", "neighbours", "limits"):
+            self.assertIn(k, c)
+
+    def test_a_word_both_kept_and_removed_is_not_skipped(self):
+        d = self.data()
+        d["slots"]["hero"]["candidates"][0]["title"] = "Meadow sunrise"
+        d["slots"]["hero"]["candidates"][1]["title"] = "Meadow storm"
+        self.file.write_text(json.dumps(d))
+        self.cli("keep", "hero", "AB00001"); self.cli("remove", "hero", "AB00002")
+        c = json.loads(self.cli("context", "hero")[1])
+        self.assertEqual(c["skip"], ["storm"])
 
 
 if __name__ == "__main__":

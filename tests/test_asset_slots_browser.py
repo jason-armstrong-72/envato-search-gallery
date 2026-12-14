@@ -212,26 +212,21 @@ class StripInBrowser(unittest.TestCase):
         self.js("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); '1'"); self.wait(0.4)
         self.assertTrue(self.js("JSON.stringify(T.strip().hidden)"))
 
-    def test_03_images_thumbnails_more_and_copy_fallback(self):
+    def test_03_images_grid_search_again_and_copy_fallback(self):
         self.open_slot("a")
-        count = lambda: self.js("JSON.stringify([T.qa('#asp-root .asp-th').length, T.q('#asp-root .asp-more').textContent])")
-        self.assertEqual(count(), [6, "6 more"])
-        self.js("T.act('more'); '1'"); self.wait(0.3)
-        self.assertEqual(count(), [12, "2 more"])
-        self.js("T.act('more'); '1'"); self.wait(0.3)
-        self.assertEqual(count(), [14, "Find"])           # every fetched image is shown: the tile becomes Find more
-        self.js("T.act('more'); '1'"); self.wait(0.5)
-        self.assertEqual(self.js("JSON.stringify([!!T.q('#asp-root .asp-fld .asp-in'), T.q('#asp-root .asp-more').getAttribute('aria-expanded')])"), [True, "true"])
+        count = lambda: self.js("JSON.stringify([T.qa('#asp-root .asp-tile').length, T.q('#asp-root [data-act=\"more\"]').textContent.trim(), !!T.q('#asp-root .asp-more')])")
+        self.assertEqual(count(), [14, "Search again", False])     # every fetched image is in the grid: no paging, no More tile
+        self.js("T.act('more'); '1'"); self.wait(0.5)               # Search again opens today's Find more field
+        self.assertEqual(self.js("JSON.stringify([!!T.q('#asp-root .asp-fld .asp-in'), T.q('#asp-root [data-act=\"more\"]').getAttribute('aria-expanded')])"), [True, "true"])
         self.js("T.q('#asp-root .asp-in').value = 'warmer'; T.q('#asp-root .asp-in').dispatchEvent(new Event('input', {bubbles: true})); T.act('send'); '1'")
         self.wait(0.8)                                    # no Claude session is listening: Send copies the request instead
         r = self.js("JSON.stringify({c: window.__copied, st: T.q('#asp-root .asp-stx').textContent, dot: document.getElementById('asp-root').dataset.conn})")
         self.assertEqual(r, {"c": "More candidates for slot one (photo): warmer", "st": "Copied: paste it into Claude", "dot": "off"})
-        # hover caption: title and author
-        self.js("T.q('#asp-root .asp-th[data-pick=\"2\"]').dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'})); '1'")
-        self.js("T.q('#asp-root .asp-th[data-pick=\"2\"]').dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'})); '1'")
+        # hover caption: title and author of the tile under the pointer
+        self.js("T.q('#asp-root .asp-tile[data-id=\"AB00003\"]').dispatchEvent(new PointerEvent('pointerover', {bubbles: true, pointerType: 'mouse'})); '1'")
         self.assertIn("Photo number 3 by Author3", self.js("JSON.stringify(T.q('#asp-root .asp-capt').textContent)"))
         # pick, then next
-        self.js("T.q('#asp-root .asp-th[data-pick=\"3\"]').click(); '1'")
+        self.js("T.q('#asp-root .asp-tile[data-id=\"AB00004\"] .asp-try').click(); '1'")
         self.assertEqual(self.saved("one")["index"], 3)
         src0 = self.js("JSON.stringify(T.q('#a').previousElementSibling.querySelector('img').getAttribute('src'))")
         self.js("T.act('next'); '1'")
@@ -314,7 +309,7 @@ class StripInBrowser(unittest.TestCase):
         self.assertEqual(self.saved("one")["state"], "locked")
         self.assertEqual(self.js("JSON.stringify(T.q('[data-act=lock]').getAttribute('aria-pressed'))"), "true")
         self.js("T.tool('images'); '1'"); self.wait(0.7)
-        self.assertTrue(self.js("JSON.stringify(T.qa('#asp-root .asp-th').every(function (b) { return b.disabled; }))"))
+        self.assertTrue(self.js("JSON.stringify(T.qa('#asp-root .asp-try').every(function (b) { return b.disabled; }))"))
         r = self.js("""JSON.stringify({t: T.q('#asp-root .asp-env').target, rel: T.q('#asp-root .asp-env').rel,
             tip: T.q('#asp-root .asp-env').dataset.tip, dl: T.q('#asp-root .asp-env').dataset.dl,
             href: T.q('#asp-root .asp-env').href.slice(0, 28)})""")
@@ -331,7 +326,7 @@ class StripInBrowser(unittest.TestCase):
         self.open_slot("bg", "colour")
         self.wait(0.6)
 
-        def check(samples, final, what):
+        def check(samples, final, what, rising=False):
             self.assertGreaterEqual(len(samples), 8, f"{what}: the motion should span several frames")
             self.assertAlmostEqual(samples[-1], final, delta=0.6, msg=what)
             n = next(i for i, v in enumerate(samples) if abs(v - final) < 0.01)  # first frame at the end value
@@ -342,8 +337,12 @@ class StripInBrowser(unittest.TestCase):
             self.assertLessEqual(steps[-1], steps[-2] + 0.75, f"{what}: a step at the very end ({steps[-4:]})")
             self.assertLess(steps[-1], 2.0, f"{what}: the last frame still moves a lot ({steps[-3:]})")
             moving = [s for s in samples[: n + 1]]
-            ups = [i for i in range(1, len(moving)) if moving[i] > moving[i - 1] + 0.01]
-            self.assertEqual(ups, [], f"{what}: the height should only fall")
+            if rising:
+                downs = [i for i in range(1, len(moving)) if moving[i] < moving[i - 1] - 0.01]
+                self.assertEqual(downs, [], f"{what}: the height should only rise")
+            else:
+                ups = [i for i in range(1, len(moving)) if moving[i] > moving[i - 1] + 0.01]
+                self.assertEqual(ups, [], f"{what}: the height should only fall")
 
         # close the Colour drawer
         full = self.js("JSON.stringify(T.q('#asp-root .asp-exp').getBoundingClientRect().height)")
@@ -353,11 +352,17 @@ class StripInBrowser(unittest.TestCase):
         check(self.js("JSON.stringify(window.__trace)"), 0, "close")
         # open Colour again, then switch to the shorter Images drawer
         self.js("T.tool('colour'); '1'"); self.wait(0.7)
-        self.js("T.trace(1000); T.tool('images'); '1'")
+        self.js("T.trace(1000); T.tool('position'); '1'")
         self.wait(1.3)
         final = self.js("JSON.stringify(T.q('#asp-root .asp-exp-in').getBoundingClientRect().height)")
         self.assertLess(final, full)
         check(self.js("JSON.stringify(window.__trace)"), final, "switch to a shorter drawer")
+        # and to the taller Images drawer (the shortlist): the height only rises, and ends gently
+        self.js("T.trace(1000); T.tool('images'); '1'")
+        self.wait(1.3)
+        final2 = self.js("JSON.stringify(T.q('#asp-root .asp-exp-in').getBoundingClientRect().height)")
+        self.assertGreater(final2, final)
+        check(self.js("JSON.stringify(window.__trace)"), final2, "switch to the taller Images drawer", rising=True)
         # the drawer's height is back to auto, with its padding inside the animating element
         self.assertEqual(self.js("JSON.stringify([T.q('#asp-root .asp-exp').style.height, getComputedStyle(T.q('#asp-root .asp-exp')).paddingTop])"), ["auto", "0px"])
         self.close_strip()
@@ -459,6 +464,337 @@ class StripInBrowser(unittest.TestCase):
     def test_11_overlay_refuses_non_localhost(self):
         js = (ROOT / "skills" / "asset-slots" / "scripts" / "overlay.js").read_text()
         self.assertIn("host !== 'localhost' && host !== '127.0.0.1'", js)
+
+
+KEEP_JS = """window.K = { st: function () { var q = T.q, qa = T.qa, on = q('#asp-root .asp-tile[data-on="1"]');
+  return JSON.stringify({ cnt: q('#asp-root .asp-cnt').textContent,
+    flt: qa('#asp-root [data-flt]').map(function (b) { return b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''); }),
+    shown: qa('#asp-root .asp-tile').filter(function (d) { return !d.hidden; }).map(function (d) { return d.dataset.id; }),
+    all: qa('#asp-root .asp-tile').map(function (d) { return d.dataset.id; }),
+    kept: qa('#asp-root .asp-tile[data-kept="1"]').map(function (d) { return d.dataset.id; }),
+    cur: on ? on.dataset.id : null, n: q('#asp-root .asp-n').textContent, cap: q('#asp-root .asp-capt').textContent,
+    rm: q('#asp-root .asp-rmt').textContent, undo: q('#asp-root [data-act="undo"]').disabled, restoreAll: q('#asp-root [data-act="restoreall"]').disabled,
+    clr: q('#asp-root [data-act="clear"]').textContent.trim(), clrOff: q('#asp-root [data-act="clear"]').getAttribute('aria-disabled'),
+    clrTip: q('#asp-root [data-act="clear"]').dataset.tip }); },
+  tile: function (id) { return document.querySelector('#asp-root .asp-tile[data-id="' + id + '"]'); },
+  pin: function (id) { K.tile(id).querySelector('.asp-pin').click(); },
+  x: function (id) { K.tile(id).querySelector('.asp-x').click(); },
+  flt: function (f) { document.querySelector('#asp-root [data-flt="' + f + '"]').click(); },
+  post: function (body) { return fetch(location.origin.replace(/:\\d+$/, ':HELPER') + '/api/slots/one', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }).then(function (r) { window.__post = r.status; }); } };
+'1'"""
+
+WHYS = {"AB00001": "author", "AB00002": "series", "AB00003": "terms"}
+KEPT0 = ["AB00002", "AB00004", "AB00006"]
+
+
+@unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
+class KeepersInBrowser(unittest.TestCase):
+    """Issue 107: the Images drawer as a shortlist (keep, filter, remove, undo, search again), by mouse, keyboard and on a phone."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        cls.file = d / "envato-slots.json"
+        site = d / "site"
+        site.mkdir()
+        slots.save(cls.file, {"version": 1, "slots": {}})
+        data = slots.load(cls.file)
+        for sid, n in (("one", 18), ("two", 4)):
+            s = slots.new_slot("fixture " + sid, "q", "photos", {})
+            cs = [make(i) for i in range(1, n + 1)]
+            for c in cs:
+                c["id"] = slots.item_id(c["link"])
+                if sid == "one" and c["id"] in WHYS:
+                    c["why"] = WHYS[c["id"]]
+                if sid == "one" and c["id"] in KEPT0:
+                    c["kept"] = True
+            s["candidates"] = cs
+            data["slots"][sid] = s
+        data["slots"]["one"]["index"] = 1
+        slots.save(cls.file, data)
+        cls.page_port, cls.helper_port = StripInBrowser._free(), StripInBrowser._free()
+        origin = f"http://127.0.0.1:{cls.page_port}"
+        cls.helper = slots.serve(cls.file, cls.helper_port, {origin}, 3600)
+        threading.Thread(target=cls.helper.serve_forever, daemon=True).start()
+        (site / "index.html").write_text(PAGE.replace("HELPER", str(cls.helper_port)))
+        (site / "own.jpg").write_bytes(b"x")
+        cls.web = http.server.ThreadingHTTPServer(("127.0.0.1", cls.page_port), functools.partial(Quiet, directory=str(site)))
+        threading.Thread(target=cls.web.serve_forever, daemon=True).start()
+        cls.env = {**os.environ, "AGENT_BROWSER_SESSION": f"keepers-test-{os.getpid()}"}
+        cls.run_browser("open", f"http://127.0.0.1:{cls.page_port}/index.html")
+        time.sleep(2)
+        cls.run_browser("eval", HELPERS)
+        cls.run_browser("eval", KEEP_JS.replace("HELPER", str(cls.helper_port)))
+
+    tearDownClass = classmethod(StripInBrowser.tearDownClass.__func__)
+    run_browser = classmethod(StripInBrowser.run_browser.__func__)
+    js = StripInBrowser.js
+    wait = StripInBrowser.wait
+    saved = StripInBrowser.saved
+    open_slot = StripInBrowser.open_slot
+    close_strip = StripInBrowser.close_strip
+
+    def st(self):
+        return self.js("K.st()")
+
+    def key(self, name):
+        self.run_browser("press", name)
+        time.sleep(0.35)
+
+    def focused(self):
+        return self.js("JSON.stringify(document.activeElement.closest('.asp-tile') ? document.activeElement.closest('.asp-tile').dataset.id + ':' + document.activeElement.className : document.activeElement.tagName)")
+
+    def trace_check(self, samples, what, rising):
+        final = samples[-1]
+        self.assertGreaterEqual(len(samples), 8, f"{what}: the motion should span several frames")
+        n = next(i for i, v in enumerate(samples) if abs(v - final) < 0.01)
+        steps = [abs(samples[i] - samples[i - 1]) for i in range(1, n + 1)]
+        self.assertGreater(len(steps), 3, what)
+        self.assertLessEqual(steps[-1], steps[-2] + 0.75, f"{what}: a step at the very end ({steps[-4:]})")
+        self.assertLess(steps[-1], 2.0, f"{what}: the last frame still moves a lot ({steps[-3:]})")
+        moving = samples[: n + 1]
+        wrong = [i for i in range(1, len(moving)) if (moving[i] < moving[i - 1] - 0.01 if rising else moving[i] > moving[i - 1] + 0.01)]
+        self.assertEqual(wrong, [], f"{what}: the height should only {'rise' if rising else 'fall'}")
+        if os.environ.get("STRIP_TRACE"):
+            print(f"\n{what}: {len(samples)} frames, ends at frame {n}: {samples[max(0, n - 6):n + 1]}, steps {[round(x, 2) for x in steps[-5:]]}")
+
+    def settle_trace(self, code, secs=0.9):
+        self.js(f"T.trace(700); {code}; '1'")
+        time.sleep(secs)
+        return self.js("JSON.stringify(window.__trace)")
+
+    # ---- in order: the page keeps its state between the tests ----
+
+    def test_01_big_thumbnails_three_across_and_the_header(self):
+        self.run_browser("set", "viewport", "1280", "720")
+        self.open_slot("a")
+        r = self.js("""JSON.stringify({tiles: T.qa('#asp-root .asp-tile').map(function (d) { var b = d.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), b.width]; }).slice(0, 6),
+            n: T.qa('#asp-root .asp-tile').length, g: T.q('#asp-root .asp-grid').getBoundingClientRect().height, sh: T.q('#asp-root .asp-grid').scrollHeight, ch: T.q('#asp-root .asp-grid').clientHeight,
+            oy: getComputedStyle(T.q('#asp-root .asp-grid')).overflowY, strip: T.q('#asp-root .asp-strip').getBoundingClientRect().toJSON(), img: T.q('#a').getBoundingClientRect().toJSON(),
+            ih: innerHeight, pv: !!T.q('.asp-pv'), pvTip: T.q('.asp-pv').dataset.tip.length > 10, old: T.qa('#asp-root .asp-th, #asp-root .asp-more').length})""")
+        w = [t[2] for t in r["tiles"]]
+        self.assertTrue(all(105 <= x <= 114 for x in w), w)                   # about 110 px wide
+        self.assertEqual(len({t[1] for t in r["tiles"][:3]}), 1)               # three on the first row ...
+        self.assertGreater(r["tiles"][3][1], r["tiles"][0][1])                 # ... and the fourth on the next
+        self.assertEqual((r["n"], r["oy"], r["old"]), (18, "auto", 0))
+        self.assertGreater(r["sh"], r["ch"])                                   # the grid scrolls inside a taller drawer
+        self.assertGreater(r["g"], 200)
+        self.assertGreaterEqual(r["strip"]["top"], r["img"]["bottom"])         # the strip still sits below the image ...
+        self.assertLessEqual(r["strip"]["bottom"], r["ih"])                    # ... and in view
+        self.assertTrue(r["pv"] and r["pvTip"])                                # the Preview mark stays on the page image
+        s = self.st()
+        self.assertEqual(s["cnt"], "3 kept of 18")
+        self.assertEqual(s["flt"], ["All18*", "Kept3", "Not kept15"])
+        self.assertEqual((s["cur"], s["n"], s["rm"]), ("AB00002", "2 of 18", "Nothing removed"))
+        self.assertEqual(s["clr"], "Clear the rest (15)")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-tile[data-id=\"AB00002\"] .asp-onp').offsetWidth > 0)"), True)   # the one showing is marked
+        why = self.js("JSON.stringify(T.qa('#asp-root .asp-rsn').filter(function (e) { return !e.hidden; }).map(function (e) { return e.parentNode.dataset.id + ':' + e.textContent; }))")
+        self.assertEqual(why, ["AB00001:Same author", "AB00002:Matches style", "AB00003:Matches style"])   # series and terms both read Matches style
+        # every icon-only control has an accessible name and a tooltip
+        bad = self.js("""JSON.stringify(T.qa('#asp-root .asp-pane button:not(.asp-try)').filter(function (b) { return !b.textContent.trim() && (!b.getAttribute('aria-label') || !b.dataset.tip); }).map(function (b) { return b.className; }))""")
+        self.assertEqual(bad, [])
+        self.js(over("#asp-root .asp-tile[data-id=\"AB00004\"] .asp-pin"))
+        time.sleep(0.6)
+        self.assertEqual(self.js(tip_state()), {"on": True, "text": "Kept (K to undo)"})
+        self.js(out("#asp-root .asp-tile[data-id=\"AB00004\"] .asp-pin"))
+
+    def test_02_click_a_thumbnail_tries_it(self):
+        src0 = self.js("JSON.stringify(T.q('#a').previousElementSibling.querySelector('img').getAttribute('src'))")
+        self.js("K.tile('AB00005').querySelector('.asp-try').click(); '1'")
+        self.wait(0.3)
+        s = self.st()
+        self.assertEqual((s["cur"], s["n"], s["cap"]), ("AB00005", "5 of 18", "Photo number 5 by Author5"))
+        self.assertNotEqual(self.js("JSON.stringify(T.q('#a').previousElementSibling.querySelector('img').getAttribute('src'))"), src0)
+        self.assertEqual(self.saved("one")["index"], 4)
+
+    def test_03_keep_toggles_and_counts(self):
+        self.js("K.pin('AB00005'); '1'")
+        s = self.st()
+        self.assertEqual((s["cnt"], s["flt"], s["clr"]), ("4 kept of 18", ["All18*", "Kept4", "Not kept14"], "Clear the rest (14)"))
+        self.assertEqual(s["kept"], ["AB00002", "AB00004", "AB00005", "AB00006"])
+        self.assertEqual(self.js("JSON.stringify(K.tile('AB00005').querySelector('.asp-pin').getAttribute('aria-pressed'))"), "true")
+        cs = self.saved("one")["candidates"]
+        self.assertEqual([c["id"] for c in cs if c.get("kept")], ["AB00002", "AB00004", "AB00005", "AB00006"])
+        self.js("K.pin('AB00004'); '1'")
+        self.assertEqual(self.st()["cnt"], "3 kept of 18")
+        self.assertNotIn("kept", [c for c in self.saved("one")["candidates"] if c["id"] == "AB00004"][0])   # absent, never false
+        self.js("K.pin('AB00004'); '1'")
+
+    def test_04_filter_counts_within_it_and_the_height_eases(self):
+        up = self.settle_trace("K.flt('kept')")
+        s = self.st()
+        self.assertEqual((s["shown"], s["n"], s["flt"]), (["AB00002", "AB00004", "AB00005", "AB00006"], "3 of 4", ["All18", "Kept4*", "Not kept14"]))
+        self.trace_check(up, "filter to Kept (fewer rows)", rising=False)
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-exp').style.height)"), "auto")
+        self.js("T.act('next'); '1'"); self.wait(0.3)                          # next walks the kept ones: 5 -> 6
+        self.assertEqual(self.st()["cur"], "AB00006")
+        rise = self.settle_trace("K.flt('all')")
+        self.trace_check(rise, "filter back to All (more rows)", rising=True)
+        self.js("K.flt('rest'); '1'"); self.wait(0.5)
+        s = self.st()
+        self.assertEqual((len(s["shown"]), s["n"]), (14, "0 of 14"))           # the one showing is not in this list
+        self.js("T.act('next'); '1'"); self.wait(0.3)
+        self.assertEqual(self.st()["cur"], "AB00007")              # the first of them after it
+        self.js("K.flt('all'); '1'"); self.wait(0.5)
+        self.js("K.tile('AB00006').querySelector('.asp-try').click(); '1'"); self.wait(0.3)
+        self.assertEqual(self.st()["cur"], "AB00006")
+
+    def test_05_remove_one_and_undo(self):
+        self.js("K.x('AB00018'); '1'"); self.wait(0.5)
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["cnt"], s["rm"], s["undo"]), (17, "4 kept of 17", "1 removed from this slot", False))
+        sv = self.saved("one")
+        self.assertEqual((sv["removed"], len(sv["candidates"])), (["AB00018"], 17))
+        self.js("T.act('undo'); '1'"); self.wait(0.8)
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["all"][-1], s["rm"], s["undo"]), (18, "AB00018", "Nothing removed", True))
+        self.assertNotIn("removed", self.saved("one"))
+        # the one showing goes: the next one that is left is shown, and the page follows
+        self.js("K.x('AB00006'); '1'"); self.wait(0.5)
+        s = self.st()
+        self.assertEqual((s["cur"], s["n"], s["cap"]), ("AB00007", "6 of 17", "Photo number 7 by Author7"))
+        sv = self.saved("one")
+        self.assertEqual(sv["candidates"][sv["index"]]["id"], "AB00007")
+        self.js("T.act('undo'); '1'"); self.wait(0.8)
+        s = self.st()
+        self.assertEqual((s["cur"], len(s["all"]), s["all"][5]), ("AB00007", 18, "AB00006"))
+        sv = self.saved("one")
+        self.assertEqual(sv["candidates"][sv["index"]]["id"], "AB00007")
+
+    def test_06_clear_the_rest_is_undoable_and_eases(self):
+        self.js("K.tile('AB00005').querySelector('.asp-try').click(); '1'"); self.wait(0.3)
+        fall = self.settle_trace("T.act('clear')")
+        s = self.st()
+        self.assertEqual((s["all"], s["rm"], s["cnt"], s["clr"], s["clrOff"]), (["AB00002", "AB00004", "AB00005", "AB00006"], "14 removed from this slot", "4 kept of 4", "Clear the rest (0)", "true"))
+        self.assertEqual(s["cur"], "AB00005")
+        self.trace_check(fall, "Clear the rest (the drawer shrinks)", rising=False)
+        self.assertEqual(self.js("JSON.stringify(document.activeElement.dataset.act)"), "undo")   # focus waits on Undo
+        self.assertEqual(len(self.saved("one")["removed"]), 14)
+        rise = self.settle_trace("T.act('undo')")
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["rm"], s["cnt"]), (18, "Nothing removed", "4 kept of 18"))
+        self.trace_check(rise, "Undo of Clear the rest (the drawer grows)", rising=True)
+        self.assertEqual(s["all"], ["AB%05d" % i for i in range(1, 19)])         # every one back in its place
+        # remove two, then another, then Restore all
+        self.js("K.x('AB00017'); '1'"); self.wait(0.4)
+        self.js("K.x('AB00016'); '1'"); self.wait(0.4)
+        s = self.st()
+        self.assertEqual((s["rm"], s["restoreAll"], s["undo"]), ("2 removed from this slot", False, False))
+        self.js("T.act('restoreall'); '1'"); self.wait(0.8)
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["rm"], s["restoreAll"]), (18, "Nothing removed", True))
+
+    def test_07_clear_is_disabled_with_nothing_kept(self):
+        for i in ("AB00002", "AB00004", "AB00005", "AB00006"):
+            self.js(f"K.pin('{i}'); '1'")
+        self.wait(0.3)
+        s = self.st()
+        self.assertEqual((s["cnt"], s["clrOff"], s["clrTip"]), ("0 kept of 18", "true", "Keep at least one image first"))
+        self.js("T.act('clear'); '1'"); self.wait(0.4)
+        self.assertEqual(len(self.st()["all"]), 18)               # nothing was removed
+        self.js(over("#asp-root [data-act=\"clear\"]")); time.sleep(0.7)
+        self.assertEqual(self.js(tip_state()), {"on": True, "text": "Keep at least one image first"})
+        self.js("K.flt('kept'); '1'"); self.wait(0.4)
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-empty').hidden)"), False)
+        self.js("K.flt('all'); '1'"); self.wait(0.4)
+        for i in ("AB00002", "AB00004", "AB00006"):
+            self.js(f"K.pin('{i}'); '1'")
+        self.assertEqual(self.st()["cnt"], "3 kept of 18")
+
+    def test_08_a_locked_slot_cannot_be_curated(self):
+        self.js("T.act('lock'); '1'"); self.wait(0.7)
+        r = self.js("""JSON.stringify({pins: T.qa('#asp-root .asp-pin').every(function (b) { return b.disabled; }), xs: T.qa('#asp-root .asp-x').every(function (b) { return b.disabled; }),
+            undo: T.q('#asp-root [data-act="undo"]').disabled, ra: T.q('#asp-root [data-act="restoreall"]').disabled, clr: T.q('#asp-root [data-act="clear"]').getAttribute('aria-disabled'),
+            tip: T.q('#asp-root [data-act="clear"]').dataset.tip, more: T.q('#asp-root [data-act="more"]').getAttribute('aria-disabled')})""")
+        self.assertEqual(r, {"pins": True, "xs": True, "undo": True, "ra": True, "clr": "true", "tip": "Unlock this image to remove images", "more": "true"})
+        before = self.st()
+        self.js("T.act('clear'); K.tile('AB00003').querySelector('.asp-pin').click(); K.tile('AB00003').querySelector('.asp-x').click(); '1'"); self.wait(0.4)
+        self.assertEqual(self.st(), before)
+        # the helper enforces it too
+        for body in ({"keep": ["AB00003"]}, {"unkeep": ["AB00002"]}, {"remove": ["AB00003"]}, {"restore": ["AB00003"]}):
+            self.js("window.__post = 0; K.post(%s); '1'" % json.dumps(body)); self.wait(0.4)
+            self.assertEqual(self.js("JSON.stringify(window.__post)"), 409, body)
+        self.js("T.act('lock'); '1'"); self.wait(0.7)
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root .asp-pin').disabled, T.q('#asp-root [data-act=\"clear\"]').getAttribute('aria-disabled')])"), [False, "false"])
+
+    def test_09_search_again_opens_find_more_and_typing_is_never_taken(self):
+        self.js("T.act('more'); '1'"); self.wait(0.5)
+        self.assertEqual(self.js("JSON.stringify([!!T.q('#asp-root .asp-fld .asp-in'), document.activeElement.className, T.q('#asp-root [data-act=\"more\"]').getAttribute('aria-expanded')])"), [True, "asp-in", "true"])
+        before = self.st()
+        self.js("""var i = T.q('#asp-root .asp-in'); i.focus(); window.__dp = [];
+            ['k', 'z', 'Delete', 'Backspace', 'ArrowRight'].forEach(function (k) { var e = new KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}); i.dispatchEvent(e); window.__dp.push(e.defaultPrevented); }); '1'""")
+        self.assertEqual(self.js("JSON.stringify(window.__dp)"), [False] * 5)
+        self.run_browser("keyboard", "type", "kz")                              # real keystrokes land in the field
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-in').value)"), "kz")
+        self.assertEqual(self.st(), before)
+        self.js("T.act('more'); '1'"); self.wait(0.5)
+        self.assertEqual(self.js("JSON.stringify(!!T.q('#asp-root .asp-fld'))"), False)
+
+    def test_10_keyboard(self):
+        self.js("K.tile('AB00001').querySelector('.asp-try').focus(); '1'")
+        self.assertEqual(self.js("JSON.stringify(T.qa('#asp-root .asp-try').filter(function (b) { return b.tabIndex === 0; }).length)"), 1)   # roving: one tab stop
+        self.key("ArrowRight")
+        self.assertEqual(self.focused(), "AB00002:asp-try")
+        self.key("ArrowDown")
+        self.assertEqual(self.focused(), "AB00005:asp-try")                      # three across: down is +3
+        self.key("ArrowLeft"); self.key("ArrowUp")
+        self.assertEqual(self.focused(), "AB00001:asp-try")
+        self.key("Enter")
+        self.assertEqual(self.st()["cur"], "AB00001")                 # Enter tries it
+        self.key("ArrowRight"); self.key("Space")
+        self.assertEqual(self.st()["cur"], "AB00002")                 # and so does Space
+        self.key("ArrowRight"); self.key("k")
+        s = self.st()
+        self.assertIn("AB00003", s["kept"])                                       # K keeps the one focused, not the one showing
+        self.key("k")
+        self.assertNotIn("AB00003", self.st()["kept"])
+        self.key("Delete")
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["rm"]), (17, "1 removed from this slot"))
+        self.assertEqual(self.focused(), "AB00004:asp-try")                        # focus moves on to the next thumbnail
+        self.key("z")
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["rm"]), (18, "Nothing removed"))
+        self.key("Backspace")
+        self.assertEqual(len(self.st()["all"]), 17)
+        self.js("T.act('undo'); '1'"); self.wait(0.7)
+
+    def test_11_phone_sheet(self):
+        self.run_browser("set", "viewport", "390", "800"); self.wait(0.8)
+        self.close_strip()
+        self.open_slot("a")
+        self.wait(0.5)
+        r = self.js("""JSON.stringify({pos: getComputedStyle(T.q('#asp-root .asp-strip')).position, tiles: T.qa('#asp-root .asp-tile').slice(0, 4).map(function (d) { var b = d.getBoundingClientRect(); return [Math.round(b.top), b.width]; }),
+            x: getComputedStyle(T.q('#asp-root .asp-tile .asp-x')).opacity, pin: getComputedStyle(T.q('#asp-root .asp-tile .asp-pin')).opacity,
+            pinW: T.q('#asp-root .asp-pin').getBoundingClientRect().width, bottom: T.q('#asp-root .asp-strip').getBoundingClientRect().bottom, h: innerHeight,
+            ov: T.q('#asp-root .asp-exp-in').scrollHeight > T.q('#asp-root .asp-exp-in').clientHeight, gm: getComputedStyle(T.q('#asp-root .asp-grid')).maxHeight,
+            seg: T.q('#asp-root .asp-seg').getBoundingClientRect().right <= innerWidth})""")
+        self.assertEqual(len({t[0] for t in r["tiles"][:3]}), 1)                   # three across on the phone
+        self.assertTrue(all(100 <= t[1] <= 125 for t in r["tiles"]), r["tiles"])
+        self.assertEqual((r["pos"], r["x"], r["pin"], r["gm"], r["seg"]), ("fixed", "1", "1", "none", True))   # controls always visible
+        self.assertGreaterEqual(r["pinW"], 28)
+        self.assertAlmostEqual(r["bottom"], r["h"], delta=1.5)
+        self.assertTrue(r["ov"])                                                   # the sheet's drawer scrolls
+        self.js("K.pin('AB00009'); '1'"); self.wait(0.3)
+        self.assertEqual(self.st()["cnt"], "4 kept of 18")
+        self.js("K.pin('AB00009'); '1'")
+        self.close_strip()
+
+    def test_12_short_window_keeps_the_strip_in_view(self):
+        self.run_browser("set", "viewport", "1280", "520"); self.wait(0.8)
+        self.js("window.scrollTo(0, 0); '1'")
+        self.open_slot("a")
+        self.wait(0.9)
+        r = self.js("""JSON.stringify({strip: T.q('#asp-root .asp-strip').getBoundingClientRect().toJSON(), img: T.q('#a').getBoundingClientRect().toJSON(), ih: innerHeight,
+            g: T.q('#asp-root .asp-grid').clientHeight, row: T.q('#asp-root .asp-row').getBoundingClientRect().toJSON()})""")
+        self.assertGreaterEqual(r["strip"]["top"], r["img"]["bottom"])             # still below the image
+        self.assertLessEqual(r["strip"]["bottom"], r["ih"] - 8)                    # the whole strip is in the window
+        self.assertGreaterEqual(r["row"]["top"], 0)
+        self.assertGreaterEqual(r["g"], 120)
+        self.assertLess(r["g"], 272)                                               # the grid gave way to the short window
+        self.close_strip()
+        self.run_browser("set", "viewport", "1280", "720")
 
 
 LIVE_PAGE = """<!doctype html><meta charset=utf-8><title>live fixture</title>
@@ -659,13 +995,13 @@ class LiveInBrowser(unittest.TestCase):
         self.assertEqual(self.js("JSON.stringify(document.querySelectorAll(%s).length)" % json.dumps(sl["selector"])), 1)
         self.js("document.getElementById('plain').setAttribute('data-envato-slot', 'plain-img'); '1'")
         self.until("T.strip().state === 'open' && T.q('#asp-root .asp-strip').dataset.mode === 'slot'", 15)
-        r = self.js("JSON.stringify({thumbs: T.qa('#asp-root .asp-th').length, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent, rail: T.q('#asp-root .asp-rail-n').textContent, tile: T.q('#asp-root .asp-more').textContent})")
-        self.assertEqual((r["thumbs"], r["rail"], r["tile"]), (4, "3", "Find"))
+        r = self.js("JSON.stringify({thumbs: T.qa('#asp-root .asp-tile').length, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent, rail: T.q('#asp-root .asp-rail-n').textContent, tile: T.q('#asp-root [data-act=\"more\"]').textContent.trim()})")
+        self.assertEqual((r["thumbs"], r["rail"], r["tile"]), (4, "3", "Search again"))
         self.assertEqual(r["note"], "calm office team")
 
     def test_04_find_more_badge_label_and_height(self):
-        more = lambda: self.js("JSON.stringify({w: T.q('#asp-root .asp-more span').scrollWidth <= T.q('#asp-root .asp-more span').clientWidth, t: T.q('#asp-root .asp-more').textContent})")
-        self.assertEqual(more(), {"w": True, "t": "Find"})                      # the label is not clipped
+        more = lambda: self.js("JSON.stringify({w: T.q('#asp-root [data-act=\"more\"]').scrollWidth <= T.q('#asp-root [data-act=\"more\"]').clientWidth, t: T.q('#asp-root [data-act=\"more\"]').textContent.trim()})")
+        self.assertEqual(more(), {"w": True, "t": "Search again"})              # the label is not clipped
         # open the field: the drawer eases to its new height without a step at the end
         self.js("T.act('more'); '1'"); self.wait(0.6)                           # the note gives way to the field (same height)
         self.js("T.act('more'); '1'"); self.wait(0.6)                           # field closed: the row goes
@@ -688,18 +1024,16 @@ class LiveInBrowser(unittest.TestCase):
         self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-tool=\"images\"]').getAttribute('aria-label'))"), "Images, 8 new")
         self.js("T.tool('images'); '1'"); self.wait(0.7)
         self.until("T.q('#asp-root .asp-qn')", 6)                                 # "8 added" gives way to the note
-        r = self.js("JSON.stringify({badge: T.q('#asp-root [data-tool=\"images\"] .asp-badge').hidden, tile: T.q('#asp-root .asp-more').textContent, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent})")
+        r = self.js("JSON.stringify({badge: T.q('#asp-root [data-tool=\"images\"] .asp-badge').hidden, tiles: T.qa('#asp-root .asp-tile').length, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent})")
         self.assertEqual(r["badge"], True)
-        self.assertRegex(r["tile"], r"\d more")
+        self.assertEqual(r["tiles"], 12)                                           # the 8 new images simply join the grid: no paging at six
         self.assertEqual(r["note"], "warmer team photos")
-        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-more span').scrollWidth <= T.q('#asp-root .asp-more span').clientWidth)"), True)
+        self.assertEqual(more()["w"], True)
 
     def test_05_cancel_a_pending_request(self):
         self.claude.paused.set()
         time.sleep(1.5)                                                          # the last long-poll finishes
         self.js("T.act('more'); '1'"); self.wait(0.3)
-        n = self.js("JSON.stringify(T.qa('#asp-root .asp-th').length)")
-        self.js("var m = T.q('#asp-root .asp-more'); if (!/Find/.test(m.textContent)) { for (var i = 0; i < 4; i++) { T.act('more'); } } '1'")
         self.wait(0.4)
         self.js("if (!T.q('#asp-root .asp-fld')) { T.act('more'); } T.q('#asp-root .asp-in').value = 'to cancel'; T.q('#asp-root .asp-in').dispatchEvent(new Event('input', {bubbles: true})); T.act('send'); '1'")
         self.until("T.q('#asp-root .asp-stx') && T.q('#asp-root .asp-stx').textContent === 'Sent to Claude'")
@@ -722,9 +1056,9 @@ class LiveInBrowser(unittest.TestCase):
         s = json.loads(self.file.read_text())["slots"]["one"]
         self.assertEqual((s["state"], s["crop"]), ("locked", {"x": 50, "y": 50, "zoom": 1}))                          # a dispatched input changed nothing
         self.js("T.tool('images'); '1'"); self.wait(0.6)
-        self.assertEqual(self.js("JSON.stringify([T.qa('#asp-root .asp-th').every(function (b) { return b.disabled; }), T.q('#asp-root .asp-more').disabled, T.q('#asp-root [data-act=\"next\"]').disabled])"), [True, True, True])
+        self.assertEqual(self.js("JSON.stringify([T.qa('#asp-root .asp-try').every(function (b) { return b.disabled; }), T.q('#asp-root [data-act=\"more\"]').getAttribute('aria-disabled'), T.q('#asp-root [data-act=\"next\"]').disabled])"), [True, "true", True])
         self.js("T.act('lock'); '1'"); self.wait(0.7)                                                                  # unlock, no reload
-        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root .asp-lockn').hidden, T.q('#asp-root .asp-more').disabled])"), [True, False])
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root .asp-lockn').hidden, T.q('#asp-root [data-act=\"more\"]').getAttribute('aria-disabled')])"), [True, "false"])
         self.js("T.tool('position'); '1'"); self.wait(0.6)
         self.js("T.set('zoom', 200); '1'"); self.wait(1.0)
         self.assertEqual(json.loads(self.file.read_text())["slots"]["one"]["crop"]["zoom"], 2)
