@@ -28,6 +28,60 @@ from test_asset_slots import make  # noqa: E402
 
 BROWSER = shutil.which("agent-browser")
 
+# Issue 104: counts what the overlay holds on page objects. Installed before the overlay loads; only calls made
+# from overlay.js (found in the stack) are recorded, and each listener is wrapped so its runs can be counted.
+PROBE = """<script>
+(function () {
+  var mine = function () { return /overlay\\.js/.test(new Error().stack || ''); };
+  var L = [], runs = {}, timers = {}, obs = [];
+  var add = EventTarget.prototype.addEventListener, rem = EventTarget.prototype.removeEventListener;
+  var capOf = function (o) { return typeof o === 'object' && o ? !!o.capture : !!o; };
+  EventTarget.prototype.addEventListener = function (type, fn, o) {
+    if (fn && mine()) {
+      if (L.some(function (r) { return r.t === this && r.type === type && r.fn === fn && r.cap === capOf(o); }, this)) return add.call(this, type, fn, o);
+      var w = function (ev) { runs[type] = (runs[type] || 0) + 1; return fn.call(this, ev); };
+      L.push({ t: this, type: type, fn: fn, cap: capOf(o), w: w });
+      return add.call(this, type, w, o);
+    }
+    return add.call(this, type, fn, o);
+  };
+  EventTarget.prototype.removeEventListener = function (type, fn, o) {
+    for (var i = 0; i < L.length; i++) if (L[i].t === this && L[i].type === type && L[i].fn === fn && L[i].cap === capOf(o)) { var w = L[i].w; L.splice(i, 1); return rem.call(this, type, w, o); }
+    return rem.call(this, type, fn, o);
+  };
+  var st = window.setTimeout, ct = window.clearTimeout, si = window.setInterval, ci = window.clearInterval;
+  window.setTimeout = function (fn, ms) { if (!mine()) return st.apply(window, arguments); var id = st(function () { delete timers[id]; fn(); }, ms); timers[id] = 't'; return id; };
+  window.clearTimeout = function (id) { delete timers[id]; return ct(id); };
+  window.setInterval = function (fn, ms) { if (!mine()) return si.apply(window, arguments); var id = si(fn, ms); timers[id] = 'i'; return id; };
+  window.clearInterval = function (id) { delete timers[id]; return ci(id); };
+  ['MutationObserver', 'ResizeObserver', 'IntersectionObserver'].forEach(function (n) {
+    var Orig = window[n]; if (!Orig) return;
+    window[n] = function (cb, o) {
+      var inst = new Orig(cb, o);
+      if (mine()) { var rec = { n: n, live: true }, d = inst.disconnect; obs.push(rec); inst.disconnect = function () { rec.live = false; return d.call(inst); }; }
+      return inst;
+    };
+    window[n].prototype = Orig.prototype;
+  });
+  window.__probe = {
+    counts: function () {
+      // only listeners on page objects count: window, document, html, body, media queries and the page's slot elements.
+      // Listeners on the overlay's own nodes go with those nodes.
+      var by = {}, n = 0;
+      L.forEach(function (r) {
+        var t = r.t, page = t === window || t === document || t === document.body || t === document.documentElement || (window.MediaQueryList && t instanceof MediaQueryList) || (t.hasAttribute && t.hasAttribute('data-envato-slot'));
+        if (!page) return;
+        var k = (t === window ? 'window' : t === document ? 'document' : 'page') + ':' + r.type; by[k] = (by[k] || 0) + 1; n++;
+      });
+      return { listeners: n, by: by, intervals: Object.keys(timers).filter(function (k) { return timers[k] === 'i'; }).length,
+        timeouts: Object.keys(timers).filter(function (k) { return timers[k] === 't'; }).length, observers: obs.filter(function (r) { return r.live; }).length };
+    },
+    runs: function () { return JSON.parse(JSON.stringify(runs)); }, reset: function () { runs = {}; }
+  };
+})();
+</script>"""
+
+
 PAGE = """<!doctype html><meta charset=utf-8><title>fixture</title>
 <script>
 // hydration safety: nothing in the document may change before the page has loaded
@@ -813,6 +867,72 @@ LIVE_PAGE = """<!doctype html><meta charset=utf-8><title>live fixture</title>
 <section class=sec><h2>Hot reload</h2><img id=rel src="/plain.jpg" alt="Reload" style="display:block;width:300px;height:200px"></section>
 <div style="height:600px"></div>
 <script src="http://127.0.0.1:HELPER/overlay.js" defer></script>"""
+
+
+@unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
+class TeardownInBrowser(unittest.TestCase):
+    """Issue 104: asp-teardown lets go of every listener, timer and observer the overlay holds on the page."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        cls.file = d / "envato-slots.json"
+        site = d / "site"
+        site.mkdir()
+        slots.save(cls.file, {"version": 1, "slots": {}, "palette": ["#112233"]})
+        data = slots.load(cls.file)
+        s = slots.new_slot("fixture one", "q", "photos", {})
+        cs = [make(i) for i in range(1, 5)]
+        for c in cs:
+            c["id"] = slots.item_id(c["link"])
+        s["candidates"] = cs
+        data["slots"]["one"] = s
+        slots.save(cls.file, data)
+        cls.page_port = StripInBrowser._free()
+        cls.helper_port = StripInBrowser._free()
+        origin = f"http://127.0.0.1:{cls.page_port}"
+        cls.helper = slots.serve(cls.file, cls.helper_port, {origin}, 3600)
+        threading.Thread(target=cls.helper.serve_forever, daemon=True).start()
+        page = PAGE.replace("HELPER", str(cls.helper_port)).replace("<style>", PROBE + "<style>", 1)
+        (site / "index.html").write_text(page)
+        cls.web = http.server.ThreadingHTTPServer(("127.0.0.1", cls.page_port), functools.partial(Quiet, directory=str(site)))
+        threading.Thread(target=cls.web.serve_forever, daemon=True).start()
+        cls.env = {**os.environ, "AGENT_BROWSER_SESSION": f"teardown-test-{os.getpid()}"}
+        cls.run_browser("open", f"http://127.0.0.1:{cls.page_port}/index.html")
+        time.sleep(2.5)
+        cls.run_browser("eval", HELPERS)
+
+    tearDownClass = classmethod(StripInBrowser.tearDownClass.__func__)
+    run_browser = classmethod(StripInBrowser.run_browser.__func__)
+    js = StripInBrowser.js
+
+    def test_teardown_releases_everything_and_a_restart_is_not_doubled(self):
+        first = self.js("JSON.stringify(__probe.counts())")
+        self.assertGreater(first["listeners"], 10)
+        self.assertGreaterEqual(first["intervals"], 1)
+        self.assertGreaterEqual(first["observers"], 1)
+        self.js("__probe.reset(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); '1'")
+        esc_once = self.js("JSON.stringify(__probe.runs())")["keydown"]
+        self.assertEqual(esc_once, first["by"]["document:keydown"])
+
+        self.js("window.dispatchEvent(new Event('asp-teardown')); '1'")
+        time.sleep(0.3)
+        gone = self.js("JSON.stringify({c: __probe.counts(), root: !!document.getElementById('asp-root')})")
+        self.assertFalse(gone["root"])
+        self.assertEqual((gone["c"]["listeners"], gone["c"]["intervals"], gone["c"]["timeouts"], gone["c"]["observers"]), (0, 0, 0, 0), gone["c"])
+
+        self.js("var s = document.createElement('script'); s.src = 'http://127.0.0.1:%d/overlay.js?again=1'; document.body.appendChild(s); '1'" % self.helper_port)
+        time.sleep(2.5)
+        again = self.js("JSON.stringify(__probe.counts())")
+        first["by"].pop("window:load", None)   # added only while the page was still loading
+        self.assertEqual(again["by"], first["by"])
+        self.assertEqual(again["intervals"], first["intervals"])
+        self.assertEqual(again["observers"], first["observers"])
+        self.js("__probe.reset(); document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); '1'")
+        self.assertEqual(self.js("JSON.stringify(__probe.runs())")["keydown"], esc_once)
+        self.js("__probe.reset(); " + over("#asp-root .asp-pv, #asp-root [data-tip]"))
+        self.assertEqual(self.js("JSON.stringify(__probe.runs())")["pointerover"], first["by"]["document:pointerover"])
 
 
 class Claude(threading.Thread):

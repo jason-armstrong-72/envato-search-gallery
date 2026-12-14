@@ -7,6 +7,12 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## Unreleased
+
+### Fixed
+
+- Tearing the overlay down (the `asp-teardown` event) now removes every listener, timer, observer and pending request it added to the page, so loading the script again starts clean and does not handle each event twice (#104).
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's
