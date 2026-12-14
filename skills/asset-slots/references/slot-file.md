@@ -22,6 +22,10 @@
 - `crop.x` and `crop.y` are a focal point in percent (0 to 100); `crop.zoom` is 1 to 3.
 - `selector` and `page` (per slot, optional text of at most 300 characters): where on the site the slot
   came from, set by `slots.py add --selector --page` when it was made from "Find options".
+- `slots.py add <slot>` with an id that exists is refused and the file is left as it was. `slots.py add <slot> --update`
+  changes only the given fields (`--where`, `--query`, `--type`, `--filters`, `--selector`, `--page`) and keeps the
+  candidates, `kept`, `removed`, `searches`, `style`, `look`, `crop`, `index` and `state`. It is refused on a slot that is
+  `locked`, `accepted` or `licensed` (unlock it first). A `--type` of another kind drops the slot's style link.
 - Lock freezes the whole slot, enforced by the helper: `POST /api/slots/<id>` on a slot in state `locked` or
   `accepted` answers 409 for any change to `index`, `crop` or `look`, unless the same body sets `state` to
   `draft` (the unlock is applied first, then the other fields). A body that changes only `state` is fine.
@@ -39,7 +43,8 @@
   style link of the old kind.
 - `removed` (per slot, optional): up to 300 item codes the person took out of this slot, oldest first. `fill`
   and `fill --append` never bring one back (they say how many they skipped). The full record of each removed
-  candidate lives in `.envato-slots/removed.json` (0600, by slot: `{"at": position, "c": candidate}`), not in
+  candidate lives in `.envato-slots/removed.json` (0600, by slot: `{"at": position, "c": candidate, "g": group id, "t": time}`; `g` and `t` are the same for every image one
+  action removed, so "Clear the rest" is one group, and a record without them counts as a group of one), not in
   the slot file, so the file stays small and Undo and Restore all work after a reload or a helper restart.
 - `palette` (top level, optional): up to 12 `#RRGGBB` colours the overlay offers as swatches for tint,
   shadows and highlights. Without it the overlay uses its own defaults.
@@ -201,6 +206,8 @@ whole. Files are written atomically with mode 0600.
 The same endpoint takes four lists of item codes (at most 60 each): `keep` and `unkeep` (set or clear `kept`),
 `remove` (out of `candidates`, into `removed` and the private record; `index` follows the candidate that was
 showing, or the next one left, else the last) and `restore` (back from the record, in their old places).
+`restore_last: true` restores every image of the most recent removal group (the whole of a "Clear the rest",
+or the one image of a single removal), which is what the page's Undo asks for after a reload.
 Unknown ids are refused (400); removing every image is refused. A locked, accepted or licensed slot answers
 409 to all four, unless the same body sets `state` to `draft`. With `index` in the same body, `index` counts in
 the list as it will be. Command line mirrors: `slots.py keep|unkeep|remove SLOT ID...`, `restore SLOT ID...|--all`.

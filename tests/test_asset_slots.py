@@ -2,6 +2,7 @@
 
 No network and no Envato access: previews are made-up URLs that are never fetched.
 """
+import contextlib
 import http.client
 import io
 import json
@@ -151,7 +152,9 @@ class FillAndValidate(Base):
         self.assertEqual(self.cli("accept", "nope")[0], 2)
 
 
-class Helper(Base):
+class HelperBase(Base):
+    """Shared server setup and request helpers. Holds no tests, so subclasses do not re-run any."""
+
     ORIGIN = "http://localhost:3123"
 
     def setUp(self):
@@ -183,6 +186,8 @@ class Helper(Base):
     def set_state(self, st):
         d = self.data(); d["slots"]["hero"]["state"] = st; self.file.write_text(json.dumps(d))
 
+
+class Helper(HelperBase):
     def test_locked_and_accepted_slots_refuse_changes_with_409(self):
         for st in ("locked", "accepted"):
             self.set_state(st)
@@ -508,7 +513,7 @@ class OverlaySource(unittest.TestCase):
         self.assertIn("textContent", js)
 
 
-class LiveLink(Helper):
+class LiveLinkBase(HelperBase):
     """Issue 81: the request queue, the listener and the CLI Claude uses (wait, done, fail)."""
 
     def setUp(self):
@@ -531,6 +536,8 @@ class LiveLink(Helper):
         r, data = self.call("POST", "/api/requests", body, {"Origin": self.ORIGIN})
         return r.status, json.loads(data)
 
+
+class LiveLink(LiveLinkBase):
     def test_create_and_list(self):
         code, j = self.req()
         self.assertEqual(code, 200)
@@ -702,8 +709,8 @@ class LiveLink(Helper):
         self.assertEqual(code, 0, err)
         s = self.data()["slots"]["hero-two"]
         self.assertEqual((s["selector"], s["page"]), ("main img", "/about"))
-        self.cli("add", "hero-two", "--where", "Hero again", "--query", "q")
-        self.assertEqual(self.data()["slots"]["hero-two"]["selector"], "main img")                            # kept on re-add
+        self.cli("add", "hero-two", "--where", "Hero again", "--query", "q", "--update")
+        self.assertEqual(self.data()["slots"]["hero-two"]["selector"], "main img")                            # kept on update
 
     def test_a_find_request_carries_a_slot_name_that_is_unique(self):
         name = lambda **t: self.req(target=dict(self.TARGET, **dict({"nearby": "Our team | We help."}, **t)))[1]["request"]["suggest"]
@@ -1202,7 +1209,7 @@ class StyleLock(Base):
         self.assertIn("hint", ctx["lock"])
 
 
-class StyleWait(LiveLink):
+class StyleWait(LiveLinkBase):
     def test_wait_hands_over_the_context_with_the_request(self):
         self.cli("style", "--aim", "calm")
         d = self.data()
@@ -1231,7 +1238,7 @@ class StyleWait(LiveLink):
         self.assertEqual([n["slot"] for n in c["neighbours"]], ["hero"])
         self.assertTrue(c["reuse"])
 
-class SearchTool(LiveLink):
+class SearchTool(LiveLinkBase):
     """Issue 114: the helper side of the Search tool: kinds, richer requests, compose and styles endpoints, history."""
 
     def setUp(self):
@@ -2315,7 +2322,11 @@ class WatchModes(Base):
         self.addCleanup(lambda: p.poll() is None and p.kill())
         time.sleep(1.0)
         p.send_signal(2)
-        out, err = p.communicate(timeout=10)
+        end = time.time() + 30                      # generous: a loaded machine can be slow to stop it
+        while p.poll() is None and time.time() < end:
+            time.sleep(0.1)
+        self.assertIsNotNone(p.poll(), "the watch did not stop within 30s of the interrupt")
+        out, err = p.communicate(timeout=5)
         self.assertEqual(p.returncode, 0, err)
         self.assertIn("stopped", out)
 
@@ -2403,7 +2414,7 @@ class WatchModes(Base):
 ITEMS = ["AB00001", "AB00002", "AB00003"]
 
 
-class Curate(Helper):
+class Curate(HelperBase):
     """Issue 107: kept candidates, removed candidates, and the helper's side of Undo."""
 
     def slot(self):
@@ -2504,6 +2515,63 @@ class Curate(Helper):
         self.assertEqual(s["candidates"][s["index"]]["id"], "AB00002")           # index still on the one it showed (it moved off AB00001 when that went)
         self.assertTrue(s["candidates"][1]["kept"])                              # kept is not lost by the trip
         self.assertEqual(self.post({"restore": ["AB00001"]})[0].status, 400)
+
+    def restart(self):
+        self.server.shutdown(); self.server.server_close()
+        self.server = slots.serve(self.file, 0, {self.ORIGIN}, 3600)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+
+    def test_restore_last_brings_back_the_whole_clear_the_rest_across_a_restart(self):
+        self.assertEqual(self.post({"keep": ["AB00002"]})[0].status, 200)
+        self.assertEqual(self.post({"remove": ["AB00001", "AB00003"]})[0].status, 200)
+        rec = json.loads((self.dir / ".envato-slots" / "removed.json").read_text())["hero"]
+        self.assertEqual(rec["AB00001"]["g"], rec["AB00003"]["g"])
+        self.assertTrue(rec["AB00001"]["t"])
+        self.restart()
+        r, data = self.post({"restore_last": True})
+        self.assertEqual((r.status, self.ids()), (200, ITEMS), data)
+        self.assertNotIn("removed", self.slot())
+        self.assertEqual(self.post({"restore_last": True})[0].status, 400)     # nothing left to restore
+
+    def test_restore_last_puts_a_group_back_in_its_old_order_whatever_order_it_was_removed_in(self):
+        self.assertEqual(self.post({"keep": ["AB00003"]})[0].status, 200)
+        self.assertEqual(self.post({"remove": ["AB00002", "AB00001"]})[0].status, 200)   # later one first
+        r, data = self.post({"restore_last": True})
+        self.assertEqual((r.status, self.ids()), (200, ITEMS), data)
+
+    def test_restore_last_restores_a_single_removal_alone_and_newest_first(self):
+        self.post({"remove": ["AB00001"]})
+        self.post({"remove": ["AB00002"]})
+        self.restart()
+        r, _ = self.post({"restore_last": True})
+        self.assertEqual((r.status, self.ids(), self.slot()["removed"]), (200, ["AB00002", "AB00003"], ["AB00001"]))
+        r, _ = self.post({"restore_last": True})
+        self.assertEqual((r.status, sorted(self.ids()), "removed" in self.slot()), (200, ITEMS, False))
+
+    def test_restore_last_treats_older_ungrouped_records_as_one_image_groups(self):
+        self.post({"remove": ["AB00001"]})
+        self.post({"remove": ["AB00003"]})
+        f = self.dir / ".envato-slots" / "removed.json"
+        rec = json.loads(f.read_text())
+        for r in rec["hero"].values():
+            r.pop("g"); r.pop("t")
+        f.write_text(json.dumps(rec))
+        self.restart()
+        self.assertEqual(self.post({"restore_last": True})[0].status, 200)
+        self.assertEqual((self.ids(), self.slot()["removed"]), (["AB00002", "AB00003"], ["AB00001"]))
+        self.assertEqual(self.post({"restore_last": True})[0].status, 200)
+        self.assertEqual(self.ids(), ITEMS)
+
+    def test_restore_last_is_refused_when_locked_and_restore_all_still_works(self):
+        self.post({"remove": ["AB00001", "AB00002"]})
+        self.set_state("locked")
+        self.assertEqual(self.post({"restore_last": True})[0].status, 409)
+        self.set_state("draft")
+        self.assertEqual(self.post({"restore_last": "yes"})[0].status, 400)
+        r, _ = self.post({"restore": ["AB00001", "AB00002"]})
+        self.assertEqual((r.status, sorted(self.ids())), (200, ITEMS))
 
     def test_restore_all_on_the_cli_and_cli_mirrors(self):
         self.assertEqual(self.cli("keep", "hero", "AB00002")[0], 0)
@@ -2788,6 +2856,142 @@ class StylesPage(Base):
         self.assertNotIn("style", after)
         self.assertEqual(after["styles"]["photo-look"], {"name": "Photo look", "kind": "photo", "words": ["warm"]})
         self.assertEqual(after["default_style"], {"photo": "photo-look"})
+
+
+class SharedFileLock(Base):
+    """Issue 115: a read-change-save of the slot file excludes every other, in this process and in another."""
+
+    CHILD = (
+        "import sys, time\n"
+        "sys.path.insert(0, sys.argv[1])\n"
+        "import slots\n"
+        "real = slots.save\n"
+        "def slow(path, data):\n"
+        "    time.sleep(0.002)\n"
+        "    real(path, data)\n"
+        "slots.save = slow\n"
+        "for i in range(int(sys.argv[2])):\n"
+        "    assert slots.main(['add', f'c-{i}', '--where', 'w', '--query', 'q']) == 0\n"
+    )
+
+    def race(self, n, locked=True):
+        self.cli("init")
+        old = os.getcwd()
+        os.chdir(self.dir)
+        self.addCleanup(os.chdir, old)
+        child = subprocess.Popen([sys.executable, "-c", self.CHILD, str(SCRIPTS), str(n)], cwd=self.dir,
+                                 stdout=subprocess.DEVNULL)
+        real_save, real_lock = slots.save, slots.slot_file_locked
+
+        def slow(path, data):
+            time.sleep(0.002)
+            real_save(path, data)
+
+        slots.save = slow
+        if not locked:   # this writer does its cycle without the lock
+            slots.slot_file_locked = lambda path: contextlib.nullcontext()
+        try:
+            with redirect_stdout(io.StringIO()):
+                for i in range(n):
+                    self.assertEqual(slots.main(["add", f"p-{i}", "--where", "w", "--query", "q"]), 0)
+        finally:
+            slots.save, slots.slot_file_locked = real_save, real_lock
+        self.assertEqual(child.wait(timeout=120), 0)
+        return set(self.data()["slots"])
+
+    def test_two_processes_lose_nothing(self):
+        n = 40
+        want = {f"{k}-{i}" for k in "cp" for i in range(n)}
+        self.assertEqual(self.race(n), want)
+
+    def test_without_the_lock_changes_are_lost(self):   # proves the test above can fail
+        n = 40
+        want = {f"{k}-{i}" for k in "cp" for i in range(n)}
+        self.assertNotEqual(self.race(n, locked=False), want)
+
+    def test_nested_use_does_not_deadlock(self):
+        self.cli("init")
+        result = []
+
+        def nest():
+            with slots.slot_file_locked(self.file):
+                with slots.slot_file_locked(self.file):
+                    d = slots.load(self.file)
+                    slots.save(self.file, d)
+                    # a command that locks itself, run inside a held lock
+                    result.append(slots.under_slot_lock(lambda a: 7)(type("A", (), {"file": self.file})()))
+        t = threading.Thread(target=nest, daemon=True)
+        t.start()
+        t.join(10)
+        self.assertFalse(t.is_alive(), "nested slot_file_locked deadlocked")
+        self.assertEqual(result, [7])
+
+    def test_a_missing_slot_file_is_reported_not_locked(self):
+        code, _, err = self.cli("accept", "hero")
+        self.assertEqual(code, 2)
+        self.assertIn("does not exist", err)
+        self.assertFalse((self.dir / ".envato-slots").exists())
+
+
+class AddUpdate(Base):
+    def test_add_of_an_existing_id_is_refused_and_the_file_is_unchanged(self):
+        self.put()
+        before = self.file.read_bytes()
+        code, _, err = self.cli("add", "hero", "--where", "Other", "--query", "other", "--type", "illustration")
+        self.assertNotEqual(code, 0)
+        self.assertIn("hero", err)
+        self.assertIn("--update", err)
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_a_new_id_still_adds(self):
+        self.put()
+        code, out, err = self.cli("add", "other", "--where", "w", "--query", "q")
+        self.assertEqual(code, 0, err)
+        self.assertIn("added", out)
+        self.assertEqual(self.data()["slots"]["other"]["type"], "photo")
+
+    def test_update_changes_only_the_given_fields(self):
+        self.put(kept=["AB00001"], removed=["AB00009"], searches=[{"query": "q", "added": 3, "when": "2026-01-01T00:00:00Z",
+                 "kind": "photo", "style": None, "action": "find"}], selector="main img", page="/a", index=1)
+        before = self.data()["slots"]["hero"]
+        code, out, err = self.cli("add", "hero", "--update", "--query", "new query", "--page", "/b")
+        self.assertEqual(code, 0, err)
+        s = self.data()["slots"]["hero"]
+        self.assertEqual((s["query"], s["page"]), ("new query", "/b"))
+        for k in before:
+            if k not in ("query", "page"):
+                self.assertEqual(s[k], before[k], k)
+
+    def test_update_is_refused_unless_the_slot_is_a_draft(self):
+        for state in ("locked", "accepted", "licensed"):
+            with self.subTest(state=state):
+                self.put(state=state)
+                before = self.file.read_bytes()
+                code, _, err = self.cli("add", "hero", "--update", "--query", "x")
+                self.assertNotEqual(code, 0)
+                self.assertIn(state, err)
+                self.assertEqual(self.file.read_bytes(), before)
+
+    def test_update_of_a_missing_slot_is_refused(self):
+        self.cli("init")
+        code, _, err = self.cli("add", "nope", "--update", "--query", "x")
+        self.assertNotEqual(code, 0)
+        self.assertIn("nope", err)
+
+    def test_a_type_change_to_another_kind_drops_the_style(self):
+        self.cli("init")
+        self.cli("styles", "add", "flat", "--name", "Flat", "--preset", "flat-vector")
+        self.cli("add", "art", "--where", "w", "--query", "q", "--type", "illustration")
+        self.cli("styles", "assign", "art", "flat")
+        self.assertEqual(self.data()["slots"]["art"]["style"], "flat")
+        code, _, err = self.cli("add", "art", "--update", "--type", "illustration")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.data()["slots"]["art"]["style"], "flat")   # same kind: kept
+        code, _, err = self.cli("add", "art", "--update", "--type", "photo")
+        self.assertEqual(code, 0, err)
+        s = self.data()["slots"]["art"]
+        self.assertEqual(s["type"], "photo")
+        self.assertNotIn("style", s)
 
 
 if __name__ == "__main__":

@@ -1281,7 +1281,13 @@
   }
   function undo() {
     var s = slots[active]; if (!s || s.state !== 'draft' || !(s.removed || []).length) return;
-    var c = ms(active), ids = c.undo && c.undo.length ? c.undo.pop() : [s.removed[s.removed.length - 1]];
+    var c = ms(active);
+    if (!(c.undo && c.undo.length)) {   /* after a reload the stack is empty: the helper knows the whole last removal */
+      send(active, { restore_last: true }, true);
+      sr.textContent = 'Last removal restored';
+      return;
+    }
+    var ids = c.undo.pop();
     restoreIds(ids.filter(function (i) { return s.removed.indexOf(i) > -1; }), false);
   }
   function restoreAll() { var s = slots[active]; if (s && s.state === 'draft' && (s.removed || []).length) restoreIds(s.removed.slice(), true); }
