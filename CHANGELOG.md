@@ -9,6 +9,10 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Fixed
+
+- Two License tab tests no longer fail on a busy machine: one accepts a row reaching "In place" with or without a "Downloaded" step seen, and the other waits up to 30 seconds for the watch to stop (#110).
+
 ### Changed
 
 - Tests only: the helper test classes no longer re-run inherited tests. Shared setup moved into
