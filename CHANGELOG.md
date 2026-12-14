@@ -34,6 +34,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 - The side panel's push now moves absolutely placed page elements that are anchored to the page's root (no positioned parent), so they no longer stay under the drawer.
 
+- The Next.js dev badge no longer covers the foot of the side panel: with the badge on the page, the Slots, Activity and Styles tabs scroll their last row clear of it, as the License tab already did.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's

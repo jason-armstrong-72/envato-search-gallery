@@ -612,6 +612,7 @@
     '#asp-root .asp-lnote{margin:6px 4px 0;padding:8px 10px;border-radius:8px;background:rgba(230,140,90,.09);box-shadow:inset 0 0 0 1px rgba(230,140,90,.24);color:#F2CDB4;font-size:12px;line-height:1.45}',
     '#asp-root .asp-lft{position:sticky;bottom:0;z-index:1;display:flex;align-items:center;justify-content:flex-end;gap:8px;margin:10px 0 0;padding:12px 4px 8px;border-top:1px solid var(--hair);background:var(--bg)}',
     '#asp-root.asp-devgap .asp-lft{padding-bottom:56px}',
+    '#asp-root.asp-devgap .asp-dpane:not(#asp-p2){padding-bottom:56px}',
     '#asp-root .asp-lmsg{flex:1;min-width:0;color:var(--ink2)}',
     '#asp-root .asp-lbb{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:32px;padding:0 13px;border-radius:8px;font-weight:600;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease,opacity 120ms ease,transform 120ms var(--ease-out)}',
     '#asp-root .asp-lbb svg{width:14px;height:14px;stroke-width:1.9}',
