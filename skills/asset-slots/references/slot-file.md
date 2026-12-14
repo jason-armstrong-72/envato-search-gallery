@@ -155,7 +155,8 @@ slots with the same style as this one (the default counts for an unlinked slot);
 ## The search context
 
 `slots.py context SLOT` (or `--page P --selector S` for a slot not made yet, `--type photo|illustration|infographic|video`
-to override the slot's type) prints JSON, and `slots.py wait` adds the same thing to a request as `context`:
+to override the slot's type; `video` is there for old video slots only, since the page no longer asks for video) prints
+JSON, and `slots.py wait` adds the same thing to a request as `context`:
 
 ```json
 {"slot": "card-3", "page": "/", "selector": "#how-it-works > div > ...", "type": "photo", "tool": "search_photos",
@@ -172,7 +173,7 @@ to override the slot's type) prints JSON, and `slots.py wait` adds the same thin
   black grey white`) by hue, saturation and lightness, no repeats, palette order; `colorFilter` leaves out
   black, white and grey.
 - `tool`: `photo` `search_photos`, `illustration` `search_graphics`, `infographic` `search_graphic_templates`, `video`
-  `search_stock_video`; `3d` has none (`null`). `slotStyle` is the style that applies (`how`: `slot`, `default`) or null.
+  `search_stock_video` (old video slots only); `3d` has none (`null`). `slotStyle` is the style that applies (`how`: `slot`, `default`) or null.
 - `neighbours`: slots on the same `page` with a `selector` of the same number of ` > ` segments that shares
   its leading segments for at least half of them (and at least 2): one row of cards is one section.
 - `chosen`, `reuse`: the chosen candidate of the slot itself and of each neighbour that is locked, accepted or
