@@ -708,8 +708,8 @@ class LiveLink(LiveLinkBase):
         self.assertEqual(code, 0, err)
         s = self.data()["slots"]["hero-two"]
         self.assertEqual((s["selector"], s["page"]), ("main img", "/about"))
-        self.cli("add", "hero-two", "--where", "Hero again", "--query", "q")
-        self.assertEqual(self.data()["slots"]["hero-two"]["selector"], "main img")                            # kept on re-add
+        self.cli("add", "hero-two", "--where", "Hero again", "--query", "q", "--update")
+        self.assertEqual(self.data()["slots"]["hero-two"]["selector"], "main img")                            # kept on update
 
     def test_a_find_request_carries_a_slot_name_that_is_unique(self):
         name = lambda **t: self.req(target=dict(self.TARGET, **dict({"nearby": "Our team | We help."}, **t)))[1]["request"]["suggest"]
@@ -2768,6 +2768,67 @@ class StylesPage(Base):
         self.assertNotIn("style", after)
         self.assertEqual(after["styles"]["photo-look"], {"name": "Photo look", "kind": "photo", "words": ["warm"]})
         self.assertEqual(after["default_style"], {"photo": "photo-look"})
+
+
+class AddUpdate(Base):
+    def test_add_of_an_existing_id_is_refused_and_the_file_is_unchanged(self):
+        self.put()
+        before = self.file.read_bytes()
+        code, _, err = self.cli("add", "hero", "--where", "Other", "--query", "other", "--type", "illustration")
+        self.assertNotEqual(code, 0)
+        self.assertIn("hero", err)
+        self.assertIn("--update", err)
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_a_new_id_still_adds(self):
+        self.put()
+        code, out, err = self.cli("add", "other", "--where", "w", "--query", "q")
+        self.assertEqual(code, 0, err)
+        self.assertIn("added", out)
+        self.assertEqual(self.data()["slots"]["other"]["type"], "photo")
+
+    def test_update_changes_only_the_given_fields(self):
+        self.put(kept=["AB00001"], removed=["AB00009"], searches=[{"query": "q", "added": 3, "when": "2026-01-01T00:00:00Z",
+                 "kind": "photo", "style": None, "action": "find"}], selector="main img", page="/a", index=1)
+        before = self.data()["slots"]["hero"]
+        code, out, err = self.cli("add", "hero", "--update", "--query", "new query", "--page", "/b")
+        self.assertEqual(code, 0, err)
+        s = self.data()["slots"]["hero"]
+        self.assertEqual((s["query"], s["page"]), ("new query", "/b"))
+        for k in before:
+            if k not in ("query", "page"):
+                self.assertEqual(s[k], before[k], k)
+
+    def test_update_is_refused_unless_the_slot_is_a_draft(self):
+        for state in ("locked", "accepted", "licensed"):
+            with self.subTest(state=state):
+                self.put(state=state)
+                before = self.file.read_bytes()
+                code, _, err = self.cli("add", "hero", "--update", "--query", "x")
+                self.assertNotEqual(code, 0)
+                self.assertIn(state, err)
+                self.assertEqual(self.file.read_bytes(), before)
+
+    def test_update_of_a_missing_slot_is_refused(self):
+        self.cli("init")
+        code, _, err = self.cli("add", "nope", "--update", "--query", "x")
+        self.assertNotEqual(code, 0)
+        self.assertIn("nope", err)
+
+    def test_a_type_change_to_another_kind_drops_the_style(self):
+        self.cli("init")
+        self.cli("styles", "add", "flat", "--name", "Flat", "--preset", "flat-vector")
+        self.cli("add", "art", "--where", "w", "--query", "q", "--type", "illustration")
+        self.cli("styles", "assign", "art", "flat")
+        self.assertEqual(self.data()["slots"]["art"]["style"], "flat")
+        code, _, err = self.cli("add", "art", "--update", "--type", "illustration")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.data()["slots"]["art"]["style"], "flat")   # same kind: kept
+        code, _, err = self.cli("add", "art", "--update", "--type", "photo")
+        self.assertEqual(code, 0, err)
+        s = self.data()["slots"]["art"]
+        self.assertEqual(s["type"], "photo")
+        self.assertNotIn("style", s)
 
 
 if __name__ == "__main__":

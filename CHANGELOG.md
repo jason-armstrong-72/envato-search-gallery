@@ -18,6 +18,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - Tests only: the helper test classes no longer re-run inherited tests. Shared setup moved into
   `HelperBase` and `LiveLinkBase`, which hold no tests, so each test runs once (263 runs down to 181).
 
+- `slots.py add` with an id that already exists is refused and changes nothing, so adding a slot can no longer overwrite another. `slots.py add <slot> --update` changes only the fields given and keeps the candidates, kept, removed, searches and style.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's
