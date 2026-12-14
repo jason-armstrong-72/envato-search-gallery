@@ -2382,6 +2382,33 @@ class StylesTabInBrowser(unittest.TestCase):
                 self.trace_check(samples, what, final > samples[0])
         self.assertGreaterEqual(moved, 1, "at least one of the two changes should change the height")
 
+    def test_09_editor_rows_never_overlap_and_four_tabs_fit_with_two_digit_counts(self):
+        self.open_styles()
+        self.open_editor("flat")
+        self.wait(0.6)
+        m = self.js("""JSON.stringify((function () {
+            var rows = T.qa('#asp-root [data-v="edit"] .asp-sxr').filter(function (r) { return r.offsetParent; }), out = [];
+            for (var i = 0; i < rows.length; i++) {
+              var r = rows[i].getBoundingClientRect(), kids = Array.prototype.slice.call(rows[i].querySelectorAll('*')).filter(function (k) { return k.offsetParent; });
+              var bottom = Math.max.apply(null, [r.bottom].concat(kids.map(function (k) { return k.getBoundingClientRect().bottom; })));
+              out.push({top: r.top, bottom: r.bottom, content: bottom, next: i + 1 < rows.length ? rows[i + 1].getBoundingClientRect().top : null});
+            }
+            T.qa('#asp-root .asp-tn').forEach(function (n) { n.textContent = '88'; });
+            var bar = T.q('#asp-root .asp-tab').parentNode.getBoundingClientRect();
+            return {rows: out, tabs: T.qa('#asp-root .asp-tab').map(function (t) { var r = t.getBoundingClientRect(); return [r.left - bar.left, bar.right - r.right, t.scrollWidth - t.clientWidth]; })};
+        })())""")
+        self.assertGreater(len(m["rows"]), 5, m)
+        for i, r in enumerate(m["rows"]):
+            self.assertLessEqual(r["content"], r["bottom"] + 0.5, f"row {i}: its content spills out of it: {r}")
+            if r["next"] is not None:
+                self.assertLessEqual(r["bottom"], r["next"] + 0.5, f"row {i} overlaps the next: {r}")
+        for i, (left, right, spill) in enumerate(m["tabs"]):
+            self.assertGreaterEqual(left, -0.5, f"tab {i} starts outside the bar: {m['tabs']}")
+            self.assertGreaterEqual(right, -0.5, f"tab {i} ends outside the bar: {m['tabs']}")
+            self.assertLessEqual(spill, 0, f"tab {i} cuts its own text: {m['tabs']}")
+        if os.environ.get("STYLES_SHOT"):
+            self.run_browser("screenshot", os.environ["STYLES_SHOT"])
+
 
 @unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
 class StylesPartBInBrowser(unittest.TestCase):

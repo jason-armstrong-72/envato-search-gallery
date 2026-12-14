@@ -484,7 +484,7 @@
     '#asp-root .asp-fsave[data-bad="1"]{color:#F0A0A0;white-space:normal}',
     '#asp-root [data-v="edit"]{display:grid;gap:12px;padding:0 4px}',
     '#asp-root [data-v="edit"][hidden],#asp-root [data-v="list"][hidden]{display:none}',
-    '#asp-root .asp-sfd{display:grid;gap:5px;min-width:0}',
+    '#asp-root .asp-sxr{display:grid;gap:5px;min-width:0}',
     '#asp-root .asp-fl{color:var(--mute);font-size:12px;font-weight:500}',
     '#asp-root .asp-fi{width:100%;height:32px;padding:0 9px;border:0;border-radius:7px;background:rgba(0,0,0,.25);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-weight:500;transition:box-shadow 120ms ease}',
     '#asp-root .asp-fi:focus-visible{outline:0;box-shadow:inset 0 0 0 1px rgba(125,184,255,.7)}',
@@ -678,10 +678,10 @@
     '<div class="asp-dhd"><div class="asp-dti"><div class="asp-dtl"><h2 id="asp-dh">Asset slots</h2></div><span class="asp-dconn" role="img"><span class="asp-conn" aria-hidden="true"></span><span class="asp-dconn-t" aria-hidden="true"></span></span></div>' +
     '<button type="button" class="asp-dx" data-dact="close" aria-label="Close asset slots (Escape)"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>' +
     '<div class="asp-tabs" role="tablist" aria-label="Asset slots views"><span class="asp-tind" aria-hidden="true"></span>' +
-    '<button type="button" class="asp-tab" role="tab" id="asp-t0" aria-controls="asp-p0" aria-selected="true" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg>Slots <span class="asp-tn" data-n="slots">0</span></button>' +
-    '<button type="button" class="asp-tab" role="tab" id="asp-t1" aria-controls="asp-p1" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h3.75l2.5-6.5 4.5 13 2.5-6.5h3.75"/></svg>Activity <span class="asp-tn" data-n="act">0</span></button>' +
-    '<button type="button" class="asp-tab" role="tab" id="asp-t2" aria-controls="asp-p2" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="5.5"/><path d="M9.25 14.25L8 20.5l4-2.25 4 2.25-1.25-6.25"/><path d="M9.75 9.5l1.5 1.5 3-3"/></svg>License <span class="asp-tn" data-n="lic">0</span></button>' +
-    '<button type="button" class="asp-tab" role="tab" id="asp-t3" aria-controls="asp-p3" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5l1.9 4.6 4.6 1.9-4.6 1.9L12 16.5l-1.9-4.6L5.5 10l4.6-1.9z"/><path d="M18.5 15.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7z"/></svg>Styles <span class="asp-tn" data-n="sty">0</span></button></div>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t0" aria-controls="asp-p0" aria-selected="true" tabindex="0">Slots <span class="asp-tn" data-n="slots">0</span></button>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t1" aria-controls="asp-p1" aria-selected="false" tabindex="-1">Activity <span class="asp-tn" data-n="act">0</span></button>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t2" aria-controls="asp-p2" aria-selected="false" tabindex="-1">License <span class="asp-tn" data-n="lic">0</span></button>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t3" aria-controls="asp-p3" aria-selected="false" tabindex="-1">Styles <span class="asp-tn" data-n="sty">0</span></button></div>' +
     '<div class="asp-dsc"><div class="asp-panes">' +
     '<div class="asp-dpane" id="asp-p0" role="tabpanel" aria-labelledby="asp-t0"><ul class="asp-slist" aria-label="Slots"></ul></div>' +
     '<div class="asp-dpane" id="asp-p1" role="tabpanel" aria-labelledby="asp-t1" hidden><ol class="asp-alist" aria-label="Requests to Claude"></ol></div>' +
@@ -2935,7 +2935,7 @@
   }
   /* the editor */
   function styField(label, key, value, tip) {
-    var wrap = mk('div', 'asp-sfd'), l = mk('label', 'asp-fl', label), i = mk('input', 'asp-fi'), er = mk('span', 'asp-ferr');
+    var wrap = mk('div', 'asp-sxr'), l = mk('label', 'asp-fl', label), i = mk('input', 'asp-fi'), er = mk('span', 'asp-ferr');
     i.type = 'text'; i.id = 'asp-sf-' + key; i.value = value; i.spellcheck = false; i.autocomplete = 'off'; i.dataset.f = key; l.htmlFor = i.id;
     er.id = 'asp-sfe-' + key; er.hidden = true; er.setAttribute('role', 'alert'); i.setAttribute('aria-describedby', er.id);
     if (tip) { l.dataset.tip = tip; }
@@ -2948,7 +2948,7 @@
     return names.map(function (n) { return all.filter(function (c) { return c.name === n; })[0]; }).filter(Boolean);
   }
   function styRow(label, pills) {
-    var w = mk('div', 'asp-sfd'), l = mk('span', 'asp-fl', label), d = mk('div', 'asp-pills');
+    var w = mk('div', 'asp-sxr'), l = mk('span', 'asp-fl', label), d = mk('div', 'asp-pills');
     d.setAttribute('role', 'group'); d.setAttribute('aria-label', label);
     pills.forEach(function (b) { d.appendChild(b); });
     w.appendChild(l); w.appendChild(d);
@@ -2995,7 +2995,7 @@
     var msg = mk('span', 'asp-fsave'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
     bar.appendChild(back); bar.appendChild(msg); ed.appendChild(bar);
     ed.appendChild(styField('Name', 'name', s.name));
-    var kw = mk('div', 'asp-sfd'), kl = mk('span', 'asp-fl', 'Kind'), kv = mk('span', 'asp-fixed');
+    var kw = mk('div', 'asp-sxr'), kl = mk('span', 'asp-fl', 'Kind'), kv = mk('span', 'asp-fixed');
     kv.tabIndex = 0; kv.setAttribute('aria-disabled', 'true'); kv.dataset.tip = 'The kind is fixed once the style is made';
     kv.appendChild(h(STY_ICON[s.kind] || STY_ICON.photo)); kv.appendChild(mk('span', 'asp-stk', styKindName(s.kind)));
     kw.appendChild(kl); kw.appendChild(kv); ed.appendChild(kw);
@@ -3003,7 +3003,7 @@
     ed.appendChild(styField('Words', 'words', (s.words || []).join(', '), 'Words added to every search, separated by commas'));
     ed.appendChild(styField('Avoid', 'avoid', (s.avoid || []).join(', '), 'Words to keep out of the results, separated by commas'));
     ed.appendChild(mk('div', 'asp-spills'));
-    var im = mk('div', 'asp-sfd'), il = mk('span', 'asp-fl', 'Images'), iv = mk('div', 'asp-simg'), cb = mk('button', 'asp-lbb asp-lsec'), cn = mk('span', 'asp-sn'), ch = mk('span', 'asp-sh');
+    var im = mk('div', 'asp-sxr'), il = mk('span', 'asp-fl', 'Images'), iv = mk('div', 'asp-simg'), cb = mk('button', 'asp-lbb asp-lsec'), cn = mk('span', 'asp-sn'), ch = mk('span', 'asp-sh');
     cb.type = 'button'; cb.dataset.sa = 'pick'; cn.setAttribute('aria-live', 'polite'); ch.textContent = 'Click images to add or remove them'; ch.hidden = true;
     iv.appendChild(cb); iv.appendChild(cn); iv.appendChild(ch); im.appendChild(il); im.appendChild(iv); ed.appendChild(im);
     var act = mk('div', 'asp-sact'), d = mk('button', 'asp-lbb asp-lsec'), r = mk('button', 'asp-lbb asp-sdanger');
@@ -3154,8 +3154,8 @@
     p.appendChild(h('<div class="asp-sty">' +
       '<div data-v="list"><p class="asp-sintro">A style adds its words and filters to every search for its images.</p>' +
       '<div class="asp-snewrow"><button type="button" class="asp-lbb asp-lsec" data-sa="new" aria-expanded="false" aria-controls="asp-snewp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>New style</button></div>' +
-      '<div class="asp-snewp" id="asp-snewp" hidden><div class="asp-sfd"><span class="asp-fl">Kind</span><div class="asp-pills" role="group" aria-label="Kind" data-g="kind"></div></div>' +
-      '<div class="asp-sfd asp-snp2" hidden><span class="asp-fl">Start from</span><div class="asp-pills" role="group" aria-label="Start from" data-g="preset"></div></div></div>' +
+      '<div class="asp-snewp" id="asp-snewp" hidden><div class="asp-sxr"><span class="asp-fl">Kind</span><div class="asp-pills" role="group" aria-label="Kind" data-g="kind"></div></div>' +
+      '<div class="asp-sxr asp-snp2" hidden><span class="asp-fl">Start from</span><div class="asp-pills" role="group" aria-label="Start from" data-g="preset"></div></div></div>' +
       '<ul class="asp-stl" aria-label="Styles"></ul></div>' +
       '<div data-v="edit" hidden></div></div>'));
     p.addEventListener('click', function (ev) {
