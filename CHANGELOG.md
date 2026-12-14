@@ -9,6 +9,17 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Changed: keep the candidates that fit, clear the rest (#107)
+
+- The Images drawer is now a shortlist: thumbnails about 110 px wide, three across, in a taller drawer that scrolls.
+  A bookmark on each keeps it ("7 kept of 18"), a filter shows All, Kept or Not kept, and "Clear the rest" removes
+  everything not kept. Each thumbnail also has a remove button. Undo and Restore all bring images back, even after
+  a reload. A removed image never returns in a later search for that slot.
+- Thumbnails say why they ranked ("Same author", "Matches style"). "Search again" replaces the small "N more" tile
+  and opens the Find more field; every fetched image now shows, with no paging.
+- Keyboard: arrows move, Enter or Space tries, K keeps, Delete or Backspace removes, Z undoes. A locked slot
+  freezes all of it. Claude reads kept and removed titles when searching again (closes #92).
+
 ### Added: keep one visual style across a site (#102)
 
 - The style note can hold a look for photos and one for illustrations: a medium (flat vector, isometric), a few
