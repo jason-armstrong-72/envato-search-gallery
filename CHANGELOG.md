@@ -9,6 +9,10 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: the Styles tab, part A (#118)
+
+- A fourth drawer tab, Styles, with a count: the list of styles (kind, medium and words, a Default badge, how many images use each), New style from a preset or Blank, and an editor that saves as you change it (name, medium, words, avoid, filters, sort, Make default, Remove).
+
 ### Added: the Styles tab's helper endpoints (#118)
 
 - `GET /api/styles` now also returns each style's resolved filters, its uses and the presets; `POST /api/styles` adds, changes, defaults, removes and assigns styles for the page.

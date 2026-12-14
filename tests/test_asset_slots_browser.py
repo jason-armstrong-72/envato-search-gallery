@@ -1940,20 +1940,20 @@ class PanelInBrowser(unittest.TestCase):
                          ["", None, None, "asp-rail", "hidden", "false"])          # restored; focus back on the tab on the edge
         self.js("window.scrollTo({top: 0, behavior: 'instant'}); '1'")
 
-    def test_03_three_tabs_arrow_keys_and_escape(self):
+    def test_03_four_tabs_arrow_keys_and_escape(self):
         self.open_panel()
         roles = self.js("""JSON.stringify({list: T.q('#asp-root [role=tablist]').getAttribute('aria-label'), tabs: T.qa('#asp-root [role=tab]').map(function (t) { return t.textContent.replace(/\\s+/g, ' ').trim() + ':' + t.getAttribute('aria-controls'); }),
             panels: T.qa('#asp-root [role=tabpanel]').map(function (p) { return p.id + '<' + p.getAttribute('aria-labelledby') + ':' + p.hidden; })})""")
-        self.assertEqual(roles["tabs"], ["Slots 3:asp-p0", "Activity 0:asp-p1", "License 1:asp-p2"])
-        self.assertEqual(roles["panels"], ["asp-p0<asp-t0:false", "asp-p1<asp-t1:true", "asp-p2<asp-t2:true"])
-        self.assertEqual(self.selected(), [["true", 0], ["false", -1], ["false", -1]])
-        for key, want in (("ArrowRight", 1), ("ArrowRight", 2), ("ArrowRight", 0), ("ArrowLeft", 2), ("Home", 0), ("End", 2)):
+        self.assertEqual(roles["tabs"], ["Slots 3:asp-p0", "Activity 0:asp-p1", "License 1:asp-p2", "Styles 0:asp-p3"])
+        self.assertEqual(roles["panels"], ["asp-p0<asp-t0:false", "asp-p1<asp-t1:true", "asp-p2<asp-t2:true", "asp-p3<asp-t3:true"])
+        self.assertEqual(self.selected(), [["true", 0], ["false", -1], ["false", -1], ["false", -1]])
+        for key, want in (("ArrowRight", 1), ("ArrowRight", 2), ("ArrowRight", 3), ("ArrowRight", 0), ("ArrowLeft", 3), ("Home", 0), ("End", 3)):
             self.key("#asp-root [role=tab][aria-selected=true]", key)
             sel = self.selected()
-            self.assertEqual([s[0] for s in sel], ["true" if i == want else "false" for i in range(3)], key)
-            self.assertEqual([s[1] for s in sel], [0 if i == want else -1 for i in range(3)], key)   # roving tabindex
+            self.assertEqual([s[0] for s in sel], ["true" if i == want else "false" for i in range(4)], key)
+            self.assertEqual([s[1] for s in sel], [0 if i == want else -1 for i in range(4)], key)   # roving tabindex
             self.assertEqual(self.js("JSON.stringify([document.activeElement.id, T.qa('#asp-root [role=tabpanel]').map(function (p) { return p.hidden; })])"),
-                             [f"asp-t{want}", [i != want for i in range(3)]], key)
+                             [f"asp-t{want}", [i != want for i in range(4)]], key)
         self.js("T.esc(); '1'"); self.wait(0.7)                                    # focus is in the drawer: Escape closes it
         self.assertEqual(self.js("JSON.stringify([T.q('#asp-root .asp-rail').getAttribute('aria-expanded'), document.activeElement.className, document.documentElement.className])"), ["false", "asp-rail", ""])
         self.open_panel()
@@ -2155,6 +2155,232 @@ class Dropper(http.server.SimpleHTTPRequestHandler):
             self.send_error(404)
             return
         super().do_GET()
+
+
+@unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
+class StylesTabInBrowser(unittest.TestCase):
+    """Issue 118, part A: the Styles tab in the drawer (list, New style, editor, default, remove, the ease)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        d = Path(cls.tmp.name)
+        cls.file = d / "envato-slots.json"
+        site = d / "site"
+        site.mkdir()
+        slots.save(cls.file, {"version": 1, "slots": {}})
+        data = slots.load(cls.file)
+        data.update(json.loads(json.dumps(STYLE_FILE)))
+        for sid, n, where in (("one", 4, "Home, hero, banner"), ("two", 4, "Home, how it works, step 02")):
+            s = slots.new_slot(where, "q", "photos", {})
+            s["candidates"] = [dict(make(i), id=slots.item_id(make(i)["link"])) for i in range(1, n + 1)]
+            data["slots"][sid] = s
+        data["slots"]["one"]["style"] = "moody"                      # linked: Moody cannot be removed
+        slots.save(cls.file, data)
+        cls.page_port, cls.helper_port = StripInBrowser._free(), StripInBrowser._free()
+        cls.helper = slots.serve(cls.file, cls.helper_port, {f"http://127.0.0.1:{cls.page_port}"}, 3600)
+        threading.Thread(target=cls.helper.serve_forever, daemon=True).start()
+        (site / "index.html").write_text(PANEL_PAGE.replace("HELPER", str(cls.helper_port)))
+        cls.web = http.server.ThreadingHTTPServer(("127.0.0.1", cls.page_port), functools.partial(Quiet, directory=str(site)))
+        threading.Thread(target=cls.web.serve_forever, daemon=True).start()
+        cls.env = {**os.environ, "AGENT_BROWSER_SESSION": f"styles-tab-test-{os.getpid()}"}
+        cls.run_browser("open", f"http://127.0.0.1:{cls.page_port}/index.html")
+        cls.run_browser("set", "viewport", "1440", "900")
+        time.sleep(2)
+        cls.run_browser("eval", HELPERS)
+
+    @classmethod
+    def tearDownClass(cls):
+        subprocess.run([BROWSER, "close"], capture_output=True, env=cls.env, timeout=30)
+        cls.web.shutdown(); cls.web.server_close()
+        cls.helper.shutdown(); cls.helper.server_close()
+        cls.tmp.cleanup()
+
+    run_browser = classmethod(StripInBrowser.run_browser.__func__)
+    js = StripInBrowser.js
+    wait = StripInBrowser.wait
+    trace_check = KeepersInBrowser.trace_check
+
+    def styles(self):
+        time.sleep(0.8)
+        return json.loads(self.file.read_text())["styles"]
+
+    def until(self, expr, secs=8):
+        end = time.time() + secs
+        while time.time() < end:
+            if self.js(f"JSON.stringify(!!({expr}))"):
+                return True
+            time.sleep(0.2)
+        self.fail(f"never became true: {expr}")
+
+    def click(self, sel):
+        self.js(f"T.q('#asp-root {sel}').click(); '1'")
+        self.wait(0.6)
+
+    def row(self, sid):
+        return self.js(f"""JSON.stringify((function () {{ var b = T.q('#asp-root .asp-strw[data-sid="{sid}"]'); if (!b) return null;
+            return {{name: b.querySelector('.asp-stnt').textContent, badge: !!b.querySelector('.asp-sdef'), meta: b.querySelector('.asp-stm').textContent, count: b.querySelector('.asp-stc').textContent}}; }})())""")
+
+    def type_in(self, key, text):
+        self.js(f"var i = T.q('#asp-root #asp-sf-{key}'); i.value = {json.dumps(text)}; i.dispatchEvent(new Event('input', {{bubbles: true}})); '1'")
+        time.sleep(1.0)
+
+    def editing(self):
+        return self.js("JSON.stringify(!!T.q('#asp-root [data-v=\"edit\"]:not([hidden])'))")
+
+    def open_styles(self):
+        if self.js("JSON.stringify(T.q('#asp-root .asp-rail').getAttribute('aria-expanded'))") != "true":
+            self.click(".asp-rail")
+            self.wait(0.5)
+        if self.js("JSON.stringify(T.q('#asp-root #asp-p3').hidden)"):
+            self.click("#asp-t3")
+        self.until("!T.q('#asp-root #asp-p3').hidden")
+
+    def open_editor(self, sid):
+        if self.editing():
+            self.click('[data-sa="back"]')
+        self.click(f'.asp-strw[data-sid="{sid}"]')
+        self.until("T.q('#asp-root [data-v=\"edit\"]:not([hidden])')")
+
+    def test_01_the_tab_and_its_badge_and_arrow_keys_over_four_tabs(self):
+        self.click(".asp-rail")
+        self.wait(0.5)
+        names = self.js("JSON.stringify(T.qa('#asp-root [role=\"tab\"]').map(function (t) { return t.id + ':' + t.textContent.replace(/\\s+/g, ' ').trim(); }))")
+        self.assertEqual(names, ["asp-t0:Slots 2", "asp-t1:Activity 0", "asp-t2:License 0", "asp-t3:Styles 4"])
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root #asp-t3').getAttribute('aria-controls'))"), "asp-p3")
+        fits = self.js("JSON.stringify(T.qa('#asp-root [role=\"tab\"]').map(function (t) { return t.scrollWidth <= t.clientWidth + 1; }))")
+        self.assertEqual(fits, [True] * 4)
+
+        def key(k):
+            self.js(f"T.q('#asp-root .asp-tabs').dispatchEvent(new KeyboardEvent('keydown', {{key: {json.dumps(k)}, bubbles: true, cancelable: true}})); '1'")
+            self.wait(0.5)
+            return self.js("JSON.stringify(T.qa('#asp-root [role=\"tab\"]').findIndex(function (t) { return t.getAttribute('aria-selected') === 'true'; }))")
+        self.assertEqual(key("End"), 3)
+        self.assertEqual(key("ArrowRight"), 0)
+        self.assertEqual(key("ArrowLeft"), 3)
+        self.assertEqual(key("Home"), 0)
+        self.assertEqual(key("ArrowLeft"), 3)
+        self.assertFalse(self.js("JSON.stringify(T.q('#asp-root #asp-p3').hidden)"))
+
+    def test_02_the_list_rows(self):
+        self.open_styles()
+        self.assertIn("A style adds its words and filters", self.js("JSON.stringify(T.q('#asp-root .asp-sintro').textContent)"))
+        ids = self.js("JSON.stringify(T.qa('#asp-root .asp-strw').map(function (b) { return b.dataset.sid; }))")
+        self.assertEqual(ids, ["cand", "moody", "flat", "tile"])
+        self.assertEqual(self.row("cand"), {"name": "Candid", "badge": True, "meta": "Photo · candid, warm light, natural colour", "count": "1 image"})
+        self.assertEqual(self.row("moody"), {"name": "Moody", "badge": False, "meta": "Photo · moody, low key", "count": "1 image"})
+        self.assertEqual(self.row("flat")["badge"], True)
+        self.assertEqual(self.row("tile")["count"], "0 images")
+        self.assertEqual(self.js("JSON.stringify(T.qa('#asp-root .asp-stl img').length)"), 0)
+        text = self.js("JSON.stringify(T.q('#asp-root #asp-p3').textContent)")
+        self.assertNotRegex(text, "[–—]")
+
+    def test_03_new_style_from_a_preset_and_from_blank(self):
+        self.open_styles()
+        self.click('[data-sa="new"]')
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"new\"]').getAttribute('aria-expanded'))"), "true")
+        self.click('.asp-pill[data-sk="illustration"]')
+        presets = self.js("JSON.stringify(T.qa('#asp-root [data-g=\"preset\"] .asp-pill').map(function (b) { return b.textContent; }))")
+        self.assertEqual(presets, ["Blank", "Flat vector", "Isometric", "Line art", "3D look"])
+        self.click('.asp-pill[data-sp="isometric"]')
+        self.until("T.q('#asp-root #asp-sf-name')")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root #asp-sf-name').value)"), "Isometric")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root #asp-sf-medium').value)"), "isometric")
+        st = self.styles()
+        self.assertEqual((st["isometric"]["kind"], st["isometric"]["medium"]), ("illustration", "isometric"))
+        self.click('[data-sa="back"]')
+        self.assertEqual(self.row("isometric")["meta"].split(" · ")[0], "Illustration")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root #asp-t3 .asp-tn').textContent)"), "5")
+        self.click('[data-sa="new"]')
+        self.click('.asp-pill[data-sk="infographic"]')
+        self.click('.asp-pill[data-sp=""]')
+        self.until("T.q('#asp-root #asp-sf-name')")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root #asp-sf-name').value)"), "New infographic style")
+        st = self.styles()
+        self.assertEqual((st["new-infographic-style"]["kind"], st["new-infographic-style"]["name"]), ("infographic", "New infographic style"))
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root #asp-t3 .asp-tn').textContent)"), "6")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"def\"]').textContent)"), "Make default")
+
+    def test_04_editor_edits_save_and_show_in_the_list(self):
+        self.open_styles()
+        self.open_editor("cand")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-fixed').dataset.tip)"), "The kind is fixed once the style is made")
+        self.type_in("name", "Candid two")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-fsave').textContent)"), "Saved")
+        self.type_in("words", "warm light, soft, golden hour")
+        self.js("T.q('#asp-root .asp-pill[data-crit=\"orientation\"][data-val=\"portrait\"]').click(); '1'")
+        time.sleep(0.8)
+        self.js("T.q('#asp-root .asp-pill[data-sort=\"latest\"]').click(); '1'")
+        st = self.styles()["cand"]
+        self.assertEqual((st["name"], st["words"], st["sort"], st["filters"]), ("Candid two", ["warm light", "soft", "golden hour"], "latest", {"orientation": "portrait"}))
+        pressed = self.js("JSON.stringify(T.qa('#asp-root .asp-spills .asp-pill[aria-pressed=\"true\"]').map(function (b) { return b.textContent; }))")
+        self.assertEqual([p for p in pressed if p != "Any"], ["Portrait", "Newest"])
+        self.js("T.q('#asp-root .asp-pill[data-crit=\"orientation\"][data-val=\"portrait\"]').click(); '1'")
+        self.assertNotIn("filters", self.styles()["cand"])
+        self.click('[data-sa="back"]')
+        self.assertEqual(self.row("cand")["name"], "Candid two")
+        self.assertIn("soft", self.row("cand")["meta"])
+
+    def test_05_a_field_over_its_limit_says_so_and_is_not_saved(self):
+        self.open_styles()
+        self.open_editor("tile")
+        self.type_in("name", "x" * 45)
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root #asp-sf-name').getAttribute('aria-invalid'), T.q('#asp-root #asp-sfe-name').textContent, T.q('#asp-root #asp-sf-name').value.length])"),
+                         ["true", "Up to 40 characters (now 45)", 45])
+        self.assertEqual(self.styles()["tile"]["name"], "Tile")
+        self.type_in("name", "Tile ok")
+        self.assertEqual(self.styles()["tile"]["name"], "Tile ok")
+        self.assertTrue(self.js("JSON.stringify(T.q('#asp-root #asp-sfe-name').hidden)"))
+
+    def test_06_make_default_moves_the_badge(self):
+        self.open_styles()
+        self.open_editor("moody")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"def\"]').textContent)"), "Make default")
+        self.click('[data-sa="def"]')
+        self.until("T.q('#asp-root [data-sa=\"def\"]').textContent === 'Default'")
+        self.assertEqual(json.loads(self.file.read_text())["default_style"]["photo"], "moody")
+        self.click('[data-sa="back"]')
+        self.assertEqual((self.row("moody")["badge"], self.row("cand")["badge"], self.row("flat")["badge"]), (True, False, True))
+
+    def test_07_remove_is_off_while_linked_and_works_when_unused(self):
+        self.open_styles()
+        self.open_editor("moody")
+        self.assertEqual(self.js("JSON.stringify([T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'), T.q('#asp-root [data-sa=\"rm\"]').dataset.tip])"),
+                         ["true", "Assign its images to another style first"])
+        self.click('[data-sa="rm"]')
+        self.click('[data-sa="rm"]')
+        self.assertIn("moody", self.styles())
+        self.open_editor("tile")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-sa=\"rm\"]').getAttribute('aria-disabled'))"), "false")
+        self.click('[data-sa="rm"]')
+        self.assertIn("tile", self.styles())                                   # the first click only asks
+        self.click('[data-sa="rm"]')
+        self.assertNotIn("tile", self.styles())
+        self.assertIsNone(self.row("tile"))
+        self.assertFalse(self.editing())
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root #asp-t3 .asp-tn').textContent)"), "5")
+
+    def test_08_list_to_editor_and_back_ease_with_no_step_at_the_end(self):
+        self.open_styles()
+        if self.editing():
+            self.click('[data-sa="back"]')
+        trace = ("var el = T.q('#asp-root .asp-panes'), out = [], t0 = performance.now(); window.__trace = out; "
+                 "(function f() { out.push(+el.getBoundingClientRect().height.toFixed(3)); if (performance.now() - t0 < 700) requestAnimationFrame(f); })();")
+        moved = 0
+        for what, action in (("list to editor", "T.q('#asp-root .asp-strw[data-sid=\"flat\"]').click()"),
+                             ("editor to list", "T.q('#asp-root [data-sa=\"back\"]').click()")):
+            self.js(f"{trace} {action}; '1'")
+            time.sleep(1.0)
+            samples = self.js("JSON.stringify(window.__trace)")
+            self.assertGreaterEqual(len(samples), 8, f"{what}: the motion should span several frames")
+            final = samples[-1]
+            n = next(i for i, v in enumerate(samples) if abs(v - final) < 0.01)
+            self.assertTrue(all(abs(v - final) < 0.01 for v in samples[n:]), f"{what}: something moved after the motion stopped")
+            self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-panes').style.height)"), "")
+            if abs(samples[0] - final) > 20:
+                moved += 1
+                self.trace_check(samples, what, final > samples[0])
+        self.assertGreaterEqual(moved, 1, "at least one of the two changes should change the height")
 
 
 @unittest.skipUnless(BROWSER, "agent-browser is not installed: the license browser test is skipped")
