@@ -1887,12 +1887,10 @@ def styles_post(data, req):
             del defaults[k]
         del styles[sid]
     elif act == "assign":
-        sid, ids = req.get("id"), req.get("slots")
-        if sid is None:
-            sid = "none"
+        sid, ids = req.get("id"), req.get("slots")   # an id, "none" (no style), or null (back to the kind's default)
         if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
             raise SlotError("slots must be a list of slot ids")
-        if sid != "none" and sid not in styles:
+        if sid is not None and sid != "none" and sid not in styles:
             raise SlotError(f"no style {sid}")
         for i in ids:
             if i not in data["slots"]:
@@ -1902,12 +1900,14 @@ def styles_post(data, req):
             kind = kind_of(sl.get("type"))
             if kind not in KIND3:
                 raise SlotError(f"{i} is a {kind} slot: only photo, illustration and infographic slots take a style")
-            if sid != "none" and styles[sid]["kind"] != kind:
+            if sid is not None and sid != "none" and styles[sid]["kind"] != kind:
                 raise SlotError(f"{i} is a {kind} slot: it cannot use the {styles[sid]['kind']} style {sid}")
         for i in ids:
             sl = data["slots"][i]
             if sl["state"] in LOCKED:
                 skipped.append(i)
+            elif sid is None:
+                sl.pop("style", None)
             else:
                 sl["style"] = sid
     else:

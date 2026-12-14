@@ -241,7 +241,7 @@ first one, a GET never rewrites it) takes `{"action": ...}` and replies `{"ok": 
 `add` (`kind`, `name`, and `id`, `preset`, `medium`, `words`, `avoid`, `filters`, `sort`, `default`; the id comes from the name when
 absent), `set` (`id` and the fields to change; the kind cannot change; `filters` replaces the whole object; an empty list, object or
 string removes a field), `default` (`id`, or `kind` with `id: null` to clear), `remove` (`id`; 409 while any slot links to it),
-`assign` (`id`, or `"none"` or null for no style, and `slots`: a style of the slot's kind only; locked, accepted or licensed slots
+`assign` (`id`, `"none"` for no style or null to follow the kind's default, and `slots`: a style of the slot's kind only; locked, accepted or licensed slots
 are skipped and listed in `skipped`).
 The CLI wraps these: `slots.py wait`, `done`, `fail`, `requests`.
 

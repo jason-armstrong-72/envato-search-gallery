@@ -2712,8 +2712,11 @@ class StylesPage(Base):
         d = self.data()["slots"]
         self.assertEqual((d["i1"].get("style"), d["i3"].get("style")), ("iso", None))
         self.assertEqual(self.by(j)["iso"]["uses"]["linked"], 2)
-        self.assertEqual(self.act({"action": "assign", "id": None, "slots": ["i2"]})[0], 200)
+        self.assertEqual(self.act({"action": "assign", "id": "none", "slots": ["i2"]})[0], 200)
         self.assertEqual(self.data()["slots"]["i2"]["style"], "none")
+        self.assertEqual(self.act({"action": "assign", "id": None, "slots": ["i1", "i2"]})[0], 200)   # null: back to the default
+        self.assertEqual([self.data()["slots"][i].get("style", "default") for i in ("i1", "i2")], ["default", "default"])
+        self.assertEqual(self.act({"action": "assign", "id": "iso", "slots": ["i1"]})[0], 200)
         before = self.file.read_bytes()
         code, j = self.act({"action": "assign", "id": "cand", "slots": ["i1"]})
         self.assertEqual(code, 400)
