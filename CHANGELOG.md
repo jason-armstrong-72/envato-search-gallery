@@ -7,6 +7,11 @@ on `main`.
 When a release changes the version in `.claude-plugin/plugin.json`, add its section in the same pull
 request. After it merges, tag the merge commit and publish a GitHub Release with the same notes.
 
+## Unreleased
+
+- Tests: one layout check now walks every strip pane (Images, Search, Position, Colour, Scrim, Effects), every drawer tab (Slots, Activity, License, Styles) and the Styles editor, at desktop and phone width. It reports a child that spills out of its row, rows that overlap, text cut off sideways and a label off its control's first line.
+- Fix: the Search pane's two-column form was 2px wider than the strip it sits in; it now fits.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's
