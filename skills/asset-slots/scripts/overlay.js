@@ -306,9 +306,9 @@
     '#asp-root .asp-sin:focus-visible{outline:none}',
     '#asp-root .asp-snum{flex:none;color:var(--mute);font-variant-numeric:tabular-nums}',
     '#asp-root .asp-snum[data-over="1"],#asp-root .asp-slen[data-over="1"]{color:var(--warn)}',
-    '#asp-root .asp-sel{appearance:none;-webkit-appearance:none;height:26px;max-width:220px;padding:0 24px 0 8px;border:0;border-radius:7px;background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23C3C8D0\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'m7 10 5 5 5-5\'/%3E%3C/svg%3E") no-repeat right 5px center/14px;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;font-weight:500;cursor:pointer}',
-    '#asp-root .asp-sel option{background:#22262C;color:#EEF1F5}',
-    '#asp-root .asp-sel:disabled{opacity:.45}',
+    '#asp-root .asp-sel,#asp-root .asp-pks{appearance:none;-webkit-appearance:none;height:26px;max-width:220px;padding:0 24px 0 8px;border:0;border-radius:7px;background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' viewBox=\'0 0 24 24\' fill=\'none\' stroke=\'%23C3C8D0\' stroke-width=\'1.8\' stroke-linecap=\'round\' stroke-linejoin=\'round\'%3E%3Cpath d=\'m7 10 5 5 5-5\'/%3E%3C/svg%3E") no-repeat right 5px center/14px;box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font:inherit;font-weight:500;cursor:pointer}',
+    '#asp-root .asp-sel option,#asp-root .asp-pks option{background:#22262C;color:#EEF1F5}',
+    '#asp-root .asp-sel:disabled,#asp-root .asp-pks:disabled{opacity:.45}',
     '#asp-root .asp-avoid{color:var(--mute);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
     '#asp-root .asp-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}',
     '#asp-root .asp-chips:empty{display:none}',
@@ -357,13 +357,28 @@
     '#asp-root .asp-ft{color:var(--ink);font-weight:600}',
     '#asp-root .asp-fid{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--mute);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}',
     '#asp-root .asp-frow .asp-ib{margin-left:auto}',
-    '#asp-root .asp-strip[data-mode="find"] .asp-row{display:none}',
+    '#asp-root .asp-strip[data-mode="find"] .asp-row,#asp-root .asp-strip[data-mode="find"] .asp-shd{display:none}',
+    '#asp-root .asp-shd{display:flex;align-items:center;gap:8px;padding:8px 10px 2px 12px;min-width:0}',
+    '#asp-root .asp-snm{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--ink)}',
+    '#asp-root .asp-pkw{flex:0 1 auto;min-width:0;display:inline-flex}',
+    '#asp-root .asp-pkw[data-lk="1"] .asp-pks{pointer-events:none}',
+    '#asp-root .asp-pks{max-width:170px}',
+    '#asp-root .asp-simg{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+    '#asp-root .asp-simg .asp-sn{color:var(--mute);font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-simg .asp-sh{flex-basis:100%;color:var(--mute);font-size:12px}',
+    '.asp-pgst{position:absolute;left:8px;top:8px;max-width:calc(100% - 16px);box-sizing:border-box;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 7px;border-radius:999px;background:rgba(27,30,35,.78);color:#EEF1F5;font:500 10.5px/1 system-ui,-apple-system,"Segoe UI",sans-serif;box-shadow:0 0 0 1px rgba(238,241,245,.14);opacity:0;visibility:hidden;transition:opacity 140ms ease-out,visibility 0s linear 140ms;pointer-events:none}',
+    '.asp-pvh.asp-sty .asp-pgst{opacity:1;visibility:visible;transition:opacity 140ms ease-out}',
+    '.asp-pvh.asp-pkon .asp-pgst{background:#2E7DE6;color:#fff}',
+    '.asp-pvh.asp-pkon .asp-pgst::before{content:"\\2713 ";font-weight:700}',
+    '.asp-mbox.asp-dim{filter:saturate(.2) brightness(.55)}',
+    '.asp-slot.asp-pk{cursor:pointer}',
+    '.asp-slot.asp-pkoff{cursor:not-allowed}',
     '#asp-root .asp-strip:not([data-mode="find"]) .asp-frow{display:none}',
     '#asp-root .asp-badge{position:absolute;top:-5px;right:-9px;z-index:1;height:15px;padding:0 4px;border-radius:999px;background:#EEF1F5;color:#1B1E23;font-size:10px;font-weight:600;line-height:15px;white-space:nowrap;box-shadow:0 0 0 2px var(--bg);pointer-events:none}',
     '#asp-root .asp-fr{margin-top:8px}',
     '#asp-root .asp-fr.asp-fr0{margin-top:0}',
-    '#asp-root .asp-fld{display:flex;align-items:center;gap:8px;height:32px;padding:0 3px 0 10px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow 120ms ease}',
-    '#asp-root .asp-fld:focus-within{box-shadow:inset 0 0 0 1px rgba(238,241,245,.36)}',
+    '#asp-root .asp-sfd{display:flex;align-items:center;gap:8px;height:32px;padding:0 3px 0 10px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow 120ms ease}',
+    '#asp-root .asp-sfd:focus-within{box-shadow:inset 0 0 0 1px rgba(238,241,245,.36)}',
     '#asp-root .asp-in{flex:1;min-width:0;height:30px;border:0;padding:0;background:transparent;font-size:12px;color:var(--ink)}',
     '#asp-root .asp-in::placeholder{color:var(--mute);opacity:1}',
     '#asp-root .asp-in:focus-visible{outline:none}',
@@ -386,7 +401,7 @@
     '#asp-root .asp-typ{margin-top:10px}',
     '#asp-root .asp-conn{position:relative;flex:none;width:6px;height:6px;border-radius:50%;background:#6B717A;transition:background-color 200ms ease,box-shadow 200ms ease}',
     '#asp-root[data-conn="on"] .asp-conn{background:#6FC49A;box-shadow:0 0 0 3px rgba(111,196,154,.14)}',
-    '#asp-root .asp-fld .asp-conn::after{content:"";position:absolute;inset:-7px}',
+    '#asp-root .asp-sfd .asp-conn::after{content:"";position:absolute;inset:-7px}',
     '#asp-root .asp-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}',
     '@media (hover:hover) and (pointer:fine){',
     '#asp-root .asp-send:hover{background:#fff}',
@@ -398,7 +413,7 @@
     '@media (max-width:640px){',
     '#asp-root .asp-frow{order:1;height:48px;padding:6px 10px 8px 14px}',
     '#asp-root .asp-in{font-size:16px}',
-    '#asp-root .asp-fld,#asp-root .asp-stat,#asp-root .asp-qn{height:36px}',
+    '#asp-root .asp-sfd,#asp-root .asp-stat,#asp-root .asp-qn{height:36px}',
     '#asp-root .asp-send{width:30px;height:30px}',
     '}',
     '#asp-root .asp-fchip{position:fixed;z-index:1;display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 10px 0 8px;border-radius:999px;background:rgba(27,30,35,.92);color:#EEF1F5;font:500 12px/1 system-ui,-apple-system,"Segoe UI",sans-serif;white-space:nowrap;box-shadow:0 0 0 1px rgba(238,241,245,.14),0 4px 12px rgba(0,0,0,.25);cursor:pointer;animation:asp-chipin 140ms var(--ease-out)}',
@@ -437,14 +452,55 @@
     '#asp-root .asp-dx{display:inline-flex;align-items:center;justify-content:center;flex:none;width:32px;height:32px;border-radius:8px;color:var(--ink2);transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
     '#asp-root .asp-dx svg{width:16px;height:16px}',
     '#asp-root .asp-dx:active{transform:scale(.92)}',
-    '#asp-root .asp-tabs{flex:none;position:relative;display:grid;grid-template-columns:repeat(3,1fr);margin:0 12px 8px;padding:3px;border-radius:9px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair)}',
-    '#asp-root .asp-tind{position:absolute;left:3px;top:3px;bottom:3px;width:calc((100% - 6px) / 3);border-radius:6px;background:rgba(238,241,245,.12);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform 200ms var(--ease-out)}',
+    '#asp-root .asp-tabs{flex:none;position:relative;display:grid;grid-template-columns:repeat(4,1fr);margin:0 12px 8px;padding:3px;border-radius:9px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair)}',
+    '#asp-root .asp-tind{position:absolute;left:3px;top:3px;bottom:3px;width:calc((100% - 6px) / 4);border-radius:6px;background:rgba(238,241,245,.12);box-shadow:0 1px 2px rgba(0,0,0,.25);transition:transform 200ms var(--ease-out)}',
     '#asp-root .asp-tab{position:relative;z-index:1;display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;padding:0 4px;white-space:nowrap;border-radius:6px;color:var(--mute);font-size:12.5px;font-weight:500;transition:color 140ms ease}',
     '#asp-root .asp-tab[aria-selected="true"]{color:#fff}',
     '#asp-root .asp-tab > svg{width:14px;height:14px;margin-left:-1px}',
     '#asp-root .asp-tn{min-width:18px;height:16px;padding:0 5px;border-radius:999px;background:rgba(238,241,245,.08);color:var(--ink2);font-size:11px;font-weight:600;line-height:16px;text-align:center;font-variant-numeric:tabular-nums;transition:background-color 140ms ease,color 140ms ease}',
     '#asp-root .asp-tab[aria-selected="true"] .asp-tn{background:rgba(238,241,245,.14);color:#fff}',
     '#asp-root .asp-tn.asp-gold{background:var(--gold);color:#1B1E23}',
+    '#asp-root .asp-sty{display:grid;gap:0}',
+    '#asp-root .asp-sintro{margin:2px 4px 10px;color:var(--mute);line-height:1.45}',
+    '#asp-root .asp-snewrow{display:flex;margin:0 4px 10px}',
+    '#asp-root .asp-snewrow .asp-lbb{height:30px;padding:0 12px}',
+    '#asp-root .asp-snewrow svg{width:14px;height:14px}',
+    '#asp-root .asp-snewp{margin:0 4px 10px;padding:10px;border-radius:9px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair);display:grid;gap:10px}',
+    '#asp-root .asp-snewp[hidden],#asp-root .asp-snp2[hidden]{display:none}',
+    '#asp-root .asp-stl{list-style:none;margin:0;padding:0;display:grid}',
+    '#asp-root .asp-strw{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;padding:8px 6px;border-radius:9px;text-align:left;transition:background-color 120ms ease}',
+    '#asp-root .asp-stile{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink2)}',
+    '#asp-root .asp-stile svg{width:16px;height:16px}',
+    '#asp-root .asp-stb{display:grid;gap:2px;min-width:0}',
+    '#asp-root .asp-stn{display:flex;align-items:center;gap:6px;min-width:0;color:var(--ink);font-weight:600}',
+    '#asp-root .asp-stnt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+    '#asp-root .asp-sdef{flex:none;height:16px;padding:0 6px;border-radius:999px;background:rgba(238,241,245,.14);color:#fff;font-size:10.5px;font-weight:600;line-height:16px}',
+    '#asp-root .asp-stm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--mute);font-size:12px}',
+    '#asp-root .asp-stc{flex:none;color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-sbar{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 8px;min-height:30px}',
+    '#asp-root .asp-sback{display:inline-flex;align-items:center;gap:3px;height:30px;padding:0 10px 0 4px;border-radius:8px;color:var(--ink2);font-weight:600}',
+    '#asp-root .asp-sback svg{width:16px;height:16px}',
+    '#asp-root .asp-fsave{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#8FD6B1;font-size:12px}',
+    '#asp-root .asp-fsave[data-bad="1"]{color:#F0A0A0;white-space:normal}',
+    '#asp-root [data-v="edit"]{display:grid;gap:12px;padding:0 4px}',
+    '#asp-root [data-v="edit"][hidden],#asp-root [data-v="list"][hidden]{display:none}',
+    '#asp-root .asp-sxr{display:grid;gap:5px;min-width:0}',
+    '#asp-root .asp-fl{color:var(--mute);font-size:12px;font-weight:500}',
+    '#asp-root .asp-fi{width:100%;height:32px;padding:0 9px;border:0;border-radius:7px;background:rgba(0,0,0,.25);box-shadow:inset 0 0 0 1px var(--line);color:var(--ink);font-weight:500;transition:box-shadow 120ms ease}',
+    '#asp-root .asp-fi:focus-visible{outline:0;box-shadow:inset 0 0 0 1px rgba(125,184,255,.7)}',
+    '#asp-root .asp-fi[aria-invalid="true"]{box-shadow:inset 0 0 0 1px #F0A0A0}',
+    '#asp-root .asp-ferr{color:#F0A0A0;font-size:12px}',
+    '#asp-root .asp-ferr[hidden]{display:none}',
+    '#asp-root .asp-fixed{display:inline-flex;align-items:center;gap:7px;align-self:start;height:30px;padding:0 11px 0 9px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair);color:var(--mute);cursor:default}',
+    '#asp-root .asp-fixed svg{width:15px;height:15px}',
+    '#asp-root .asp-spills{display:grid;gap:12px}',
+    '#asp-root .asp-sact{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}',
+    '#asp-root .asp-sact .asp-lbb{height:32px}',
+    '#asp-root .asp-sact [aria-disabled="true"]{opacity:.45;cursor:default}',
+    '#asp-root .asp-sdanger{background:transparent;box-shadow:inset 0 0 0 1px rgba(240,160,160,.4);color:#F0A0A0}',
+    '#asp-root .asp-sdanger[data-arm="1"]{background:rgba(240,160,160,.14)}',
+    '#asp-root .asp-sty button:focus-visible{outline:2px solid rgba(125,184,255,.7);outline-offset:1px}',
+    '@media (hover:hover) and (pointer:fine){#asp-root .asp-strw:hover{background:var(--hov)}}',
     '#asp-root .asp-dsc{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;border-top:1px solid var(--hair);scrollbar-width:thin;scrollbar-color:rgba(238,241,245,.18) transparent}',
     '#asp-root .asp-panes{display:grid}',
     '#asp-root .asp-panes.asp-anim{overflow:hidden}',
@@ -599,6 +655,7 @@
     '<div class="asp-strip" hidden><div class="asp-panel">' +
     '<div class="asp-frow"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg><span class="asp-ft">Find options</span><span class="asp-fid"></span>' +
     '<button type="button" class="asp-ib" data-act="close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>' +
+    '<div class="asp-shd"><span class="asp-snm"></span><span class="asp-pkw"><select class="asp-pks" aria-label="Style of this image"></select></span></div>' +
     '<div class="asp-row" role="toolbar" aria-label="Slot tools">' +
     '<button type="button" class="asp-b" data-tool="images" data-tip="Images" aria-label="Images" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg><span class="asp-badge" hidden></span></button>' +
     '<button type="button" class="asp-b" data-tool="search" data-tip="Search" aria-label="Search" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M15.75 15.75L20.5 20.5"/></svg></button>' +
@@ -621,9 +678,10 @@
     '<div class="asp-dhd"><div class="asp-dti"><div class="asp-dtl"><h2 id="asp-dh">Asset slots</h2></div><span class="asp-dconn" role="img"><span class="asp-conn" aria-hidden="true"></span><span class="asp-dconn-t" aria-hidden="true"></span></span></div>' +
     '<button type="button" class="asp-dx" data-dact="close" aria-label="Close asset slots (Escape)"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>' +
     '<div class="asp-tabs" role="tablist" aria-label="Asset slots views"><span class="asp-tind" aria-hidden="true"></span>' +
-    '<button type="button" class="asp-tab" role="tab" id="asp-t0" aria-controls="asp-p0" aria-selected="true" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg>Slots <span class="asp-tn" data-n="slots">0</span></button>' +
-    '<button type="button" class="asp-tab" role="tab" id="asp-t1" aria-controls="asp-p1" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h3.75l2.5-6.5 4.5 13 2.5-6.5h3.75"/></svg>Activity <span class="asp-tn" data-n="act">0</span></button>' +
-    '<button type="button" class="asp-tab" role="tab" id="asp-t2" aria-controls="asp-p2" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="5.5"/><path d="M9.25 14.25L8 20.5l4-2.25 4 2.25-1.25-6.25"/><path d="M9.75 9.5l1.5 1.5 3-3"/></svg>License <span class="asp-tn" data-n="lic">0</span></button></div>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t0" aria-controls="asp-p0" aria-selected="true" tabindex="0">Slots <span class="asp-tn" data-n="slots">0</span></button>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t1" aria-controls="asp-p1" aria-selected="false" tabindex="-1">Activity <span class="asp-tn" data-n="act">0</span></button>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t2" aria-controls="asp-p2" aria-selected="false" tabindex="-1">License <span class="asp-tn" data-n="lic">0</span></button>' +
+    '<button type="button" class="asp-tab" role="tab" id="asp-t3" aria-controls="asp-p3" aria-selected="false" tabindex="-1">Styles <span class="asp-tn" data-n="sty">0</span></button></div>' +
     '<div class="asp-dsc"><div class="asp-panes">' +
     '<div class="asp-dpane" id="asp-p0" role="tabpanel" aria-labelledby="asp-t0"><ul class="asp-slist" aria-label="Slots"></ul></div>' +
     '<div class="asp-dpane" id="asp-p1" role="tabpanel" aria-labelledby="asp-t1" hidden><ol class="asp-alist" aria-label="Requests to Claude"></ol></div>' +
@@ -638,6 +696,7 @@
     '<div class="asp-lft" hidden><span class="asp-lmsg" role="status" hidden></span><button type="button" class="asp-lbb asp-lsec" data-lact="all">Open all</button><button type="button" class="asp-lbb asp-lpri" data-lact="next">Open next<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 16.5l9-9M9 7.5h7.5V15"/></svg></button></div>' +
     '<input type="file" class="asp-lfile" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff,image/jpeg,image/png,image/webp,image/tiff" tabindex="-1" aria-hidden="true" hidden>' +
     '<div class="asp-dempty asp-lic-empty" data-r hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="5.5"/><path d="M9.25 14.25L8 20.5l4-2.25 4 2.25-1.25-6.25"/><path d="M9.75 9.5l1.5 1.5 3-3"/></svg><p>Lock a slot to add it here.</p></div></div></div>' +
+    '<div class="asp-dpane" id="asp-p3" role="tabpanel" aria-labelledby="asp-t3" hidden></div>' +
     '</div></div></div>' +
     '<button type="button" class="asp-fchip" hidden aria-label="Find options for this image" data-tip="Find options for this image"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg><span class="asp-ibl">Find options</span></button>' +
     '<div class="asp-fbox" hidden></div>' +
@@ -731,6 +790,7 @@
     env.dataset.tip = dl ? 'Opened on Envato: waiting for the download. Watermarked preview, for choosing only.' : 'Open on Envato to license and download. Watermarked preview, for choosing only.';
     if (tipFor === env) tip.textContent = env.dataset.tip;
     updateBadge();
+    paintPicker();
     place();
   }
   function place() {
@@ -796,7 +856,7 @@
       var seg = KINDS3.map(function (k) { return '<button type="button" role="radio" data-kind="' + k[0] + '" aria-checked="false" tabindex="-1">' + k[1] + '</button>'; }).join('');
       return '<div class="asp-sch"><div class="asp-sform">' +
         '<span class="asp-sl" id="asp-skl">Kind</span><div class="asp-line" data-r><div class="asp-seg" role="radiogroup" aria-labelledby="asp-skl">' + seg + '</div>' + info(TIP_KIND) + '</div>' +
-        '<label class="asp-sl asp-lf" for="asp-sin">This image</label><div class="asp-fld asp-sbr" data-r><input class="asp-sin" id="asp-sin" type="text" autocomplete="off" spellcheck="false" placeholder="Say what this image shows"><span class="asp-snum" data-tip="Characters used of the brief limit"></span></div>' +
+        '<label class="asp-sl asp-lf" for="asp-sin">This image</label><div class="asp-sfd asp-sbr" data-r><input class="asp-sin" id="asp-sin" type="text" autocomplete="off" spellcheck="false" placeholder="Say what this image shows"><span class="asp-snum" data-tip="Characters used of the brief limit"></span></div>' +
         '<label class="asp-sl" for="asp-ssel">Style</label><div data-r><div class="asp-line"><select class="asp-sel" id="asp-ssel"></select><span class="asp-avoid"></span></div><div class="asp-chips"></div></div>' +
         '<span class="asp-sl asp-lq">Searching for</span><div class="asp-qbox" data-r><div class="asp-qtx" aria-live="polite"></div><div class="asp-meter"><i></i></div>' +
         '<div class="asp-leg"><span><em></em>Yours</span><span><u></u>From the style</span><span class="asp-grow"></span><span class="asp-slen"></span></div><div class="asp-swarn" hidden></div></div>' +
@@ -1537,7 +1597,7 @@
     });
     tabsEl.addEventListener('keydown', function (ev) {
       var k = ev.key, i = curTab;
-      if (k === 'ArrowRight') i = (curTab + 1) % 3; else if (k === 'ArrowLeft') i = (curTab + 2) % 3; else if (k === 'Home') i = 0; else if (k === 'End') i = 2; else return;
+      if (k === 'ArrowRight') i = (curTab + 1) % 4; else if (k === 'ArrowLeft') i = (curTab + 3) % 4; else if (k === 'Home') i = 0; else if (k === 'End') i = 3; else return;
       ev.preventDefault(); select(i, true);
     });
     expIn.addEventListener('keydown', function (ev) {
@@ -1978,6 +2038,9 @@
     if (focus) tabs[i].focus();
     curTab = i;
     licSync();
+    if (i !== 3) styPickOff();
+    styLabels();
+    if (i === 3) styLoad();
     fades.forEach(function (f) { f.cancel(); }); fades = [];
     var my = ++hGen;
     if (!dOpen || reduce.matches) {
@@ -2104,11 +2167,11 @@
     drwRipple();
     tabs[curTab].focus({ preventScroll: true });
     root.classList.toggle('asp-devgap', !!document.querySelector('nextjs-portal'));
-    licFetch(); licSync();
+    licFetch(); licSync(); styLabels();
   }
   function closeDrawer(returnFocus) {
     if (!dOpen) return;
-    dOpen = false;
+    dOpen = false; styPickOff(); styLabels();
     rail.setAttribute('aria-expanded', 'false'); railLabel();
     var hadFocus = drw.contains(document.activeElement);
     drw.inert = true;
@@ -2355,7 +2418,7 @@
   function frNode(c, find) {
     var n, inp;
     if (c.fr === 'field') {
-      n = h('<div class="asp-fld"><span class="asp-conn" role="img"></span><input class="asp-in" id="asp-in" type="text" enterkeyhint="send" autocomplete="off" spellcheck="false" maxlength="300"><button type="button" class="asp-send" data-act="send" aria-label="Send to Claude">' + I.send + '</button></div>');
+      n = h('<div class="asp-sfd"><span class="asp-conn" role="img"></span><input class="asp-in" id="asp-in" type="text" enterkeyhint="send" autocomplete="off" spellcheck="false" maxlength="300"><button type="button" class="asp-send" data-act="send" aria-label="Send to Claude">' + I.send + '</button></div>');
       inp = n.querySelector('.asp-in');
       inp.value = c.draft; inp.dataset.ph = c.ph; inp.placeholder = c.ph;
       inp.setAttribute('aria-label', find ? 'What should this image show?' : 'Find more: describe what you want');
@@ -2519,13 +2582,11 @@
   var CRIT_NOTE = { illustration: 'No colour filter for illustrations. Put the colour in the words.' };
   var upFirst = function (t) { t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); };
   var critLabel = function (n) { return CRIT_LABEL[n] || upFirst(n.replace(/^is_/, '').replace(/_/g, ' ')); };
-  /* what the current style starts from: the kind's fixed defaults, then the style's own filters and sort (never the compose reply, which needs a brief) */
+  /* what the current style starts from: the helper's resolved filters and sort for the style (never the compose reply, which needs a brief) */
   function styleStart(id) {
-    var k = slotType(id), st = styleOf(styleFor(id)), f = {};
-    if (k === 'illustration') { f.categories = 'Illustrations'; if (st && /vector/i.test(st.medium || '')) f.is_vector = true; }
-    if (st && st.filters) Object.keys(st.filters).forEach(function (n) { f[n] = st.filters[n]; });
-    if (k === 'infographic') f.categories = 'Infographics';
-    return { filters: f, sort: (st && st.sort) || null };
+    var st = styleOf(styleFor(id)), r = st && st.resolved, k = slotType(id);
+    var kd = SEARCH.styles && SEARCH.styles.kindDefaults && SEARCH.styles.kindDefaults[k];
+    return { filters: Object.assign({}, r ? r.filters : (kd || {})), sort: r && r.sort && r.sort !== 'relevance' ? r.sort : null };
   }
   function critSpecs(k, id) {
     var all = (SEARCH.styles && SEARCH.styles.criteria && SEARCH.styles.criteria[k]) || [], names = CRIT_SHOW[k].slice();
@@ -2606,7 +2667,9 @@
     animateHeight(to, DUR.resize, EASE_DRAWER, my, settle);
   }
   function paintStyle(id) {
-    var sel = searchEl('.asp-sel'), k = slotType(id), cur = styleFor(id), list = SEARCH.styles ? SEARCH.styles.styles.filter(function (x) { return x.kind === k; }) : [];
+    paintPicker();
+    var sel = searchEl('.asp-sel'); if (!sel) return;
+    var k = slotType(id), cur = styleFor(id), list = SEARCH.styles ? SEARCH.styles.styles.filter(function (x) { return x.kind === k; }) : [];
     sel.textContent = '';
     list.forEach(function (x) { var o = document.createElement('option'); o.value = x.id; o.textContent = x.name + (x.default ? ' (Default)' : ''); sel.appendChild(o); });
     var none = document.createElement('option'); none.value = 'none'; none.textContent = 'No style'; sel.appendChild(none);
@@ -2732,6 +2795,7 @@
     api('POST', '/api/slots/' + encodeURIComponent(id), body).catch(function (err) {
       Object.keys(back).forEach(function (k) { if (back[k] === undefined) delete slots[id][k]; else slots[id][k] = back[k]; });
       if (active === id && tool === 'search') softReflow(function () { paintStyle(id); syncSearch(); });
+      paintPicker(); styLabels();
       runCompose(id, true);
       status('Not saved: ' + err.message, true); setTimeout(function () { status(''); }, 5000);
     });
@@ -2750,11 +2814,367 @@
     var id = active, s = slots[id];
     if (!s || s.state !== 'draft') return;
     var back = { style: s.style };
-    s.style = v;
+    if (v === '' || v == null) { v = null; delete s.style; } else s.style = v;
     ss(id).touched = {}; ss(id).sort = null;
-    softReflow(function () { paintStyle(id); });
+    if (tool === 'search' && searchEl('.asp-sel')) softReflow(function () { paintStyle(id); }); else paintPicker();
+    styLabels();
     saveSlot(id, { style: v }, back);
     runCompose(id, true);
+  }
+  /* the style picker in the strip: the kind's styles, Default (name) to follow the kind's default, and No style */
+  function paintPicker() {
+    var sel = root && q('.asp-pks'); if (!sel || !active || !slots[active]) return;
+    var id = active, s = slots[id], k = slotType(id), lk = s.state !== 'draft', d = SEARCH.styles && SEARCH.styles.defaults[k], dn = d && styleOf(d);
+    if (!SEARCH.styles) { loadStyles().then(function () { if (active === id) paintPicker(); }, function () {}); }
+    q('.asp-snm').textContent = s.where || id;
+    sel.textContent = '';
+    var add = function (v, t) { var o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); };
+    (SEARCH.styles ? SEARCH.styles.styles.filter(function (x) { return x.kind === k; }) : []).forEach(function (x) { add(x.id, x.name + (x.default ? ' (Default)' : '')); });
+    add('', 'Default' + (dn ? ' (' + dn.name + ')' : ''));
+    add('none', 'No style');
+    var v = s.style === 'none' ? 'none' : (s.style && styleOf(s.style) && styleOf(s.style).kind === k ? s.style : '');
+    sel.value = v;
+    sel.disabled = lk;
+    var w = sel.parentNode; w.dataset.lk = lk ? '1' : '0';
+    if (lk) w.dataset.tip = 'Locked. Unlock to change the style.'; else delete w.dataset.tip;
+  }
+  /* The Styles tab: the list of named styles and an editor that saves as you change it. The data is the same body
+     GET and POST /api/styles return, kept in STY.data and also handed to the Search pane's cache. */
+  var STY = { data: null, view: 'list', id: null, newKind: null, timers: {}, msgT: null, armT: null };
+  var STY_ICON = {
+    photo: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg>',
+    illustration: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19l1-4L16.5 4.5a2 2 0 0 1 2.8 2.8L8.8 17.8z"/><path d="M14.5 6.5l3 3"/></svg>',
+    infographic: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19.5V11M12 19.5V5M19 19.5v-6"/></svg>'
+  };
+  var STY_LIMIT = { name: 40, medium: 40, words: 12, avoid: 12 };
+  var styP = function () { return dpanes[3]; };
+  var styQ = function (sel) { return styP().querySelector(sel); };
+  var styKindName = function (k) { for (var i = 0; i < TYPES.length; i++) if (TYPES[i][0] === k) return TYPES[i][1]; return k; };
+  var styById = function (id) { var l = STY.data ? STY.data.styles : []; for (var i = 0; i < l.length; i++) if (l[i].id === id) return l[i]; return null; };
+  var styPlural = function (n) { return n + (n === 1 ? ' image' : ' images'); };
+  var styList = function (t) { return String(t || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); };
+  function styApply(j) {
+    STY.data = j; SEARCH.styles = j;
+    q('[data-n="sty"]').textContent = String(j.styles.length);
+  }
+  function styLoad() {
+    return api('GET', '/api/styles').then(function (j) {
+      styApply(j);
+      if (STY.view === 'edit' && !styById(STY.id)) STY.view = 'list';
+      if (STY.view === 'list') styRenderList();
+      return j;
+    }, function (e) { styMsg(e.message, true); });
+  }
+  /* an ease for any change of what the tab shows: the height moves from where it is to the new natural height, and
+     the pane's padding is constant, so nothing is left to vanish at the end */
+  function styEase(mutate, fadeEl) {
+    if (!dOpen || reduce.matches || curTab !== 3) { mutate(); return; }
+    var from = pbox.getBoundingClientRect().height;
+    if (hAnim) { hAnim.cancel(); hAnim = null; }
+    pbox.style.height = ''; pbox.classList.remove('asp-anim');
+    var my = ++hGen;
+    mutate();
+    var to = pbox.getBoundingClientRect().height;
+    if (fadeEl) fadeEl.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: DRW.fadeIn, easing: EASE_OUT, fill: 'backwards' });
+    easeHeight(from, to, my, null);
+  }
+  function styMsg(text, bad) {
+    var m = styQ('.asp-fsave'); clearTimeout(STY.msgT);
+    if (!m) return;
+    m.textContent = text; m.dataset.bad = bad ? '1' : '0';
+    STY.msgT = setTimeout(function () { m.textContent = ''; }, bad ? 5000 : 1800);
+  }
+  function styRenderList() {
+    var ul = styQ('.asp-stl'), d = STY.data; if (!ul || !d) return;
+    ul.textContent = '';
+    d.styles.forEach(function (s) {
+      var li = mk('li'), b = mk('button', 'asp-strw'), t = mk('span', 'asp-stile'), body = mk('span', 'asp-stb'), nm = mk('span', 'asp-stn'), meta = mk('span', 'asp-stm');
+      b.type = 'button'; b.dataset.sid = s.id; b.setAttribute('aria-label', 'Edit ' + s.name);
+      t.appendChild(h(STY_ICON[s.kind] || STY_ICON.photo));
+      nm.appendChild(mk('span', 'asp-stnt', s.name));
+      if (s.default) nm.appendChild(mk('span', 'asp-sdef', 'Default'));
+      meta.textContent = [styKindName(s.kind)].concat([[s.medium].concat(s.words || []).filter(Boolean).join(', ')].filter(Boolean)).join(' · ');
+      body.appendChild(nm); body.appendChild(meta);
+      b.appendChild(t); b.appendChild(body); b.appendChild(mk('span', 'asp-stc', styPlural(s.uses.total)));
+      li.appendChild(b); ul.appendChild(li);
+    });
+  }
+  /* New style: kind, then a preset or Blank */
+  function styNewKinds() {
+    var g = styQ('[data-g="kind"]'); g.textContent = '';
+    TYPES.forEach(function (t) { var b = pill(t[1], { sk: t[0] }); b.setAttribute('aria-pressed', String(STY.newKind === t[0])); g.appendChild(b); });
+  }
+  function styNewPresets() {
+    var g = styQ('[data-g="preset"]'); g.textContent = '';
+    g.appendChild(pill('Blank', { sp: '' }));
+    (STY.data.presets || []).filter(function (p) { return p.kind === STY.newKind; }).forEach(function (p) { g.appendChild(pill(p.name, { sp: p.id })); });
+  }
+  function styToggleNew() {
+    var btn = styQ('[data-sa="new"]'), box = styQ('.asp-snewp'), open = box.hidden;
+    btn.setAttribute('aria-expanded', String(open));
+    styEase(function () { box.hidden = !open; STY.newKind = null; styQ('.asp-snp2').hidden = true; if (open) styNewKinds(); }, open ? box : null);
+    if (open) { var f = box.querySelector('.asp-pill'); if (f) f.focus({ preventScroll: true }); }
+  }
+  function styPickKind(k) {
+    STY.newKind = k; styNewKinds(); styNewPresets();
+    var p2 = styQ('.asp-snp2'), was = p2.hidden;
+    styEase(function () { p2.hidden = false; }, was ? p2 : null);
+  }
+  function styCreate(preset) {
+    var k = STY.newKind, body = { action: 'add', kind: k }, pr = null, before = STY.data.styles.map(function (s) { return s.id; });
+    (STY.data.presets || []).forEach(function (p) { if (p.id === preset) pr = p; });
+    if (pr) { body.preset = pr.id; body.name = pr.name; } else body.name = 'New ' + styKindName(k).toLowerCase() + ' style';
+    api('POST', '/api/styles', body).then(function (j) {
+      var made = j.styles.filter(function (s) { return before.indexOf(s.id) < 0; })[0];
+      styApply(j);
+      var box = styQ('.asp-snewp'); styQ('[data-sa="new"]').setAttribute('aria-expanded', 'false');
+      STY.newKind = null;
+      if (made) styOpen(made.id, true);
+      else { box.hidden = true; styRenderList(); }
+    }, function (e) { styMsg(e.message, true); });
+  }
+  /* the editor */
+  function styField(label, key, value, tip) {
+    var wrap = mk('div', 'asp-sxr'), l = mk('label', 'asp-fl', label), i = mk('input', 'asp-fi'), er = mk('span', 'asp-ferr');
+    i.type = 'text'; i.id = 'asp-sf-' + key; i.value = value; i.spellcheck = false; i.autocomplete = 'off'; i.dataset.f = key; l.htmlFor = i.id;
+    er.id = 'asp-sfe-' + key; er.hidden = true; er.setAttribute('role', 'alert'); i.setAttribute('aria-describedby', er.id);
+    if (tip) { l.dataset.tip = tip; }
+    wrap.appendChild(l); wrap.appendChild(i); wrap.appendChild(er);
+    return wrap;
+  }
+  function styCritSpecs(s) {
+    var all = (STY.data.criteria && STY.data.criteria[s.kind]) || [], names = (CRIT_SHOW[s.kind] || []).slice(), f = s.resolved.filters;
+    Object.keys(f).forEach(function (n) { if (names.indexOf(n) < 0 && !(s.kind === 'infographic' && n === 'categories') && f[n] != null && f[n] !== false) names.push(n); });
+    return names.map(function (n) { return all.filter(function (c) { return c.name === n; })[0]; }).filter(Boolean);
+  }
+  function styRow(label, pills) {
+    var w = mk('div', 'asp-sxr'), l = mk('span', 'asp-fl', label), d = mk('div', 'asp-pills');
+    d.setAttribute('role', 'group'); d.setAttribute('aria-label', label);
+    pills.forEach(function (b) { d.appendChild(b); });
+    w.appendChild(l); w.appendChild(d);
+    return w;
+  }
+  function styBuildPills(s) {
+    var box = styQ('.asp-spills'); box.textContent = '';
+    var bools = [];
+    styCritSpecs(s).forEach(function (c) {
+      if (c.type === 'bool') { bools.push(c); return; }
+      var ps = c.type === 'one' ? [pill('Any', { crit: c.name, val: '' })] : [];
+      c.values.forEach(function (x) { ps.push(pill(upFirst(x), { crit: c.name, val: x })); });
+      box.appendChild(styRow(critLabel(c.name), ps));
+    });
+    box.appendChild(styRow('Sort', (STY.data.sorts || []).map(function (x) { return pill(x.label, { sort: x.id }); })));
+    if (bools.length) box.appendChild(styRow('Only', bools.map(function (c) { return pill(critLabel(c.name), { crit: c.name, val: 'on' }); })));
+    styPaintPills(s);
+  }
+  function styPaintPills(s) {
+    var f = s.resolved.filters, kinds = {};
+    styCritSpecs(s).forEach(function (c) { kinds[c.name] = c.type; });
+    styQ('.asp-spills').querySelectorAll('.asp-pill').forEach(function (b) {
+      var on, n = b.dataset.crit, x = f[n];
+      if (b.dataset.sort) on = b.dataset.sort === (s.sort || 'relevance');
+      else if (kinds[n] === 'bool') on = !!x;
+      else if (kinds[n] === 'many') on = [].concat(x || []).indexOf(b.dataset.val) >= 0;
+      else on = b.dataset.val === '' ? (x == null || x === false) : x === b.dataset.val;
+      b.setAttribute('aria-pressed', String(on));
+    });
+  }
+  function styPaintBits(s) {
+    var d = styQ('[data-sa="def"]'), r = styQ('[data-sa="rm"]'), used = s.uses.linked > 0;
+    d.textContent = s.default ? 'Default' : 'Make default'; d.setAttribute('aria-disabled', String(!!s.default)); d.dataset.on = s.default ? '1' : '0';
+    d.dataset.tip = s.default ? 'This is the default ' + styKindName(s.kind).toLowerCase() + ' style' : 'Use this style for every ' + styKindName(s.kind).toLowerCase() + ' image that has no style of its own';
+    r.setAttribute('aria-disabled', String(used));
+    if (used) r.dataset.tip = 'Assign its images to another style first'; else r.dataset.tip = 'Remove this style';
+    styQ('.asp-stk').textContent = styKindName(s.kind);
+    styPaintImages(s);
+    styPaintPills(s);
+  }
+  function styBuildEditor(s) {
+    var ed = styQ('[data-v="edit"]'); ed.textContent = '';
+    var bar = mk('div', 'asp-sbar'), back = h('<button type="button" class="asp-sback" data-sa="back" aria-label="Back to all styles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6l-6 6 6 6"/></svg>Styles</button>');
+    var msg = mk('span', 'asp-fsave'); msg.setAttribute('role', 'status'); msg.setAttribute('aria-live', 'polite');
+    bar.appendChild(back); bar.appendChild(msg); ed.appendChild(bar);
+    ed.appendChild(styField('Name', 'name', s.name));
+    var kw = mk('div', 'asp-sxr'), kl = mk('span', 'asp-fl', 'Kind'), kv = mk('span', 'asp-fixed');
+    kv.tabIndex = 0; kv.setAttribute('aria-disabled', 'true'); kv.dataset.tip = 'The kind is fixed once the style is made';
+    kv.appendChild(h(STY_ICON[s.kind] || STY_ICON.photo)); kv.appendChild(mk('span', 'asp-stk', styKindName(s.kind)));
+    kw.appendChild(kl); kw.appendChild(kv); ed.appendChild(kw);
+    ed.appendChild(styField('Medium', 'medium', s.medium || '', 'The look in a word or two, such as flat vector or candid'));
+    ed.appendChild(styField('Words', 'words', (s.words || []).join(', '), 'Words added to every search, separated by commas'));
+    ed.appendChild(styField('Avoid', 'avoid', (s.avoid || []).join(', '), 'Words to keep out of the results, separated by commas'));
+    ed.appendChild(mk('div', 'asp-spills'));
+    var im = mk('div', 'asp-sxr'), il = mk('span', 'asp-fl', 'Images'), iv = mk('div', 'asp-simg'), cb = mk('button', 'asp-lbb asp-lsec'), cn = mk('span', 'asp-sn'), ch = mk('span', 'asp-sh');
+    cb.type = 'button'; cb.dataset.sa = 'pick'; cn.setAttribute('aria-live', 'polite'); ch.textContent = 'Click images to add or remove them'; ch.hidden = true;
+    iv.appendChild(cb); iv.appendChild(cn); iv.appendChild(ch); im.appendChild(il); im.appendChild(iv); ed.appendChild(im);
+    var act = mk('div', 'asp-sact'), d = mk('button', 'asp-lbb asp-lsec'), r = mk('button', 'asp-lbb asp-sdanger');
+    d.type = 'button'; d.dataset.sa = 'def'; r.type = 'button'; r.dataset.sa = 'rm'; r.textContent = 'Remove';
+    act.appendChild(d); act.appendChild(r); ed.appendChild(act);
+    styBuildPills(s); styPaintBits(s);
+  }
+  function styOpen(id, fresh) {
+    var s = styById(id); if (!s) return;
+    STY.id = id; STY.view = 'edit'; STY.pick = false;
+    styEase(function () {
+      styBuildEditor(s);
+      styQ('[data-v="list"]').hidden = true; styQ('.asp-snewp').hidden = true; styQ('[data-v="edit"]').hidden = false; dsc.scrollTop = 0;
+    }, styQ('[data-v="edit"]'));
+    var f = fresh ? styQ('#asp-sf-name') : styQ('[data-sa="back"]');
+    if (f) { f.focus({ preventScroll: true }); if (fresh) f.select(); }
+  }
+  function styClose() {
+    var id = STY.id; styPickOff();
+    styFlush().then(function () {
+      STY.view = 'list'; STY.id = null;
+      styEase(function () {
+        styRenderList();
+        styQ('[data-v="edit"]').hidden = true; styQ('[data-v="list"]').hidden = false; dsc.scrollTop = 0;
+      }, styQ('[data-v="list"]'));
+      var r = styQ('.asp-strw[data-sid="' + id + '"]'); if (r) r.focus({ preventScroll: true });
+    });
+  }
+  function stySend(patch) {
+    return api('POST', '/api/styles', Object.assign({ action: 'set', id: STY.id }, patch)).then(function (j) {
+      styApply(j);
+      var s = styById(STY.id);
+      if (STY.view === 'edit' && s) { styPaintBits(s); }
+      styMsg('Saved', false);
+    }, function (e) { styMsg(e.message, true); });
+  }
+  function styCheck(key, value) {
+    var n = key === 'name' || key === 'medium' ? value.trim().length : styList(value).length;
+    if (key === 'name' && !n) return 'A name is needed';
+    if (key === 'name' || key === 'medium') return n > STY_LIMIT[key] ? 'Up to ' + STY_LIMIT[key] + ' characters (now ' + n + ')' : '';
+    return n > STY_LIMIT[key] ? 'Up to ' + STY_LIMIT[key] + ' words (now ' + n + ')' : '';
+  }
+  function styPatchOf(key, value) {
+    var o = {};
+    o[key] = key === 'words' || key === 'avoid' ? styList(value) : value.trim();
+    return o;
+  }
+  function styTextInput(inp) {
+    var key = inp.dataset.f, er = styQ('#asp-sfe-' + key), bad = styCheck(key, inp.value);
+    clearTimeout(STY.timers[key]); delete STY.timers[key];
+    inp.setAttribute('aria-invalid', String(!!bad)); er.hidden = !bad; er.textContent = bad;
+    if (bad) return;
+    STY.timers[key] = setTimeout(function () { delete STY.timers[key]; stySend(styPatchOf(key, inp.value)); }, 400);
+  }
+  function styFlush() {
+    var ks = Object.keys(STY.timers), jobs = [];
+    ks.forEach(function (k) { clearTimeout(STY.timers[k]); delete STY.timers[k]; var i = styQ('#asp-sf-' + k); if (i && !styCheck(k, i.value)) jobs.push(stySend(styPatchOf(k, i.value))); });
+    return Promise.all(jobs);
+  }
+  function styPill(b) {
+    var s = styById(STY.id); if (!s) return;
+    if (b.dataset.sort) { stySend({ sort: b.dataset.sort === 'relevance' ? '' : b.dataset.sort }); return; }
+    var n = b.dataset.crit, spec = styCritSpecs(s).filter(function (c) { return c.name === n; })[0], ex = JSON.parse(JSON.stringify(s.filters || {})), now = s.resolved.filters[n];
+    if (!spec) return;
+    if (spec.type === 'bool') {
+      var implied = !!(s.implied && s.implied[n]);   // on by the kind or medium alone (the helper says which): turning it off is saved as false
+      if (now) { if (implied) ex[n] = false; else delete ex[n]; } else if (implied) delete ex[n]; else ex[n] = true;
+    }
+    else if (spec.type === 'one') { if (b.dataset.val === '' || now === b.dataset.val) delete ex[n]; else ex[n] = b.dataset.val; }
+    else { var l = [].concat(now || []), i = l.indexOf(b.dataset.val); if (i < 0) l.push(b.dataset.val); else l.splice(i, 1); if (l.length) ex[n] = l; else delete ex[n]; }
+    stySend({ filters: ex });
+  }
+  function styRemove(btn) {
+    if (btn.getAttribute('aria-disabled') === 'true') return;
+    if (btn.dataset.arm !== '1') {
+      btn.dataset.arm = '1'; btn.textContent = 'Remove it?';
+      clearTimeout(STY.armT); STY.armT = setTimeout(function () { btn.dataset.arm = '0'; btn.textContent = 'Remove'; }, 3000);
+      return;
+    }
+    clearTimeout(STY.armT);
+    api('POST', '/api/styles', { action: 'remove', id: STY.id }).then(function (j) {
+      styApply(j); STY.view = 'list'; STY.id = null; styPickOff();
+      styEase(function () { styRenderList(); styQ('[data-v="edit"]').hidden = true; styQ('[data-v="list"]').hidden = false; dsc.scrollTop = 0; }, styQ('[data-v="list"]'));
+    }, function (e) { btn.dataset.arm = '0'; btn.textContent = 'Remove'; styMsg(e.message, true); });
+  }
+  /* images: choose which page images use this style. Labels on the page show each image's style while the tab is open. */
+  function styPaintImages(s) {
+    var cb = styQ('[data-sa="pick"]'), n = styQ('.asp-sn'), h2 = styQ('.asp-sh'); if (!cb) return;
+    cb.textContent = STY.pick ? 'Done' : 'Choose images';
+    cb.dataset.tip = STY.pick ? 'Leave choosing' : 'Pick which images use this style';
+    n.textContent = styPlural(s.uses.total);
+    n.dataset.tip = s.uses.linked + ' linked to it, ' + s.uses.following + ' following the default';
+    h2.hidden = !STY.pick;
+  }
+  function styLabelText(id) {
+    var s = slots[id], k = slotType(id);
+    if (s.style === 'none') return 'No style';
+    if (s.style && styleOf(s.style) && styleOf(s.style).kind === k) return styleOf(s.style).name;
+    var d = SEARCH.styles && SEARCH.styles.defaults[k], dn = d && styleOf(d);
+    return dn ? dn.name + ' (Default)' : 'No style';
+  }
+  function styPickable(id) {
+    var s = STY.pick && styById(STY.id), sl = slots[id];
+    if (!s || !sl) return 'no';
+    if (sl.state !== 'draft') return 'Locked: unlock it to change its style';
+    if (slotType(id) !== s.kind) return 'A ' + slotType(id) + ' image: this style is for ' + styKindName(s.kind).toLowerCase() + ' images';
+    return '';
+  }
+  function styLabels() {
+    var on = !!root && dOpen && curTab === 3;
+    Object.keys(E).forEach(function (id) {
+      var e = E[id], lab = e.stl; if (!lab || !slots[id]) return;
+      var why = STY.pick ? styPickable(id) : '', cur = STY.pick && slots[id].style === STY.id;
+      lab.textContent = styLabelText(id);
+      e.pvh.classList.toggle('asp-sty', on);
+      e.pvh.classList.toggle('asp-pkon', on && !!cur);
+      e.mbox.classList.toggle('asp-dim', on && !!why);
+      e.el.classList.toggle('asp-pk', on && !!STY.pick && !why);
+      e.el.classList.toggle('asp-pkoff', on && !!STY.pick && !!why);
+      if (on && STY.pick && why) { if (e.el.dataset.aspT == null) e.el.dataset.aspT = e.el.getAttribute('title') || ''; e.el.title = why; }
+      else if (e.el.dataset.aspT != null) { if (e.el.dataset.aspT) e.el.title = e.el.dataset.aspT; else e.el.removeAttribute('title'); delete e.el.dataset.aspT; }
+    });
+  }
+  function styPickOff() {
+    if (!STY.pick) return;
+    STY.pick = false;
+    var s = styById(STY.id); if (s && STY.data && styQ('[data-sa="pick"]')) styPaintImages(s);
+    styLabels();
+  }
+  function styPickClick(ev) {
+    if (!STY.pick || !dOpen || curTab !== 3) return;
+    var el = ev.target.closest && ev.target.closest('.asp-slot'); if (!el) return;
+    var id = Object.keys(E).filter(function (x) { return E[x].el === el; })[0]; if (!id) return;
+    ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation();
+    if (styPickable(id)) return;
+    var sid = STY.id, adding = slots[id].style !== sid;
+    api('POST', '/api/styles', { action: 'assign', id: adding ? sid : null, slots: [id] }).then(function (j) {
+      if ((j.skipped || []).indexOf(id) >= 0) { styMsg('Locked: not changed', true); return; }
+      if (adding) slots[id].style = sid; else delete slots[id].style;
+      styApply(j);
+      var s = styById(sid); if (s && STY.view === 'edit' && STY.id === sid) styPaintBits(s);
+      styLabels(); paintPicker();
+      if (tool === 'search' && searchEl('.asp-sel') && active === id) softReflow(function () { paintStyle(id); });
+    }, function (e) { styMsg(e.message, true); });
+  }
+  function buildStyles() {
+    var p = styP();
+    p.appendChild(h('<div class="asp-sty">' +
+      '<div data-v="list"><p class="asp-sintro">A style adds its words and filters to every search for its images.</p>' +
+      '<div class="asp-snewrow"><button type="button" class="asp-lbb asp-lsec" data-sa="new" aria-expanded="false" aria-controls="asp-snewp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>New style</button></div>' +
+      '<div class="asp-snewp" id="asp-snewp" hidden><div class="asp-sxr"><span class="asp-fl">Kind</span><div class="asp-pills" role="group" aria-label="Kind" data-g="kind"></div></div>' +
+      '<div class="asp-sxr asp-snp2" hidden><span class="asp-fl">Start from</span><div class="asp-pills" role="group" aria-label="Start from" data-g="preset"></div></div></div>' +
+      '<ul class="asp-stl" aria-label="Styles"></ul></div>' +
+      '<div data-v="edit" hidden></div></div>'));
+    p.addEventListener('click', function (ev) {
+      var a = ev.target.closest('[data-sa]'), r = ev.target.closest('.asp-strw'), pl = ev.target.closest('.asp-pill');
+      if (r) { styOpen(r.dataset.sid, false); return; }
+      if (pl && pl.dataset.sk) { styPickKind(pl.dataset.sk); return; }
+      if (pl && pl.dataset.sp != null) { styCreate(pl.dataset.sp); return; }
+      if (pl && (pl.dataset.crit || pl.dataset.sort)) { styPill(pl); return; }
+      if (!a) return;
+      var act = a.dataset.sa;
+      if (act === 'new') styToggleNew();
+      else if (act === 'back') styClose();
+      else if (act === 'def') { if (a.getAttribute('aria-disabled') !== 'true') api('POST', '/api/styles', { action: 'default', id: STY.id }).then(function (j) { styApply(j); var s = styById(STY.id); if (s) styPaintBits(s); styMsg('Saved', false); }, function (e) { styMsg(e.message, true); }); }
+      else if (act === 'rm') styRemove(a);
+      else if (act === 'pick') { var sy = styById(STY.id); STY.pick = !STY.pick; styEase(function () { styPaintImages(sy); }, null); styLabels(); }
+    });
+    p.addEventListener('input', function (ev) { if (ev.target.dataset && ev.target.dataset.f) styTextInput(ev.target); });
+    window.addEventListener('click', styPickClick, true);
+    loadStyles().then(function (j) { q('[data-n="sty"]').textContent = String(j.styles.length); if (!STY.data) { STY.data = j; styRenderList(); } styLabels(); paintPicker(); }, function () {});
   }
   function initSearch() {
     var id = active, s = slots[id], st = ss(id), p = q('[data-pane="search"]', expIn);
@@ -2938,6 +3358,7 @@
     var pv = document.createElement('span'); pv.className = 'asp-pv'; pv.textContent = 'Preview'; pv.setAttribute('role', 'img');
     pv.setAttribute('aria-label', 'Preview: ' + PV_TEXT); pv.dataset.tip = PV_TEXT;
     pvh.appendChild(pv);
+    var stl = document.createElement('span'); stl.className = 'asp-pgst'; stl.setAttribute('aria-hidden', 'true'); pvh.appendChild(stl); e.stl = stl;
     pv.addEventListener('click', function () { if (lastPtr === 'mouse' && active !== id) open(id, false); });
     e.pvh = pvh;
     e.mbox = mbox; e.hud = hud; e.img = img; e.puck = puck;
@@ -2992,7 +3413,7 @@
     var fresh = 0;
     document.querySelectorAll('[data-envato-slot]').forEach(function (el) { if (!seen.has(el)) { attach(el); fresh++; } });
     Object.keys(E).forEach(function (id) { syncBox(E[id]); });
-    if (fresh) renderList();
+    if (fresh) { renderList(); styLabels(); }
     markFocusable();
     if (pushed && Date.now() - fxAt > 1000) markFixed();
   }
@@ -3014,8 +3435,10 @@
     rail = q('.asp-rail'); drw = q('.asp-drw'); dsc = q('.asp-dsc'); pbox = q('.asp-panes'); tind = q('.asp-tind'); tabsEl = q('.asp-tabs');
     tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]')); dpanes = Array.prototype.slice.call(root.querySelectorAll('.asp-dpane')); slotUl = q('.asp-slist'); alertUl = q('.asp-alist');
     sr = q('.asp-sr');
+    q('.asp-pks').addEventListener('change', function (ev) { pickStyle(ev.target.value); });
     wire();
     buildLicense();
+    buildStyles();
     scan();
     renderList();
     root.classList.toggle('asp-devgap', !!document.querySelector('nextjs-portal'));

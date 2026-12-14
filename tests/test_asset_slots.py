@@ -1347,7 +1347,11 @@ class SearchTool(LiveLink):
         self.assertEqual(code, 200)
         by = {s["id"]: s for s in j["styles"]}
         self.assertEqual(by["cand"], {"id": "cand", "name": "Candid", "kind": "photo", "medium": "candid", "words": ["warm light"],
-                                      "avoid": [], "filters": {}, "sort": "popular", "default": True})
+                                      "avoid": [], "filters": {}, "sort": "popular", "default": True,
+                                      "resolved": {"filters": {}, "sort": "popular"}, "implied": {},
+                                      "uses": {"linked": 0, "following": 1, "total": 1}})
+        self.assertEqual(by["flat"]["implied"], {"categories": "Illustrations", "is_vector": True})   # flat vector: the medium implies vector
+        self.assertEqual(j["kindDefaults"], {"photo": {}, "illustration": {"categories": "Illustrations"}, "infographic": {"categories": "Infographics"}})
         self.assertEqual(j["defaults"], {"photo": "cand", "illustration": "flat", "infographic": None})
         self.assertEqual({k: v for k, v in j["criteria"]["photo"][1].items()},
                          {"name": "orientation", "type": "one", "values": ["landscape", "portrait", "square"]})
@@ -2585,6 +2589,175 @@ class Curate(Helper):
         self.cli("keep", "hero", "AB00001"); self.cli("remove", "hero", "AB00002")
         c = json.loads(self.cli("context", "hero")[1])
         self.assertEqual(c["skip"], ["storm"])
+
+
+class StylesPage(Base):
+    """Issue 118: the page's styles endpoints: resolved filters, uses, presets and POST /api/styles."""
+    ORIGIN = Helper.ORIGIN
+    call = Helper.call
+
+    def setUp(self):
+        super().setUp()
+        self.put()
+        self.server = slots.serve(self.file, 0, {self.ORIGIN}, 3600)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        d = self.data()
+        d["styles"] = {"cand": {"name": "Candid", "kind": "photo", "sort": "popular"},
+                       "flat": {"name": "Flat", "kind": "illustration", "medium": "flat vector"},
+                       "iso": {"name": "Iso", "kind": "illustration", "medium": "isometric"},
+                       "info": {"name": "Info", "kind": "infographic", "filters": {"is_vector": True}}}
+        d["default_style"] = {"illustration": "flat", "photo": "cand"}
+        tpl = d["slots"]["hero"]
+
+        def mk(kind, state="draft", style=None):
+            x = dict(json.loads(json.dumps(tpl)), type=kind, state=state)
+            x.pop("style", None)
+            if style:
+                x["style"] = style
+            return x
+        d["slots"] = {"p1": mk("photo"), "i1": mk("illustration"), "i2": mk("illustration", style="iso"),
+                      "i3": mk("illustration", state="locked"), "i4": mk("illustration", style="none"), "n1": mk("infographic")}
+        self.file.write_text(json.dumps(d))
+
+    def get(self, path="/api/styles", origin=True):
+        r, data = self.call("GET", path, headers={"Origin": self.ORIGIN} if origin else {})
+        return r.status, json.loads(data)
+
+    def act(self, body, origin=True):
+        r, data = self.call("POST", "/api/styles", body, {"Origin": self.ORIGIN} if origin else {})
+        return r.status, json.loads(data)
+
+    def by(self, j):
+        return {s["id"]: s for s in j["styles"]}
+
+    def test_an_explicit_false_turns_off_a_filter_the_medium_implies(self):
+        st = {"kind": "illustration", "medium": "flat vector", "filters": {"is_vector": False}}
+        self.assertEqual(slots.kind_filters("illustration", st, st["medium"]), {"categories": "Illustrations"})
+        self.assertEqual(slots.kind_filters("illustration", dict(st, filters={}), st["medium"]), {"categories": "Illustrations", "is_vector": True})
+
+    def test_resolved_matches_kind_filters(self):
+        j = self.get()[1]
+        for sid, s in self.by(j).items():
+            st = self.data()["styles"][sid]
+            self.assertEqual(s["resolved"]["filters"], slots.kind_filters(st["kind"], st, st.get("medium", "")))
+        by = self.by(j)
+        self.assertEqual(by["flat"]["resolved"], {"filters": {"categories": "Illustrations", "is_vector": True}, "sort": "relevance"})
+        self.assertEqual(by["iso"]["resolved"]["filters"], {"categories": "Illustrations"})
+        self.assertEqual(by["info"]["resolved"]["filters"], {"is_vector": True, "categories": "Infographics"})
+        self.assertEqual(by["cand"]["resolved"], {"filters": {}, "sort": "popular"})
+
+    def test_uses_count_links_and_followers(self):
+        by = self.by(self.get()[1])
+        self.assertEqual(by["flat"]["uses"], {"linked": 0, "following": 2, "total": 2})   # i1 and i3 follow; i4 is none
+        self.assertEqual(by["iso"]["uses"], {"linked": 1, "following": 0, "total": 1})
+        self.assertEqual(by["cand"]["uses"], {"linked": 0, "following": 1, "total": 1})
+        self.assertEqual(by["info"]["uses"]["total"], 0)
+
+    def test_presets_listed(self):
+        ps = self.get()[1]["presets"]
+        self.assertEqual([p["id"] for p in ps], list(slots.PRESETS))
+        self.assertEqual(ps[0], {"id": "flat-vector", "name": "Flat vector", "kind": "illustration", "medium": "flat vector",
+                                 "words": ["clean", "minimal"], "avoid": [], "sort": None,
+                                 "filters": {"categories": "Illustrations", "is_vector": True}})
+
+    def test_add_from_preset_and_blank_with_id_collision(self):
+        code, j = self.act({"action": "add", "preset": "line-art", "kind": "illustration", "name": "Line art", "default": True})
+        self.assertEqual((code, j["ok"]), (200, True))
+        self.assertEqual(j["defaults"]["illustration"], "line-art")
+        st = self.data()["styles"]["line-art"]
+        self.assertEqual((st["medium"], st["filters"]["is_vector"], st["words"]), ("line art", True, ["outline", "minimal"]))
+        code, j = self.act({"action": "add", "kind": "photo", "name": "Candid", "words": "warm, soft", "sort": "latest"})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.data()["styles"]["candid"], {"name": "Candid", "kind": "photo", "words": ["warm", "soft"], "sort": "latest"})
+        self.act({"action": "add", "kind": "photo", "name": "Candid"})
+        self.assertIn("candid-2", self.data()["styles"])
+        code, j = self.act({"action": "add", "id": "flat", "kind": "illustration", "name": "Again"})
+        self.assertEqual(code, 400)
+        self.assertEqual(self.act({"action": "add", "kind": "video", "name": "x"})[0], 400)
+        self.assertEqual(self.act({"action": "add", "preset": "line-art", "kind": "photo", "name": "x"})[0], 400)
+        self.assertEqual(self.act({"action": "add", "kind": "photo"})[0], 400)
+
+    def test_set_changes_fields_and_refuses_kind_and_foreign_filters(self):
+        code, j = self.act({"action": "set", "id": "flat", "name": "Flat two", "words": ["bold"], "medium": "", "sort": "latest",
+                            "filters": {"is_vector": True}})
+        self.assertEqual(code, 200)
+        self.assertEqual(self.data()["styles"]["flat"], {"name": "Flat two", "kind": "illustration", "words": ["bold"],
+                                                         "sort": "latest", "filters": {"is_vector": True}})
+        self.act({"action": "set", "id": "flat", "words": [], "sort": "", "filters": {}})
+        self.assertEqual(self.data()["styles"]["flat"], {"name": "Flat two", "kind": "illustration"})
+        before = self.file.read_bytes()
+        self.assertEqual(self.act({"action": "set", "id": "flat", "kind": "photo"})[0], 400)
+        self.assertEqual(self.act({"action": "set", "id": "cand", "filters": {"is_vector": True}})[0], 400)
+        self.assertEqual(self.act({"action": "set", "id": "nope", "name": "x"})[0], 400)
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_default_set_and_cleared(self):
+        self.assertEqual(self.act({"action": "default", "id": "iso"})[1]["defaults"]["illustration"], "iso")
+        self.assertEqual(self.data()["default_style"]["illustration"], "iso")
+        j = self.act({"action": "default", "kind": "illustration", "id": None})[1]
+        self.assertIsNone(j["defaults"]["illustration"])
+        self.assertNotIn("illustration", self.data()["default_style"])
+        self.assertEqual(self.act({"action": "default", "id": "zzz"})[0], 400)
+
+    def test_remove_refused_while_used_then_allowed_and_clears_default(self):
+        code, j = self.act({"action": "remove", "id": "iso"})
+        self.assertEqual(code, 409)
+        self.assertIn("i2", j["error"])
+        self.assertIn("iso", self.data()["styles"])
+        code, j = self.act({"action": "remove", "id": "flat"})   # only followed as the default, not linked
+        self.assertEqual(code, 200)
+        self.assertNotIn("flat", self.data()["styles"])
+        self.assertNotIn("illustration", self.data().get("default_style", {}))
+        self.assertNotIn("flat", self.by(j))
+
+    def test_assign_skips_locked_and_refuses_the_wrong_kind(self):
+        code, j = self.act({"action": "assign", "id": "iso", "slots": ["i1", "i3"]})
+        self.assertEqual((code, j["skipped"]), (200, ["i3"]))
+        d = self.data()["slots"]
+        self.assertEqual((d["i1"].get("style"), d["i3"].get("style")), ("iso", None))
+        self.assertEqual(self.by(j)["iso"]["uses"]["linked"], 2)
+        self.assertEqual(self.act({"action": "assign", "id": "none", "slots": ["i2"]})[0], 200)
+        self.assertEqual(self.data()["slots"]["i2"]["style"], "none")
+        self.assertEqual(self.act({"action": "assign", "id": None, "slots": ["i1", "i2"]})[0], 200)   # null: back to the default
+        self.assertEqual([self.data()["slots"][i].get("style", "default") for i in ("i1", "i2")], ["default", "default"])
+        self.assertEqual(self.act({"action": "assign", "id": "iso", "slots": ["i1"]})[0], 200)
+        before = self.file.read_bytes()
+        code, j = self.act({"action": "assign", "id": "cand", "slots": ["i1"]})
+        self.assertEqual(code, 400)
+        self.assertEqual(self.act({"action": "assign", "id": "iso", "slots": ["nope"]})[0], 400)
+        self.assertEqual(self.file.read_bytes(), before)
+
+    def test_origin_type_and_size_rules(self):
+        self.assertEqual(self.act({"action": "default", "id": "iso"}, origin=False)[0], 403)
+        r, _ = self.call("POST", "/api/styles", b"x" * 9000, {"Origin": self.ORIGIN, "Content-Type": "application/json"})
+        self.assertEqual(r.status, 413)
+        r, _ = self.call("POST", "/api/styles", b"{}", {"Origin": self.ORIGIN, "Content-Type": "text/plain"})
+        self.assertEqual(r.status, 415)
+        self.assertEqual(self.act({"action": "bogus"})[0], 400)
+        r, _ = self.call("OPTIONS", "/api/styles", None, {"Origin": self.ORIGIN})
+        self.assertEqual(r.status, 204)
+
+    def test_old_looks_file_migrates_on_first_post_not_on_get(self):
+        d = self.data()
+        d.pop("styles")
+        d.pop("default_style")
+        d["style"] = {"looks": {"photo": {"words": ["warm"]}}}
+        for sl in d["slots"].values():
+            sl.pop("style", None)
+        self.file.write_text(json.dumps(d))
+        before = self.file.read_bytes()
+        code, j = self.get()
+        self.assertEqual((code, [s["id"] for s in j["styles"]]), (200, ["photo-look"]))
+        self.assertEqual(self.file.read_bytes(), before)
+        self.assertEqual(j["styles"][0]["uses"]["following"], 1)
+        self.assertEqual(self.act({"action": "default", "id": "photo-look"})[0], 200)
+        after = self.data()
+        self.assertNotIn("style", after)
+        self.assertEqual(after["styles"]["photo-look"], {"name": "Photo look", "kind": "photo", "words": ["warm"]})
+        self.assertEqual(after["default_style"], {"photo": "photo-look"})
 
 
 if __name__ == "__main__":

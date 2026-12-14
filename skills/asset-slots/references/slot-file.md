@@ -227,12 +227,22 @@ finished request also carries `added`, `query`, `slot` and `message`. Strings ar
 server-side (`alt` and `nearby` are cut, the rest refused when too long); at most 20 are open at once.
 
 Helper endpoints. The page (the named `--origin` only): `POST /api/requests`, `GET /api/requests` (the
-last 20), `POST /api/requests/<id>/cancel`, `GET /api/styles` and `GET /api/compose?slot=&kind=&style=&brief=` (read only: the styles, per-kind criteria,
-sorts and limits; and the first wording for a brief with its parts, length against 60, overflow and filters),
+last 20), `POST /api/requests/<id>/cancel`, `GET /api/styles`, `POST /api/styles` and `GET /api/compose?slot=&kind=&style=&brief=` (the GETs are read only: the styles, each with
+`resolved` (the filters a search with it really uses, and its sort or `relevance`) and `uses` (`linked`, `following` as its kind's default,
+`total`), the `presets`, per-kind criteria, sorts and limits; and the first wording for a brief with its parts, length against 60, overflow and filters),
 `GET /api/listener` (`{"listening": bool}`: true while a
 long-poll is open or one was answered in the last 75 seconds). The listener (header `X-Slots-Token`, no
 `Origin`; a wrong or missing token, or any browser origin, gets 403): `GET /api/next?wait=S` (long-poll up
 to 50 s: the oldest pending request, now claimed, or 204), `POST /api/requests/<id>/done` and `/fail`.
+
+`POST /api/styles` (the page's Origin, JSON, 8 KB, all under the helper's lock; an older `style.looks` file is migrated by the
+first one, a GET never rewrites it) takes `{"action": ...}` and replies `{"ok": true, ...}` plus the body of `GET /api/styles` and
+`skipped` (slot ids left alone). Errors: 400 with `error`, 409 for a style still linked.
+`add` (`kind`, `name`, and `id`, `preset`, `medium`, `words`, `avoid`, `filters`, `sort`, `default`; the id comes from the name when
+absent), `set` (`id` and the fields to change; the kind cannot change; `filters` replaces the whole object; an empty list, object or
+string removes a field), `default` (`id`, or `kind` with `id: null` to clear), `remove` (`id`; 409 while any slot links to it),
+`assign` (`id`, `"none"` for no style or null to follow the kind's default, and `slots`: a style of the slot's kind only; locked, accepted or licensed slots
+are skipped and listed in `skipped`).
 The CLI wraps these: `slots.py wait`, `done`, `fail`, `requests`.
 
 ## The License tab's endpoints and watch mode

@@ -1296,7 +1296,7 @@ def kind_filters(kind, style, medium=""):
     f.update((style or {}).get("filters", {}))
     if kind == "infographic":
         f["categories"] = "Infographics"
-    return f
+    return {k: v for k, v in f.items() if v is not False}   # a style's own false turns off a default (vector from the medium) and is never sent
 
 
 NO_STYLE_HINT = ("No {kind} style applies, so the search is the brief alone. Propose one to the person and set it: "
@@ -1746,18 +1746,177 @@ def update_slot(path, data, sid, body):
         write_removed(qdir, store)
 
 
+def style_uses(data, sid):
+    """How many slots link to a style, and how many follow it as their kind's default (no link of their own)."""
+    styles, defaults = style_book(data)
+    kind = styles.get(sid, {}).get("kind")
+    linked = len(style_users(data, sid))
+    following = 0
+    if kind in KIND3 and defaults.get(kind) == sid:
+        following = sum(1 for sl in data["slots"].values()
+                        if kind_of(sl.get("type")) == kind and not sl.get("style"))
+    return {"linked": linked, "following": following, "total": linked + following}
+
+
 def styles_view(data):
-    """What the search panel needs to draw its pickers. Reads only."""
+    """What the search panel and the Styles tab need. Reads only."""
     styles, defaults = style_book(data)
     out = []
     for sid, b in styles.items():
         out.append({"id": sid, "name": b.get("name", sid), "kind": b.get("kind"), "medium": b.get("medium", ""),
                     "words": b.get("words", []), "avoid": b.get("avoid", []), "filters": b.get("filters", {}),
-                    "sort": b.get("sort"), "default": defaults.get(b.get("kind")) == sid})
+                    "sort": b.get("sort"), "default": defaults.get(b.get("kind")) == sid,
+                    "resolved": {"filters": kind_filters(b.get("kind"), b, b.get("medium", "")), "sort": b.get("sort") or "relevance"},
+                    "implied": kind_filters(b.get("kind"), None, b.get("medium", "")),   # on by the kind and medium alone
+                    "uses": style_uses(data, sid)})
+    presets = [{"id": pid, "name": b["name"], "kind": b["kind"], "medium": b.get("medium", ""), "words": b.get("words", []),
+                "avoid": b.get("avoid", []), "filters": b.get("filters", {}), "sort": b.get("sort")} for pid, b in PRESETS.items()]
     crit = {k: [{"name": n, "type": sp[0], "values": list(sp[1]) if len(sp) > 1 else [True, False]}
                 for n, sp in FILTER_SPECS[k].items()] for k in KIND3}
-    return {"ok": True, "styles": out, "defaults": {k: defaults.get(k) for k in KIND3}, "criteria": crit,
+    return {"ok": True, "styles": out, "defaults": {k: defaults.get(k) for k in KIND3}, "criteria": crit, "presets": presets,
+            "kindDefaults": {k: kind_filters(k, None) for k in KIND3},   # what a search with no style uses
             "sorts": [{"id": k, "label": SORT_LABELS[k]} for k in SORTS], "briefLimit": MAX_BRIEF, "queryLimit": QUERY_MAX}
+
+
+def style_word_list(v, lower=True):
+    if isinstance(v, str):
+        return csv_words(v, lower)
+    if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+        raise SlotError("words and avoid are a list of text (or comma separated text)")
+    return csv_words(",".join(x.replace(",", " ") for x in v), lower)
+
+
+def style_fields(body, req, adding=False):
+    """Apply the page's fields (name, medium, words, avoid, filters, sort) to a style body. Empty removes a field."""
+    if "name" in req:
+        if not isinstance(req["name"], str):
+            raise SlotError("name must be text")
+        body["name"] = plain(req["name"])
+    if "medium" in req:
+        if req["medium"] is not None and not isinstance(req["medium"], str):
+            raise SlotError("medium must be text")
+        body.pop("medium", None)
+        if plain(req["medium"] or ""):
+            body["medium"] = plain(req["medium"])
+    for key in ("words", "avoid"):
+        if key in req:
+            body.pop(key, None)
+            ws = style_word_list(req[key]) if req[key] else []
+            if ws:
+                body[key] = ws
+    if "filters" in req:
+        f = req["filters"]
+        if f is not None and not isinstance(f, dict):
+            raise SlotError("filters must be an object")
+        body.pop("filters", None)
+        if f:
+            body["filters"] = dict(f)
+    if "sort" in req:
+        body.pop("sort", None)
+        if req["sort"] not in (None, ""):
+            body["sort"] = req["sort"]
+
+
+def style_id_for(name, styles, kind):
+    base = re.sub(r"[^a-z0-9]+", "-", plain(name).lower()).strip("-")[:34].strip("-") or kind
+    sid, n = base, 2
+    while sid in styles:
+        sid = f"{base}-{n}"
+        n += 1
+    return sid
+
+
+def styles_post(data, req):
+    """One change to the named styles from the page (in place). Returns the slot ids it skipped. The caller holds the
+    lock and saves. An older style.looks file is migrated first, as the CLI does."""
+    if not isinstance(req, dict) or not isinstance(req.get("action"), str):
+        raise SlotError("send an object with an action: add, set, default, remove or assign")
+    act = req["action"]
+    migrate(data)
+    styles, defaults = data["styles"], data.setdefault("default_style", {})
+    skipped = []
+    if act == "add":
+        body = {}
+        if req.get("preset") is not None:
+            if req["preset"] not in PRESETS:
+                raise SlotError(f"no preset {req['preset']}: {', '.join(PRESETS)}")
+            body = json.loads(json.dumps(PRESETS[req["preset"]]))
+        kind = req.get("kind") or body.get("kind")
+        if kind not in KIND3:
+            raise SlotError("kind must be " + ", ".join(KIND3))
+        if body and body["kind"] != kind:
+            raise SlotError(f"preset {req['preset']} is {body['kind']}, not {kind}")
+        body["kind"] = kind
+        style_fields(body, req, True)
+        if not isinstance(body.get("name"), str) or not body["name"]:
+            raise SlotError("give the style a name")
+        sid = req.get("id")
+        if sid is None:
+            sid = style_id_for(body["name"], styles, kind)
+        elif not isinstance(sid, str) or not SLOT_ID.fullmatch(sid) or len(sid) > 40:
+            raise SlotError("style ids use lowercase letters, digits and hyphens (at most 40)")
+        elif sid in styles:
+            raise SlotError(f"style {sid} exists")
+        styles[sid] = body
+        if req.get("default"):
+            defaults[kind] = sid
+    elif act == "set":
+        sid = req.get("id")
+        if sid not in styles:
+            raise SlotError(f"no style {sid}")
+        if "kind" in req and req["kind"] != styles[sid]["kind"]:
+            raise SlotError("a style's kind cannot change: add a new style instead")
+        body = dict(styles[sid])
+        style_fields(body, req)
+        styles[sid] = body
+    elif act == "default":
+        if req.get("id") is None:
+            if req.get("kind") not in KIND3:
+                raise SlotError("kind must be " + ", ".join(KIND3))
+            defaults.pop(req["kind"], None)
+        elif req["id"] not in styles:
+            raise SlotError(f"no style {req['id']}")
+        else:
+            defaults[styles[req["id"]]["kind"]] = req["id"]
+    elif act == "remove":
+        sid = req.get("id")
+        if sid not in styles:
+            raise SlotError(f"no style {sid}")
+        users = style_users(data, sid)
+        if users:
+            raise SlotLocked(f"style {sid} is linked by {', '.join(users)}: assign them elsewhere first")
+        for k in [k for k, v in defaults.items() if v == sid]:
+            del defaults[k]
+        del styles[sid]
+    elif act == "assign":
+        sid, ids = req.get("id"), req.get("slots")   # an id, "none" (no style), or null (back to the kind's default)
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+            raise SlotError("slots must be a list of slot ids")
+        if sid is not None and sid != "none" and sid not in styles:
+            raise SlotError(f"no style {sid}")
+        for i in ids:
+            if i not in data["slots"]:
+                raise SlotError(f"no slot {i}")
+        for i in ids:
+            sl = data["slots"][i]
+            kind = kind_of(sl.get("type"))
+            if kind not in KIND3:
+                raise SlotError(f"{i} is a {kind} slot: only photo, illustration and infographic slots take a style")
+            if sid is not None and sid != "none" and styles[sid]["kind"] != kind:
+                raise SlotError(f"{i} is a {kind} slot: it cannot use the {styles[sid]['kind']} style {sid}")
+        for i in ids:
+            sl = data["slots"][i]
+            if sl["state"] in LOCKED:
+                skipped.append(i)
+            elif sid is None:
+                sl.pop("style", None)
+            else:
+                sl["style"] = sid
+    else:
+        raise SlotError("action must be add, set, default, remove or assign")
+    if not defaults:
+        data.pop("default_style", None)
+    return skipped
 
 
 def compose_view(data, q):
@@ -2257,7 +2416,7 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
         def do_OPTIONS(self):
             if not self.gate():
                 return
-            if self.headers.get("Origin") is None or not self.path.startswith(("/api/slots/", "/api/requests", "/api/listener", "/api/license")):
+            if self.headers.get("Origin") is None or not self.path.startswith(("/api/slots/", "/api/requests", "/api/listener", "/api/license", "/api/styles")):
                 return self.send(404, {"ok": False, "error": "not found"})
             self.send_response(204)
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
@@ -2357,6 +2516,28 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
                 except SlotError as exc:
                     return self.send(400, {"ok": False, "error": str(exc)})
             self.send(404, {"ok": False, "error": "not found"})
+
+        def api_styles(self):
+            """The Styles tab's writes: one change per call, under the lock, answered with the same body as GET."""
+            if not self.from_page():
+                return
+            body = self.read_json()
+            if body is None:
+                return
+            try:
+                with lock:
+                    data = load(path)
+                    skipped = styles_post(data, body)
+                    save(path, data)
+                    view = styles_view(data)
+                view["skipped"] = skipped
+                return self.send(200, view)
+            except SlotLocked as exc:
+                return self.send(409, {"ok": False, "error": str(exc)})
+            except SlotError as exc:
+                return self.send(400, {"ok": False, "error": str(exc)})
+            except OSError as exc:
+                return self.send(500, {"ok": False, "error": f"could not save: {exc.strerror or exc}"})
 
         def api_license(self, route):
             """The License tab's writes: which rows were opened on Envato, and the project name."""
@@ -2516,6 +2697,8 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
                 return self.api_post(route)
             if route.startswith("/api/license/"):
                 return self.api_license(route)
+            if route == "/api/styles":
+                return self.api_styles()
             up = re.fullmatch(r"/api/slots/([a-z0-9-]+)/file", route)
             if up:
                 return self.api_upload(up.group(1), urllib.parse.parse_qs(self.path.partition("?")[2]))
