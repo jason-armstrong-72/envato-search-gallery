@@ -11,6 +11,13 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ### Fixed
 
+- Two License tab tests no longer fail on a busy machine: one accepts a row reaching "In place" with or without a "Downloaded" step seen, and the other waits up to 30 seconds for the watch to stop (#110).
+
+### Changed
+
+- Tests only: the helper test classes no longer re-run inherited tests. Shared setup moved into
+  `HelperBase` and `LiveLinkBase`, which hold no tests, so each test runs once (263 runs down to 181).
+
 - `slots.py add` with an id that already exists is refused and changes nothing, so adding a slot can no longer overwrite another. `slots.py add <slot> --update` changes only the fields given and keeps the candidates, kept, removed, searches and style.
 
 ## 0.13.0 (2026-12-15)

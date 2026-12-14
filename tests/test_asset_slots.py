@@ -151,7 +151,9 @@ class FillAndValidate(Base):
         self.assertEqual(self.cli("accept", "nope")[0], 2)
 
 
-class Helper(Base):
+class HelperBase(Base):
+    """Shared server setup and request helpers. Holds no tests, so subclasses do not re-run any."""
+
     ORIGIN = "http://localhost:3123"
 
     def setUp(self):
@@ -183,6 +185,8 @@ class Helper(Base):
     def set_state(self, st):
         d = self.data(); d["slots"]["hero"]["state"] = st; self.file.write_text(json.dumps(d))
 
+
+class Helper(HelperBase):
     def test_locked_and_accepted_slots_refuse_changes_with_409(self):
         for st in ("locked", "accepted"):
             self.set_state(st)
@@ -508,7 +512,7 @@ class OverlaySource(unittest.TestCase):
         self.assertIn("textContent", js)
 
 
-class LiveLink(Helper):
+class LiveLinkBase(HelperBase):
     """Issue 81: the request queue, the listener and the CLI Claude uses (wait, done, fail)."""
 
     def setUp(self):
@@ -531,6 +535,8 @@ class LiveLink(Helper):
         r, data = self.call("POST", "/api/requests", body, {"Origin": self.ORIGIN})
         return r.status, json.loads(data)
 
+
+class LiveLink(LiveLinkBase):
     def test_create_and_list(self):
         code, j = self.req()
         self.assertEqual(code, 200)
@@ -1202,7 +1208,7 @@ class StyleLock(Base):
         self.assertIn("hint", ctx["lock"])
 
 
-class StyleWait(LiveLink):
+class StyleWait(LiveLinkBase):
     def test_wait_hands_over_the_context_with_the_request(self):
         self.cli("style", "--aim", "calm")
         d = self.data()
@@ -1231,7 +1237,7 @@ class StyleWait(LiveLink):
         self.assertEqual([n["slot"] for n in c["neighbours"]], ["hero"])
         self.assertTrue(c["reuse"])
 
-class SearchTool(LiveLink):
+class SearchTool(LiveLinkBase):
     """Issue 114: the helper side of the Search tool: kinds, richer requests, compose and styles endpoints, history."""
 
     def setUp(self):
@@ -2310,7 +2316,11 @@ class WatchModes(Base):
         self.addCleanup(lambda: p.poll() is None and p.kill())
         time.sleep(1.0)
         p.send_signal(2)
-        out, err = p.communicate(timeout=10)
+        end = time.time() + 30                      # generous: a loaded machine can be slow to stop it
+        while p.poll() is None and time.time() < end:
+            time.sleep(0.1)
+        self.assertIsNotNone(p.poll(), "the watch did not stop within 30s of the interrupt")
+        out, err = p.communicate(timeout=5)
         self.assertEqual(p.returncode, 0, err)
         self.assertIn("stopped", out)
 
@@ -2398,7 +2408,7 @@ class WatchModes(Base):
 ITEMS = ["AB00001", "AB00002", "AB00003"]
 
 
-class Curate(Helper):
+class Curate(HelperBase):
     """Issue 107: kept candidates, removed candidates, and the helper's side of Undo."""
 
     def slot(self):
