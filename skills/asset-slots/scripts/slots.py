@@ -6,6 +6,9 @@ licensed files. Standard library only (Python 3.8+).
     slots.py add SLOT --where TEXT --query TEXT     declare a slot
     slots.py fill SLOT FILE|- [--append]            candidates from raw MCP search output or a JSON list
     slots.py style [--aim T] [--avoid a,b] [--clear]  set or show the site's style note
+    slots.py style --look photo|illustration [--medium T] [--words a,b] [--filter K=V] [--unfilter K]  | --clear-look TYPE
+                                                    the look per image type (medium, words, search filters)
+    slots.py query "SCENE" --type illustration      2 or 3 wordings within 60 characters, with the look and filters
     slots.py context SLOT | --page P --selector S   search context for Claude: style, colours, tool, neighbours, words
     slots.py list                                   every slot, its state, chosen candidate and crop
     slots.py accept SLOT                            mark accepted and print the Envato link
@@ -75,6 +78,7 @@ MAX_OPEN = 20            # pending or claimed at once
 LISTEN_WINDOW = 75       # seconds a listener counts as listening after its last poll
 MAX_WAIT = 50            # longest single long-poll
 MAX_CANDIDATES = 60
+WHY = ("author", "series", "terms")   # why a candidate ranked first: a locked author, a locked series, a locked style term
 STATES = ("draft", "locked", "accepted", "licensed")
 SETTABLE = ("draft", "locked", "accepted")
 SLOT_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
@@ -146,6 +150,8 @@ def check_candidate(c):
     for k in ("title", "author"):
         if not isinstance(c.get(k, ""), str):
             raise SlotError(f"candidate {k} must be text")
+    if "why" in c and c["why"] not in WHY:
+        raise SlotError(f"candidate why must be one of {', '.join(WHY)}")
 
 
 def check_crop(crop):
@@ -248,10 +254,61 @@ MAX_AVOID = 30
 MAX_AVOID_LEN = 40
 
 
+LOOK_TYPES = ("photo", "illustration")
+LOOK_FILTERS = {   # the filters each search tool takes (verified in live use); graphics has no colour filter
+    "photo": ("orientation", "colors", "number_of_people"),
+    "illustration": ("categories", "is_vector", "is_layered", "part_of_pack", "is_tileable", "is_animated",
+                     "graphics_file_types", "graphics_applications_supported"),
+}
+MAX_MEDIUM = 40
+MAX_LOOK_WORDS = 6
+MAX_LOOK_WORD = 20
+MAX_FILTER_VALUES = 10
+
+
+def check_filter_value(key, v):
+    if isinstance(v, list) and not 1 <= len(v) <= MAX_FILTER_VALUES:
+        raise SlotError(f"filter {key}: a list needs 1 to {MAX_FILTER_VALUES} values")
+    for x in (v if isinstance(v, list) else [v]):
+        if isinstance(x, bool):
+            continue
+        if isinstance(x, int):
+            if not 0 <= x <= 100:
+                raise SlotError(f"filter {key}: a number must be 0 to 100")
+        elif not isinstance(x, str) or not x.strip() or len(x) > 40 or CTRL.search(x):
+            raise SlotError(f"filter {key}: values are true/false, a number, or text of 1 to 40 characters")
+
+
+def check_style_look(kind, look):
+    """One image type's look: {"medium": text, "words": [short words], "filters": {allowed search filters}}."""
+    if not isinstance(look, dict) or not look or set(look) - {"medium", "words", "filters"}:
+        raise SlotError(f"style.looks.{kind} must be an object with medium, words and/or filters")
+    if "medium" in look:
+        m = look["medium"]
+        if not isinstance(m, str) or not m.strip() or len(m) > MAX_MEDIUM or CTRL.search(m):
+            raise SlotError(f"style.looks.{kind}.medium must be text of 1 to {MAX_MEDIUM} characters")
+    if "words" in look:
+        w = look["words"]
+        if not isinstance(w, list) or len(w) > MAX_LOOK_WORDS:
+            raise SlotError(f"style.looks.{kind}.words must be a list of at most {MAX_LOOK_WORDS} words")
+        for x in w:
+            if not isinstance(x, str) or not x.strip() or len(x) > MAX_LOOK_WORD or CTRL.search(x):
+                raise SlotError(f"each style.looks.{kind}.words entry must be text of 1 to {MAX_LOOK_WORD} characters")
+    if "filters" in look:
+        f = look["filters"]
+        if not isinstance(f, dict):
+            raise SlotError(f"style.looks.{kind}.filters must be an object")
+        for k, v in f.items():
+            if k not in LOOK_FILTERS[kind]:
+                raise SlotError(f"style.looks.{kind}.filters: {k!r} is not a filter of the {kind} search "
+                                f"(allowed: {', '.join(LOOK_FILTERS[kind])})")
+            check_filter_value(k, v)
+
+
 def check_style(st):
-    """The site's style note: {"aim": text, "avoid": [words]}. Nothing else is allowed."""
-    if not isinstance(st, dict) or set(st) - {"aim", "avoid"}:
-        raise SlotError("style must be an object with only aim and avoid")
+    """The site's style note: {"aim": text, "avoid": [words], "looks": {type: look}}. Nothing else is allowed."""
+    if not isinstance(st, dict) or set(st) - {"aim", "avoid", "looks"}:
+        raise SlotError("style must be an object with only aim, avoid and looks")
     if "aim" in st:
         a = st["aim"]
         if not isinstance(a, str) or not a.strip() or len(a) > MAX_AIM or CTRL.search(a):
@@ -263,6 +320,12 @@ def check_style(st):
         for w in v:
             if not isinstance(w, str) or not w.strip() or len(w) > MAX_AVOID_LEN or CTRL.search(w):
                 raise SlotError(f"each style.avoid entry must be text of 1 to {MAX_AVOID_LEN} characters")
+    if "looks" in st:
+        lk = st["looks"]
+        if not isinstance(lk, dict) or not lk or set(lk) - set(LOOK_TYPES):
+            raise SlotError(f"style.looks must be an object keyed by {' and '.join(LOOK_TYPES)}")
+        for kind, look in lk.items():
+            check_style_look(kind, look)
 
 
 def check_project(name):
@@ -470,7 +533,7 @@ def cmd_add(a):
     print(f"{'updated' if old else 'added'} slot {a.slot}")
 
 
-def candidates_from(raw, avoid=(), dropped=None):
+def candidates_from(raw, avoid=(), dropped=None, limit=MAX_CANDIDATES):
     """Candidates from a JSON list of {title, author, link, img}, or raw MCP search output. Results whose title
     holds a word in `avoid` are dropped first, before the dedupe and the limit; `dropped` (a list) collects
     (title, words)."""
@@ -500,7 +563,7 @@ def candidates_from(raw, avoid=(), dropped=None):
             raise SlotError(f"all {len(dropped)} results held a word to avoid ({', '.join(sorted({w for _, ws in dropped for w in ws}))}): "
                             "search again, or use --keep-avoided")
         raise SlotError("no results with a link and a preview found in that input")
-    return out[:MAX_CANDIDATES]
+    return out[:limit]
 
 
 def cmd_fill(a):
@@ -514,19 +577,28 @@ def cmd_fill(a):
     avoid = [] if a.keep_avoided else data.get("style", {}).get("avoid", [])
     dropped = []
     try:
-        cands = candidates_from(json.loads(text), avoid, dropped)
+        cands = candidates_from(json.loads(text), avoid, dropped, limit=10 ** 6)   # cut after ranking
     except (ValueError, AttributeError, TypeError, RecursionError) as exc:
         if isinstance(exc, SlotError):
             raise
         raise SlotError(f"could not read that input: {exc}")
     if dropped:
         print(f"{a.slot}: dropped {len(dropped)} for a word to avoid ({', '.join(sorted({w for _, ws in dropped for w in ws}))})")
+    note = ""
+    if not a.no_rank and kind_of(slot["type"]) in LOOK_TYPES:   # consistency order, after the avoid filter and the dedupe
+        lock = collect_lock(data, kind_of(slot["type"]), a.slot)   # this slot's own choice is left out: a refill must not move it
+        if lock["authors"] or lock["terms"]:
+            cands, counts = rank_candidates(cands, lock)
+            note = rank_line(counts)
+    cands = cands[:MAX_CANDIDATES]
     if a.append:  # more pages for the same slot: add the new ones, change nothing else
         have = {c["id"] for c in slot["candidates"]}
         new = [c for c in cands if c["id"] not in have]
         room = MAX_CANDIDATES - len(slot["candidates"])
         slot["candidates"] = slot["candidates"] + new[:max(0, room)]
         save(a.file, data)
+        if note:
+            print(f"{a.slot}: {note} (of this page)")
         print(f"{a.slot}: added {len(new[:max(0, room)])} candidates ({len(new) - len(new[:max(0, room)])} over the "
               f"limit of {MAX_CANDIDATES}, {len(cands) - len(new)} already there), {len(slot['candidates'])} in all")
         return
@@ -537,8 +609,11 @@ def cmd_fill(a):
     else:
         slot["index"], slot["state"] = 0, "draft"
         slot["crop"] = {"x": 50, "y": 50, "zoom": 1}
-    slot["candidates"] = cands
+    slot["candidates"] = cands[:MAX_CANDIDATES]
+    cands = slot["candidates"]
     save(a.file, data)
+    if note:
+        print(f"{a.slot}: {note}")
     print(f"{a.slot}: {len(cands)} candidates, showing {slot['index'] + 1} ({slot['state']})")
 
 
@@ -572,13 +647,36 @@ def cmd_accept(a):
     print(f"{a.slot} accepted. License and download it on Envato, then run swap:\n{c['link']}")
 
 
+def parse_filter(item):
+    """--filter KEY=VALUE: true/false, a whole number, text, or a comma list of those."""
+    key, eq, raw = item.partition("=")
+    key, raw = key.strip(), raw.strip()
+    if not eq or not key or not raw:
+        raise SlotError(f"--filter wants KEY=VALUE, got {item!r}")
+
+    def one(v):
+        v = v.strip()
+        if v.lower() in ("true", "false"):
+            return v.lower() == "true"
+        return int(v) if v.isdigit() else plain(v)
+    vals = [one(v) for v in raw.split(",") if v.strip()]
+    return key, (vals if len(vals) > 1 else vals[0] if vals else raw)
+
+
 def cmd_style(a):
     data = load(a.file)
-    if a.clear and (a.aim is not None or a.avoid is not None):
+    look_flags = (a.medium is not None or a.words is not None or a.filter or a.unfilter)
+    if a.clear and (a.aim is not None or a.avoid is not None or a.look or a.clear_look or look_flags):
         raise SlotError("--clear stands alone")
+    if look_flags and not a.look:
+        raise SlotError("--medium, --words, --filter and --unfilter need --look photo|illustration")
+    if a.look and a.clear_look:
+        raise SlotError("set a look (--look) or clear one (--clear-look), not both in one call")
+    if a.look and not look_flags:
+        raise SlotError("--look needs something to set: --medium, --words or --filter (or --clear-look TYPE)")
     if a.clear:
         data.pop("style", None)
-    elif a.aim is not None or a.avoid is not None:
+    elif a.aim is not None or a.avoid is not None or a.look or a.clear_look:
         st = dict(data.get("style", {}))
         if a.aim is not None:
             st["aim"] = plain(a.aim)
@@ -589,12 +687,283 @@ def cmd_style(a):
                 if w and w not in words:
                     words.append(w)
             st["avoid"] = words
+        looks = {k: dict(v) for k, v in st.get("looks", {}).items()}
+        if a.look:
+            look = looks.get(a.look, {})
+            if a.medium is not None:
+                look.pop("medium", None)
+                if plain(a.medium):
+                    look["medium"] = plain(a.medium)
+            if a.words is not None:
+                look.pop("words", None)
+                ws = uniq([plain(w).lower() for w in a.words.split(",") if plain(w)], 99)
+                if ws:
+                    look["words"] = ws
+            if a.filter or a.unfilter:
+                f = dict(look.get("filters", {}))
+                for item in a.filter or []:
+                    k, v = parse_filter(item)
+                    f[k] = v
+                for k in a.unfilter or []:
+                    f.pop(k, None)
+                look.pop("filters", None)
+                if f:
+                    look["filters"] = f
+            if look:
+                looks[a.look] = look
+            else:
+                looks.pop(a.look, None)
+        if a.clear_look:
+            if a.clear_look not in looks:
+                raise SlotError(f"no {a.clear_look} look is set")
+            del looks[a.clear_look]
+        st.pop("looks", None)
+        if looks:
+            st["looks"] = looks
         data["style"] = st
     else:
         print(json.dumps(data.get("style", {}), ensure_ascii=False))
         return
     save(a.file, data)
     print(json.dumps(data.get("style", {}), ensure_ascii=False))
+
+
+# ---- one style across a site --------------------------------------------------------------------
+# Text only: titles, authors, link slugs, the person's locked choices and search filters. Nothing here
+# fetches, opens or analyses a preview image, and no model looks at one.
+
+STYLE_TERMS = {   # canonical term: the spellings that count, in lowercase with hyphens read as spaces
+    # illustration and graphics
+    "flat": ("flat", "flat design"), "isometric": ("isometric", "iso"), "line art": ("line art", "lineart", "line drawing"),
+    "outline": ("outline", "outlined"), "3d": ("3d",), "cartoon": ("cartoon", "cartoonish"),
+    "hand drawn": ("hand drawn", "handdrawn"), "watercolor": ("watercolor", "watercolour"),
+    "gradient": ("gradient",), "minimal": ("minimal", "minimalist", "minimalistic"), "vector": ("vector",),
+    "doodle": ("doodle", "doodles"), "sketch": ("sketch", "sketched"), "retro": ("retro",),
+    "abstract": ("abstract",), "realistic": ("realistic",), "geometric": ("geometric",), "silhouette": ("silhouette",),
+    "pixel": ("pixel", "pixel art"), "paper cut": ("paper cut", "papercut"), "glossy": ("glossy",),
+    "monochrome": ("monochrome",),
+    # photos
+    "candid": ("candid",), "studio": ("studio",), "aerial": ("aerial", "drone"), "close up": ("close up", "closeup"),
+    "black and white": ("black and white", "b w"), "macro": ("macro",), "bokeh": ("bokeh",),
+    "flat lay": ("flat lay", "flatlay"), "cinematic": ("cinematic",), "moody": ("moody",),
+}
+PACK_WORDS = ("set", "pack", "collection", "kit", "bundle")
+MAX_LOCK_TERMS = 6
+QUERY_MAX = 60
+_TERM_RES = [(t, re.compile(r"(?<![a-z0-9])(?:" + "|".join(re.escape(v) for v in vs) + r")(?![a-z0-9])"
+                            + (r"(?! lay)" if t == "flat" else "")))
+             for t, vs in STYLE_TERMS.items()]
+
+
+def norm_title(title):
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]+", " ", str(title).lower().replace("&", " and ").replace("-", " ").replace("_", " "))).strip()
+
+
+def style_terms(title):
+    """The medium and treatment terms (STYLE_TERMS) a title names, in the order they appear, each once."""
+    t = norm_title(title)
+    found = []
+    for term, pat in _TERM_RES:
+        m = pat.search(t)
+        if m:
+            found.append((m.start(), term))
+    return [term for _, term in sorted(found)]
+
+
+def pack_words(title):
+    ws = norm_title(title).split()
+    return [w for w in PACK_WORDS if w in ws]
+
+
+def common_edge(titles, end):
+    """Words every title in the list starts (or ends) with; [] when fewer than two titles."""
+    lists = [norm_title(t).split() for t in titles]
+    if len(lists) < 2:
+        return []
+    out = []
+    for group in zip(*[(l[::-1] if end else l) for l in lists]):
+        if len(set(group)) != 1:
+            break
+        out.append(group[0])
+    return out[::-1] if end else out
+
+
+def collect_lock(data, kind, exclude=None):
+    """What the person has settled on for one image type, across the whole site (not only a section): authors with
+    how many locked images each, style terms, series hints and pack words. Slots counted are locked, accepted
+    or licensed, of that type, with a chosen candidate. `exclude` is a slot id to leave out."""
+    look = data.get("style", {}).get("looks", {}).get(kind, {})
+    src, authors, by_author = [], {}, {}
+    term_counts, packs = {}, []
+    for sid, sl in data["slots"].items():
+        c = chosen(sl)
+        if sid == exclude or kind_of(sl.get("type")) != kind or sl["state"] not in LOCKED or not c:
+            continue
+        src.append({"slot": sid, "title": c["title"], "author": c["author"]})
+        who = c["author"].strip()
+        if who:
+            key = who.lower()
+            authors.setdefault(key, [who, 0])[1] += 1
+            by_author.setdefault(key, []).append(c["title"])
+        for t in style_terms(c["title"]):
+            term_counts[t] = term_counts.get(t, 0) + 1
+        packs += [w for w in pack_words(c["title"]) if w not in packs]
+    ranked = sorted(authors.values(), key=lambda a: (-a[1], a[0].lower()))   # most locked first, then by name
+    series = []
+    for name, n in ranked:
+        titles = by_author[name.lower()]
+        pre, suf = common_edge(titles, False), common_edge(titles, True)
+        hint = {"author": name, "titles": len(titles)}
+        if len(pre) >= 2:
+            hint["prefix"] = " ".join(pre)
+        if len(suf) >= 2:
+            hint["suffix"] = " ".join(suf)
+        if len(hint) > 2:
+            series.append(hint)
+    from_titles = [t for t, _ in sorted(term_counts.items(), key=lambda kv: -kv[1])]   # stable: the vocabulary order breaks ties
+    set_medium = look.get("medium", "")
+    terms = list(style_terms(set_medium)) if set_medium else []
+    terms = (terms + [t for t in from_titles if t not in terms])[:MAX_LOCK_TERMS]
+    if set_medium:
+        medium, medium_from = set_medium, "look"
+    elif from_titles:
+        medium, medium_from = " ".join(from_titles[:3]), "locked titles"
+    else:
+        medium, medium_from = "", ""
+    return {"authors": [{"author": n, "count": c} for n, c in ranked], "medium": medium, "mediumFrom": medium_from,
+            "terms": terms, "series": series, "packWords": packs, "source": src}
+
+
+def cut_words(text, cap=QUERY_MAX):
+    """text cut at a word boundary to at most cap characters (a single longer word is cut hard)."""
+    out = ""
+    for w in text.split():
+        nxt = (out + " " + w).strip()
+        if len(nxt) > cap:
+            return out or w[:cap]
+        out = nxt
+    return out
+
+
+def build_query(scene, *extras, cap=QUERY_MAX, reserve=0):
+    """"<scene> <extra> <extra>" within `cap` characters: the scene first (cut at a word boundary, leaving `reserve`
+    characters for the look), then each extra phrase whole if it fits, else as many of its words as fit. Words
+    already in the query are not repeated."""
+    out = cut_words(plain(scene), cap - min(reserve, 30))
+    for extra in extras:
+        for w in plain(extra).replace(",", " ").split():
+            if w.lower() in out.lower().split():
+                continue
+            if len((out + " " + w).strip()) > cap:
+                break
+            out = (out + " " + w).strip()
+    return out
+
+
+def look_filters(data, kind, lock):
+    """The filters to use for a type: the style note's, over a sensible default for illustrations."""
+    f = {}
+    if kind == "illustration":
+        f["categories"] = "Illustrations"
+        if "vector" in style_terms(lock["medium"] or ""):
+            f["is_vector"] = True
+    f.update(data.get("style", {}).get("looks", {}).get(kind, {}).get("filters", {}))
+    return f
+
+
+NO_LOOK_HINT = ("No {kind} look is set, so most titles carry no style signal. Propose one to the person and set it: "
+                "slots.py style --look {kind} --medium \"flat vector\" --words warm,gold" +
+                " --filter categories=Illustrations --filter is_vector=true")
+
+
+def has_look(data, kind):
+    look = data.get("style", {}).get("looks", {}).get(kind, {})
+    return bool(look.get("medium") or look.get("words"))
+
+
+def wordings(data, scene, kind, pack=False):
+    """1 to 3 wordings to search, each within 60 characters, each with its filters. With a look for the type: the
+    look's medium and words (never the site-wide aim). Without: the medium found in locked titles, and the aim."""
+    lock = collect_lock(data, kind)
+    look = data.get("style", {}).get("looks", {}).get(kind, {})
+    own = has_look(data, kind)
+    aim = "" if own else data.get("style", {}).get("aim", "")
+    base = look_filters(data, kind, lock)
+    colours = [c for c in palette_colours(data.get("palette")) if c not in NEUTRAL]
+    medium, words = lock["medium"], look.get("words", [])
+    extra_terms = [t for t in lock["terms"] if t not in style_terms(medium)]
+    room = len(medium) + 1 if medium else 0
+    plans = [(build_query(scene, medium, *words, reserve=room), dict(base)),
+             (build_query(scene, medium, reserve=room), dict(base)),
+             (build_query(scene, *extra_terms, *words, aim, reserve=len(" ".join(extra_terms + words)) + 1), dict(base))]
+    if kind == "photo" and colours:
+        plans[0][1].setdefault("colors", colours[0] if len(colours) == 1 else colours)
+    if pack and kind == "illustration":   # narrows to one or two big libraries: only when asked
+        plans.append((plans[0][0], dict(base, part_of_pack=True)))
+    out, seen = [], set()
+    for q, f in plans:
+        key = (q.lower(), json.dumps(f, sort_keys=True))
+        if q and key not in seen:
+            seen.add(key)
+            out.append({"searchTerms": q, "length": len(q), "filters": f})
+    return out[:4] if pack else out[:3]
+
+
+def cmd_query(a):
+    data = load(a.file)
+    kind = kind_of(a.type)
+    if kind not in LOOK_TYPES:
+        raise SlotError(f"query takes --type photo or illustration, not {kind}")
+    scene = plain(a.scene)
+    if not scene:
+        raise SlotError("give the scene words to search for")
+    out = {"type": kind, "tool": TOOLS[kind], "limit": QUERY_MAX, "wordings": wordings(data, scene, kind, a.pack)}
+    if not has_look(data, kind):
+        out["hint"] = NO_LOOK_HINT.format(kind=kind)
+    if len(out["wordings"]) < 2:
+        out["note"] = "No look is set and nothing is locked for this type yet: set one with `slots.py style --look`, or lock an image first."
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+def rank_candidates(cands, lock):
+    """Order candidates for consistency and record why on each (`why`, or none). The rule, in order:
+    1. a locked author of this type AND a locked series or style term in the title (`author`; most locked first);
+    2. a locked series or style term without the author (`series` or `terms`);
+    3. a locked author with no matching term (`author`; most locked first);
+    4. the rest.
+    When the lock holds no style terms at all, a locked author alone ranks first (group 1) and group 3 is empty.
+    A series is a title starting or ending with a locked author's shared phrase of two or more words. Each group keeps
+    the order the results came in. Returns (ordered list, counts)."""
+    boss = {a["author"].lower(): i for i, a in enumerate(lock["authors"])}
+    phrases = [(h.get("prefix"), h.get("suffix")) for h in lock["series"]]
+    terms = set(lock["terms"])
+    groups = {1: [], 2: [], 3: [], 4: []}
+    for c in cands:
+        c = dict(c)
+        c.pop("why", None)
+        t = norm_title(c["title"])
+        who = c.get("author", "").strip().lower()
+        series = any((pre and t.startswith(pre + " ")) or (suf and t.endswith(" " + suf)) for pre, suf in phrases)
+        termed = bool(terms and terms & set(style_terms(c["title"])))
+        if who in boss:
+            c["why"] = "author"
+            groups[1 if (series or termed or not terms) else 3].append((boss[who], c))
+        elif series or termed:
+            c["why"] = "series" if series else "terms"
+            groups[2].append((0, c))
+        else:
+            groups[4].append((0, c))
+    for g in (1, 3):
+        groups[g].sort(key=lambda p: p[0])   # a stable sort: ties keep their arrival order
+    ordered = [c for g in (1, 2, 3, 4) for _, c in groups[g]]
+    both = len(groups[1]) if terms else 0
+    return ordered, {"author": len(groups[1]) + len(groups[3]), "both": both, "match": len(groups[2]), "other": len(groups[4])}
+
+
+def rank_line(n):
+    also = f" ({n['both']} also match the look)" if n["both"] else ""
+    return f"{n['author']} by a locked author{also}, {n['match']} more match the look, {n['other']} other"
+
 
 
 # ---- search context -----------------------------------------------------------------------------
@@ -680,6 +1049,16 @@ def search_context(data, slot_id=None, page="", selector="", kind=None):
            "neighbours": [{"slot": sid, "state": slots_[sid]["state"], "title": (chosen(slots_[sid]) or {}).get("title")
                            if slots_[sid]["state"] in LOCKED else None} for sid in neighbours],
            "chosen": [{"slot": sid, "title": t} for sid, t in picked], "reuse": reuse, "skip": skip, "limits": LIMITS}
+    if kind in LOOK_TYPES:
+        lock = collect_lock(data, kind, slot_id)
+        lock["filters"] = look_filters(data, kind, lock)
+        look = style.get("looks", {}).get(kind, {})
+        lock["suffix"] = cut_words(" ".join([lock["medium"], *look.get("words", [])]).strip(), 40)
+        lock["howTo"] = "run `slots.py query \"<scene>\" --type " + kind + "` for the wordings; say in done how many results are by a locked author"
+        if not has_look(data, kind):
+            lock["hint"] = NO_LOOK_HINT.format(kind=kind)
+        ctx["lock"] = lock
+        ctx["limits"] = dict(LIMITS, filters=list(LOOK_FILTERS[kind]))
     if kind == "photo":
         ctx["note"] = "A brief that asks for 3D uses search_3d."
     elif kind == "illustration":
@@ -1832,12 +2211,19 @@ def parser():
     s.add_argument("slot")
     s.add_argument("input", help="a file or - for stdin: raw MCP search output, or a JSON list")
     s.add_argument("--append", action="store_true", help="add these to the slot's candidates (deduped by item code) and change nothing else")
+    s.add_argument("--no-rank", action="store_true", help="keep the results in the order they came, no ranking by locked author or style terms")
     s.add_argument("--keep-avoided", action="store_true", help="keep results whose title holds a word from the style note's avoid list")
     s.set_defaults(fn=cmd_fill)
     s = sub.add_parser("style", parents=[common])
     s.add_argument("--aim", help="the look in a few words (at most 120 characters)")
     s.add_argument("--avoid", help="comma separated words or short phrases to keep out of results")
     s.add_argument("--clear", action="store_true", help="remove the style note")
+    s.add_argument("--look", choices=LOOK_TYPES, help="set the look for this image type, with --medium, --words, --filter, --unfilter")
+    s.add_argument("--medium", help="with --look: the medium in a short phrase, e.g. 'flat vector' (empty removes it)")
+    s.add_argument("--words", help="with --look: up to 6 comma separated words, e.g. warm,gold,minimal (empty removes them)")
+    s.add_argument("--filter", action="append", metavar="KEY=VALUE", help="with --look: a search filter, e.g. categories=Illustrations or is_vector=true; repeatable")
+    s.add_argument("--unfilter", action="append", metavar="KEY", help="with --look: remove a filter; repeatable")
+    s.add_argument("--clear-look", choices=LOOK_TYPES, help="remove the look for this image type")
     s.set_defaults(fn=cmd_style)
     s = sub.add_parser("context", parents=[common])
     s.add_argument("slot", nargs="?")
@@ -1845,6 +2231,11 @@ def parser():
     s.add_argument("--selector", help="for a slot that does not exist yet: the element's CSS path")
     s.add_argument("--type", help="photo, illustration or video (default: the slot's type)")
     s.set_defaults(fn=cmd_context)
+    s = sub.add_parser("query", parents=[common])
+    s.add_argument("scene", help="the scene words, as a camera would capture them")
+    s.add_argument("--type", default="photo", help="photo or illustration (default photo)")
+    s.add_argument("--pack", action="store_true", help="illustrations: add one wording with part_of_pack (narrows to one or two big libraries)")
+    s.set_defaults(fn=cmd_query)
     sub.add_parser("list", parents=[common]).set_defaults(fn=cmd_list)
     s = sub.add_parser("accept", parents=[common])
     s.add_argument("slot")

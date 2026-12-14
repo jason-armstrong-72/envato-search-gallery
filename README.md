@@ -284,7 +284,7 @@ What they restrict, and what the tool does about it:
 | Using a preview for anything but judging whether an item suits your project | The page is for choosing only, says so, and the skill tells the agent never to save, edit or reuse a preview |
 | Removing a watermark or other protective marking | Previews are shown exactly as Envato serves them |
 | Unusual use patterns and bulk use | The skill limits a request to 60 results and forbids sweeps over pages, categories or keyword lists |
-| Using Envato's sites or assets to train, develop or enhance AI models (Acceptable Use Policy) | The agent never opens a preview, and the skill forbids giving one to any AI model, as a reference image or otherwise |
+| Using Envato's sites or assets to train, develop or enhance AI models (Acceptable Use Policy) | Envato's terms do not address a model viewing a preview; this tool takes the strict reading. The agent never opens a preview, and the skill forbids giving one to any AI model, as a reference image or otherwise |
 | Downloading items you do not intend to use, or stockpiling them (Fair Use Policy) | The tool downloads nothing. The skill reminds you that a licence covers one project |
 | Making something that looks like an Envato Site (Acceptable Use Policy) | The page uses its own look and no Envato logo, and says it is unofficial |
 | Image gathering and extraction (User Terms) | The page never reads a preview's pixels: there is no colour sorting or duplicate detection. Frames are drawn over a preview, which is shown unchanged |

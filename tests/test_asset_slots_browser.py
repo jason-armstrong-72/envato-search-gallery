@@ -68,6 +68,18 @@ Object.defineProperty(navigator, 'clipboard', {value: {writeText: function (t) {
 '1'"""
 
 
+def tip_state():
+    return "JSON.stringify({on: T.q('#asp-root .asp-tip').classList.contains('asp-on'), text: T.q('#asp-root .asp-tip').textContent})"
+
+
+def over(sel):
+    return f"var e = T.q({json.dumps(sel)}); e.dispatchEvent(new PointerEvent('pointerover', {{bubbles: true, pointerType: 'mouse'}})); '1'"
+
+
+def out(sel):
+    return f"var e = T.q({json.dumps(sel)}); e.dispatchEvent(new PointerEvent('pointerout', {{bubbles: true, pointerType: 'mouse', relatedTarget: document.body}})); '1'"
+
+
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -372,6 +384,68 @@ class StripInBrowser(unittest.TestCase):
         self.assertLessEqual(self.js("JSON.stringify(T.q('#asp-root .asp-strip').getBoundingClientRect().bottom)"), 720 - 15)
         self.close_strip()
 
+    def test_09b_preview_mark_tooltips_and_the_cleaner_panes(self):
+        """Issue 101: a Preview mark on every preview (never on a licensed slot), one tooltip system, less small text."""
+        self.close_strip()
+        r = self.js("""JSON.stringify({n: T.qa('.asp-pv').length, labels: T.qa('.asp-pv').map(function (p) { return p.getAttribute('aria-label'); }), txt: T.qa('.asp-pv').map(function (p) { return p.textContent; }),
+            licensed: !!T.q('#c').parentNode.querySelector('.asp-pv'), boxes: T.qa('.asp-pv').map(function (p) { var h = p.parentNode.getBoundingClientRect(), r = p.getBoundingClientRect();
+              return [r.left > h.left + h.width / 2, r.top > h.top + h.height / 2, r.right <= h.right, r.bottom <= h.bottom]; })})""")
+        self.assertEqual(r["n"], 2)                                                  # slots one and two are previews; three is licensed
+        self.assertFalse(r["licensed"])
+        self.assertEqual(r["txt"], ["Preview", "Preview"])
+        self.assertTrue(all(x.startswith("Preview: Watermarked Envato preview, for choosing only") for x in r["labels"]))
+        self.assertEqual(r["boxes"], [[True, True, True, True]] * 2)                 # the bottom right corner; Original sits top left
+        self.js(over(".asp-pv")); self.wait(0.7)
+        t = self.js(tip_state())
+        self.assertTrue(t["on"]); self.assertIn("Watermarked Envato preview, for choosing only", t["text"])
+        self.js(out(".asp-pv")); self.wait(0.3)
+        self.assertFalse(self.js(tip_state())["on"])
+        # compare shows the original, so the mark steps aside
+        self.open_slot("a")
+        self.js("T.act('compare'); '1'"); self.wait(0.4)
+        self.assertEqual(self.js("JSON.stringify(getComputedStyle(T.q('.asp-pv')).opacity)"), "0")
+        self.js("T.act('compare'); '1'"); self.wait(0.3)
+        # the phone sheet: the mark is there too
+        self.close_strip()
+        self.run_browser("set", "viewport", "390", "800"); self.wait(0.8)
+        r = self.js("""JSON.stringify(T.qa('.asp-pv').map(function (p) { var s = getComputedStyle(p), r = p.getBoundingClientRect(), h = p.parentNode.getBoundingClientRect(); return [s.display !== 'none', s.opacity, r.width > 20 && r.right <= h.right && r.bottom <= h.bottom]; }))""")
+        self.assertEqual(r, [[True, "1", True]] * 2)
+        self.run_browser("set", "viewport", "1280", "720"); self.wait(0.8)
+        # a tooltip for controls outside the toolbar: an info mark and Reset, by hover, focus and Escape
+        self.open_slot("a", "position")
+        r = self.js("""JSON.stringify({info: T.q('#asp-root .asp-pane .asp-info').getAttribute('aria-label'), tip: T.q('#asp-root .asp-pane .asp-info').dataset.tip,
+            rst: [T.q('#asp-root [data-act=reset]').getAttribute('aria-label'), T.q('#asp-root [data-act=reset]').dataset.tip, T.q('#asp-root [data-act=reset]').innerText],
+            lbs: T.qa('#asp-root .asp-pane .asp-lb').map(function (b) { return b.textContent; }), text: T.q('#asp-root .asp-exp').innerText, titles: T.qa('#asp-root [title]').length})""")
+        self.assertEqual(r["info"], "Drag the puck or click the image"); self.assertEqual(r["tip"], r["info"])
+        self.assertEqual(r["rst"], ["Reset", "Reset to defaults", ""])               # icon only on a pointer device, named for assistive tech
+        self.assertEqual(r["lbs"], [])
+        self.assertIn("Radius", r["text"]); self.assertNotIn("Corner radius", r["text"]); self.assertNotIn("Drag the puck", r["text"])
+        self.assertEqual(r["titles"], 0)                                             # no browser title tooltips left
+        self.js(over("#asp-root .asp-pane .asp-info")); self.wait(0.7)
+        t = self.js(tip_state()); self.assertTrue(t["on"]); self.assertEqual(t["text"], "Drag the puck or click the image")
+        self.js(out("#asp-root .asp-pane .asp-info")); self.wait(0.3)
+        self.assertFalse(self.js(tip_state())["on"])
+        self.js(over("#asp-root [data-act=reset]")); self.wait(0.7)
+        self.assertEqual(self.js(tip_state()), {"on": True, "text": "Reset to defaults"})
+        self.js("T.esc(); '1'"); self.wait(0.2)
+        self.assertFalse(self.js(tip_state())["on"])                                 # Escape dismisses it
+        self.js("T.tool('position'); '1'"); self.wait(0.7)                           # Escape closed the drawer
+        self.js("var i = T.q('#asp-root .asp-pane .asp-info'); i.focus(); '1'"); self.wait(0.4)
+        if self.js("JSON.stringify(T.q('#asp-root .asp-pane .asp-info').matches(':focus-visible'))"):
+            self.assertTrue(self.js(tip_state())["on"])                              # keyboard focus shows it
+        self.js("document.activeElement.blur(); '1'"); self.wait(0.3)
+        self.assertFalse(self.js(tip_state())["on"])
+        # Reset sits at the right end of a row that has other controls, in every pane: no footer row holds only Reset or an info mark
+        for tool in ("colour", "scrim", "effects", "position"):
+            self.js(f"T.tool('{tool}'); '1'"); self.wait(0.7)
+            r = self.js("""JSON.stringify((function () { var b = T.q('#asp-root [data-act=reset]'), p = T.q('#asp-root .asp-pane').getBoundingClientRect(), r = b.getBoundingClientRect(), f = b.closest('.asp-foot');
+              return {right: p.right - r.right, sibs: b.parentNode.children.length, lone: !!f && f.querySelectorAll('button,input').length < 2}; })())""")
+            self.assertLess(r["right"], 20, tool); self.assertGreater(r["sibs"], 1, tool); self.assertFalse(r["lone"], tool)
+        self.js("T.tool('colour'); '1'"); self.wait(0.6)
+        r = self.js("JSON.stringify({lbs: T.qa('#asp-root .asp-pane .asp-lb').filter(function (b) { return b.offsetParent; }).map(function (b) { return b.textContent; })})")
+        self.assertEqual(r["lbs"], [])                                               # Tone, Colour: gone (Shadows and Highlights show only for Duotone)
+        self.close_strip()
+
     def test_10_look_persists_in_the_slot_file(self):
         one = json.loads(self.file.read_text())["slots"]["one"]
         self.assertEqual(one["crop"], {"x": 25, "y": 75, "zoom": 2})
@@ -520,14 +594,36 @@ class LiveInBrowser(unittest.TestCase):
             self.assertFalse(self.chip(), el_id)
         self.assertEqual(self.js("JSON.stringify(document.getElementById('plain').className + '|' + document.getElementById('plain').getAttribute('style'))"), "|null")   # the page is untouched
 
+    def test_01b_the_chip_is_an_icon_with_a_name_and_a_tooltip(self):
+        self.js("T.esc(); T.esc(); document.getElementById('plain').scrollIntoView({block: 'center'}); '1'"); self.wait(0.6)
+        self.hover("plain")
+        self.until("!T.q('#asp-root .asp-fchip').hidden", 4)
+        r = self.js("""JSON.stringify({label: T.q('#asp-root .asp-fchip').getAttribute('aria-label'), tip: T.q('#asp-root .asp-fchip').dataset.tip, text: T.q('#asp-root .asp-fchip').innerText,
+            w: T.q('#asp-root .asp-fchip').getBoundingClientRect().width, h: T.q('#asp-root .asp-fchip').getBoundingClientRect().height, rad: getComputedStyle(T.q('#asp-root .asp-fchip')).borderRadius})""")
+        self.assertEqual((r["label"], r["tip"], r["text"]), ("Find options for this image", "Find options for this image", ""))
+        self.assertGreaterEqual(min(r["w"], r["h"]), 28)                              # easy to hit
+        self.assertEqual(r["rad"], "999px")                                           # still a pill
+        self.js(over("#asp-root .asp-fchip")); self.wait(0.7)
+        self.assertEqual(self.js(tip_state()), {"on": True, "text": "Find options for this image"})
+        self.js("T.q('#asp-root .asp-fchip').click(); '1'"); self.wait(0.5)
+        r = self.js("""JSON.stringify({text: T.q('#asp-root .asp-exp').innerText, lbl: T.q('#asp-root .asp-in').getAttribute('aria-label'), info: T.q('#asp-root .asp-typ .asp-info').dataset.tip})""")
+        for gone in ("What should this image show?", "Claude reads the page", "Type"):
+            self.assertNotIn(gone, r["text"])
+        self.assertEqual(r["lbl"], "What should this image show?")
+        self.assertEqual(r["info"], "Claude reads the page around this image and searches Envato.")
+        self.js(over("#asp-root .asp-typ .asp-info")); self.wait(0.7)
+        self.assertEqual(self.js(tip_state())["text"], "Claude reads the page around this image and searches Envato.")
+        self.js("T.esc(); '1'"); self.wait(0.5)
+
     def test_02_without_a_listener_send_copies_the_request(self):
         self.hover("plain")
         self.js("T.q('#asp-root .asp-fchip').click(); '1'")
         self.wait(0.4)
-        r = self.js("JSON.stringify({mode: T.q('#asp-root .asp-strip').dataset.mode, label: T.q('#asp-root .asp-flb').textContent, ph: T.q('#asp-root .asp-in').placeholder, "
+        r = self.js("JSON.stringify({mode: T.q('#asp-root .asp-strip').dataset.mode, label: T.q('#asp-root .asp-in').getAttribute('aria-label'), flb: !!T.q('#asp-root .asp-flb'), ph: T.q('#asp-root .asp-in').placeholder, "
                     "types: T.qa('#asp-root [data-type]').map(function (b) { return b.textContent; }), conn: document.getElementById('asp-root').dataset.conn})")
         self.assertEqual((r["mode"], r["label"], r["ph"], r["conn"]), ("find", "What should this image show?", 'For "Our team"', "off"))
         self.assertEqual(r["types"], ["Photo", "Video cover", "Illustration"])
+        self.assertFalse(r["flb"])                                                  # the visible label is gone; the field keeps its accessible name
         self.js("T.q('#asp-root .asp-in').value = 'a calm office'; T.q('#asp-root .asp-in').dispatchEvent(new Event('input', {bubbles: true})); T.q('#asp-root [data-type=\"video\"]').click(); T.act('send'); '1'")
         self.wait(0.8)
         r = self.js("JSON.stringify({c: window.__copied, st: T.q('#asp-root .asp-stx').textContent})")
@@ -565,7 +661,7 @@ class LiveInBrowser(unittest.TestCase):
         self.until("T.strip().state === 'open' && T.q('#asp-root .asp-strip').dataset.mode === 'slot'", 15)
         r = self.js("JSON.stringify({thumbs: T.qa('#asp-root .asp-th').length, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent, rail: T.q('#asp-root .asp-rail-n').textContent, tile: T.q('#asp-root .asp-more').textContent})")
         self.assertEqual((r["thumbs"], r["rail"], r["tile"]), (4, "3", "Find"))
-        self.assertEqual(r["note"], "Claude searched: calm office team")
+        self.assertEqual(r["note"], "calm office team")
 
     def test_04_find_more_badge_label_and_height(self):
         more = lambda: self.js("JSON.stringify({w: T.q('#asp-root .asp-more span').scrollWidth <= T.q('#asp-root .asp-more span').clientWidth, t: T.q('#asp-root .asp-more').textContent})")
@@ -588,13 +684,14 @@ class LiveInBrowser(unittest.TestCase):
         self.until("T.q('#asp-root .asp-stx') && /Sent|Searching/.test(T.q('#asp-root .asp-stx').textContent)")
         self.js("T.tool('position'); '1'"); self.wait(0.5)
         self.until("T.q('#asp-root [data-tool=\"images\"] .asp-badge') && !T.q('#asp-root [data-tool=\"images\"] .asp-badge').hidden", 20)
-        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-tool=\"images\"] .asp-badge').textContent)"), "8 new")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-tool=\"images\"] .asp-badge').textContent)"), "8")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-tool=\"images\"]').getAttribute('aria-label'))"), "Images, 8 new")
         self.js("T.tool('images'); '1'"); self.wait(0.7)
         self.until("T.q('#asp-root .asp-qn')", 6)                                 # "8 added" gives way to the note
         r = self.js("JSON.stringify({badge: T.q('#asp-root [data-tool=\"images\"] .asp-badge').hidden, tile: T.q('#asp-root .asp-more').textContent, note: T.q('#asp-root .asp-qn') && T.q('#asp-root .asp-qn').textContent})")
         self.assertEqual(r["badge"], True)
         self.assertRegex(r["tile"], r"\d more")
-        self.assertEqual(r["note"], "Claude searched: warmer team photos")
+        self.assertEqual(r["note"], "warmer team photos")
         self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-more span').scrollWidth <= T.q('#asp-root .asp-more span').clientWidth)"), True)
 
     def test_05_cancel_a_pending_request(self):
@@ -620,7 +717,7 @@ class LiveInBrowser(unittest.TestCase):
         self.assertEqual(state(), {"zoomOff": False, "resetOff": False, "line": False, "puck": True, "cmp": False})
         self.js("T.act('lock'); '1'"); self.wait(0.7)
         self.assertEqual(state(), {"zoomOff": True, "resetOff": True, "line": True, "puck": False, "cmp": False})   # Compare stays usable
-        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-lockn').textContent)"), "Locked. Unlock to edit.")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-lockn').textContent)"), "Locked")
         self.js("T.set('zoom', 200); T.ptr(T.q('#a'), 'pointerdown', 0.2, 0.2); T.ptr(T.q('#a'), 'pointerup', 0.2, 0.2); '1'"); self.wait(1.0)
         s = json.loads(self.file.read_text())["slots"]["one"]
         self.assertEqual((s["state"], s["crop"]), ("locked", {"x": 50, "y": 50, "zoom": 1}))                          # a dispatched input changed nothing
@@ -664,11 +761,12 @@ class LiveInBrowser(unittest.TestCase):
         self.js("T.qa('#asp-root [role=tab]')[1].click(); '1'"); self.wait(0.5)
         items = self.js("JSON.stringify(T.qa('#asp-root .asp-ar').map(function (li) { return li.textContent; }))")
         text = " | ".join(items)
-        for part in ("a calm office", "4 added", "warmer", "8 added", "to cancel", "Cancelled", "Copied", "Claude searched: calm office team", "Claude searched: warmer team photos"):
+        for part in ("a calm office", "4 added", "warmer", "8 added", "to cancel", "Cancelled", "Copied", "calm office team", "warmer team photos"):
             self.assertIn(part, text)
         self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-n=act]').textContent)"), str(len(items)))
-        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-dconn').title)"), "Connected to your Claude session")
-        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-dconn').textContent)"), "Claude is listening")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-dconn').dataset.tip)"), "Claude is listening")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-dconn').textContent)"), "Listening")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-dconn').getAttribute('aria-label'))"), "Claude is listening")   # the full sentence stays the accessible name
         self.assertEqual(self.js("JSON.stringify(document.getElementById('asp-root').dataset.conn)"), "on")   # the rail's dot follows the listener too
         self.js("T.esc(); '1'"); self.wait(0.7)
         self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-rail').getAttribute('aria-expanded'))"), "false")
@@ -928,12 +1026,12 @@ class PanelInBrowser(unittest.TestCase):
 
     def test_04_slots_list_and_a_row_click_opens_the_strip_beside_the_drawer(self):
         rows = self.js("""JSON.stringify(T.qa('#asp-root .asp-srow').map(function (b) { return {id: b.dataset.slot, place: b.querySelector('.asp-spl').textContent, state: b.querySelector('.asp-chp').textContent,
-            n: b.querySelector('.asp-sc').textContent, cur: b.getAttribute('aria-current'), dis: b.disabled, src: !!b.querySelector('img') && b.querySelector('img').getAttribute('src').indexOf('envatousercontent.com') > 0,
+            n: b.querySelector('.asp-sc').getAttribute('aria-label') + '|' + b.querySelector('.asp-sc').textContent, cur: b.getAttribute('aria-current'), dis: b.disabled, src: !!b.querySelector('img') && b.querySelector('img').getAttribute('src').indexOf('envatousercontent.com') > 0,
             crop: b.querySelector('img') ? b.querySelector('img').style.objectPosition + '|' + b.querySelector('img').style.transform : ''}; }))""")
         self.assertEqual([r["id"] for r in rows], ["one", "two", "three"])
         self.assertEqual([r["place"] for r in rows], ["Home, hero, banner", "Home, how it works, step 02", "Home, footer"])
         self.assertEqual([r["state"] for r in rows], ["Draft", "Locked", "Licensed"])
-        self.assertEqual([r["n"] for r in rows], ["14 candidates", "4 candidates", "4 candidates"])
+        self.assertEqual([r["n"] for r in rows], ["14 candidates|14", "4 candidates|4", "4 candidates|4"])
         self.assertTrue(all(r["src"] and not r["dis"] and r["cur"] == "false" for r in rows))
         self.assertEqual(rows[1]["crop"], "30% 70%|scale(1.5)")                   # the thumbnail carries the slot's crop
         self.js("window.scrollTo({top: 0, behavior: 'instant'}); '1'"); self.wait(0.3)
@@ -976,26 +1074,26 @@ class PanelInBrowser(unittest.TestCase):
         self.open_panel()
         self.key("#asp-root [role=tab][aria-selected=true]", "ArrowRight")
         self.wait(0.4)
-        r = self.js("""JSON.stringify({rows: T.qa('#asp-root .asp-ar').map(function (li) { return li.textContent; }), n: T.q('#asp-root [data-n=act]').textContent, cap: T.q('#asp-p1 .asp-pcap').textContent,
+        r = self.js("""JSON.stringify({rows: T.qa('#asp-root .asp-ar').map(function (li) { return li.textContent; }), n: T.q('#asp-root [data-n=act]').textContent, cap: T.q('#asp-p1').textContent,
             sel: T.q('#asp-root [role=tab][aria-selected=true]').id, p0: T.q('#asp-p0').hidden})""")
         self.assertEqual((r["sel"], r["p0"], r["n"]), ("asp-t1", True, "1"))
         self.assertEqual(len(r["rows"]), 1)
         for part in ("one", "Copied", "warmer"):                                   # slot, status, brief
             self.assertIn(part, r["rows"][0])
         self.assertRegex(r["rows"][0], r"\d\d?:\d\d")                               # the time
-        self.assertIn("Requests to Claude", r["cap"])
+        self.assertNotIn("Requests to Claude", r["cap"]); self.assertNotIn("Newest first", r["cap"])
 
     def test_06_license_tab_lists_the_locked_and_licensed_slots_with_the_count(self):
         self.key("#asp-root [role=tab][aria-selected=true]", "End")
         self.wait(0.8)
         r = self.js("""JSON.stringify({rows: T.qa('#asp-root .asp-lr').map(function (r) { return [r.dataset.st, r.querySelector('.asp-lchip').textContent]; }),
             list: T.q('#asp-root .asp-lic-list').hidden, empty: T.q('#asp-root .asp-lic-empty').hidden,
-            n: T.q('#asp-root [data-n=lic]').textContent, gold: T.q('#asp-root [data-n=lic]').classList.contains('asp-gold'), hdr: T.q('#asp-root .asp-dct').textContent,
-            conn: T.q('#asp-root .asp-dconn').textContent, all: T.q('#asp-root .asp-drw').textContent + T.q('#asp-root .asp-rail').getAttribute('aria-label')})""")
+            n: T.q('#asp-root [data-n=lic]').textContent, gold: T.q('#asp-root [data-n=lic]').classList.contains('asp-gold'), hdr: T.q('#asp-root .asp-rail').getAttribute('aria-label'),
+            conn: T.q('#asp-root .asp-dconn').textContent + '|' + T.q('#asp-root .asp-dconn').getAttribute('aria-label'), all: T.q('#asp-root .asp-drw').textContent + T.q('#asp-root .asp-rail').getAttribute('aria-label')})""")
         self.assertEqual(r["rows"], [["ready", "Ready"], ["placed", "In place"]])        # the locked slot, then the licensed one
         self.assertEqual((r["list"], r["empty"], r["n"], r["gold"]), (False, True, "1", True))   # the one locked slot is not yet licensed
-        self.assertEqual(r["hdr"], "3 slots, 1 to license")
-        self.assertEqual(r["conn"], "Not listening: requests are copied")
+        self.assertIn("3 slots, 1 to license", r["hdr"])                            # the counts live on the tabs and the rail, not in a header line
+        self.assertEqual(r["conn"], "Offline|Not listening: requests are copied")
         self.assertNotRegex(r["all"], "[\u2013\u2014]")                             # no em or en dashes in visible text
         self.close_panel()
 
@@ -1048,6 +1146,28 @@ class PanelInBrowser(unittest.TestCase):
         r = self.js("T.q('#asp-root .asp-dx').click(); JSON.stringify({dr: T.q('#asp-root .asp-drw').getBoundingClientRect().right, hl: document.documentElement.getBoundingClientRect().left, cls: document.documentElement.className})")
         self.assertEqual((r["dr"], r["hl"], r["cls"]), (0, 0, ""))
         self.run_browser("set", "media", "light"); self.wait(0.3)
+
+    def test_09b_tooltips_work_in_the_panel_and_the_counts_show_once(self):
+        self.open_panel()
+        self.js("T.qa('#asp-root [role=tab]')[0].click(); '1'"); self.wait(0.5)
+        r = self.js("""JSON.stringify({text: T.q('#asp-root .asp-drw').innerText, sc: T.q('#asp-root .asp-sc').innerText, ct: !!T.q('#asp-root .asp-dct'), titles: T.qa('#asp-root [title]').length,
+            conn: T.q('#asp-root .asp-dconn-t').textContent})""")
+        for gone in ("On this site", "candidates", "slots, ", "Requests to Claude", "Newest first"):
+            self.assertNotIn(gone, r["text"])
+        self.assertEqual((r["ct"], r["titles"], r["conn"]), (False, 0, "Offline"))
+        self.assertEqual(r["sc"], "14")
+        self.js(over("#asp-root .asp-dconn")); self.wait(0.7)
+        t = self.js(tip_state()); self.assertTrue(t["on"]); self.assertEqual(t["text"], "Not listening: requests are copied")
+        pos = self.js("""JSON.stringify({tip: T.q('#asp-root .asp-tip').getBoundingClientRect().toJSON(), vw: innerWidth, vh: innerHeight})""")
+        self.assertGreaterEqual(pos["tip"]["left"], 0); self.assertLessEqual(pos["tip"]["right"], pos["vw"]); self.assertGreaterEqual(pos["tip"]["top"], 0)
+        self.js("T.esc(); '1'"); self.wait(0.8)                                       # Escape dismisses the tip (and, as ever, the panel)
+        self.assertFalse(self.js(tip_state())["on"])
+        self.open_panel()
+        self.js(over("#asp-root [data-slot=one] .asp-sc")); self.wait(0.7)
+        self.assertEqual(self.js(tip_state()), {"on": True, "text": "14 candidates"})
+        self.js(out("#asp-root [data-slot=one] .asp-sc")); self.wait(0.3)
+        self.assertFalse(self.js(tip_state())["on"])
+        self.close_panel()
 
     def test_10_teardown_restores_the_page(self):
         self.open_panel()
@@ -1190,16 +1310,18 @@ class LicenseInBrowser(unittest.TestCase):
         self.assertEqual([r["code"] for r in rows.values()], ["AB00001", "AB00002", "AB00003", "AB00004"])
         r = self.js("""JSON.stringify({pl: T.q('#asp-root .asp-lpl').textContent, ti: T.q('#asp-root .asp-lti').textContent, th: T.q('#asp-root .asp-lth img').getAttribute('src'),
             pos: T.q('#asp-root .asp-lth img').style.objectPosition, sc: T.q('#asp-root .asp-lth img').style.transform, rp: T.q('#asp-root .asp-lth img').referrerPolicy,
-            proj: T.q('#asp-root .asp-lnm').textContent, hint: T.q('#asp-root .asp-lhint').textContent, watch: T.q('#asp-root .asp-lwt').textContent,
-            tab: T.q('#asp-root [data-n=lic]').textContent, hdr: T.q('#asp-root .asp-dct').textContent, rail: T.q('#asp-root .asp-rail-l').textContent,
+            proj: T.q('#asp-root .asp-lnm').textContent, hint: T.q('#asp-root .asp-lproj .asp-info').dataset.tip, nohint: !T.q('#asp-root .asp-lhint'), watch: T.q('#asp-root .asp-lwt').textContent,
+            tab: T.q('#asp-root [data-n=lic]').textContent, hdr: T.q('#asp-root .asp-rail').getAttribute('aria-label'), rail: T.q('#asp-root .asp-rail-l').textContent,
             all: T.q('#asp-root .asp-lft').textContent, sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth})""")
         self.assertEqual((r["pl"], r["ti"]), ("Home, hero", "Picture alpha"))
         self.assertIn("envatousercontent.com", r["th"])                               # hotlinked preview, never copied
         self.assertEqual((r["pos"], r["sc"], r["rp"]), ("30% 70%", "scale(1.5)", "no-referrer"))   # the thumbnail keeps the crop
         self.assertEqual(r["proj"], "Fixture site")                                   # the default: package.json name, made readable
         self.assertEqual(r["hint"], "Envato asks for a project name when you download. Use the same one each time.")
-        self.assertEqual(r["watch"], "Watching dl for these files")
-        self.assertEqual((r["tab"], r["hdr"], r["rail"]), ("4", "5 slots, 4 to license", "4"))
+        self.assertTrue(r["nohint"])
+        self.assertEqual(r["watch"], "Watching dl")
+        self.assertEqual((r["tab"], r["rail"]), ("4", "4"))
+        self.assertIn("5 slots, 4 to license", r["hdr"])
         self.assertIn("Open all", r["all"]); self.assertIn("Open next", r["all"])
         self.assertLessEqual(r["sw"], r["cw"])
 
@@ -1276,7 +1398,8 @@ class LicenseInBrowser(unittest.TestCase):
         self.assertEqual((r["chip"], r["btn"]), ("In place", "open"))
         s = self.saved("alpha")
         self.assertEqual((s["state"], s["file"], s["crop"]), ("licensed", "public/img/alpha-AB00001.png", {"x": 30, "y": 70, "zoom": 1.5}))
-        self.until(lambda: self.rows()["alpha"]["line"] == "Swapped in on the page", what="the page to show the licensed file")
+        self.until(lambda: "/img/alpha-AB00001.png" in self.js("JSON.stringify(T.qa('.asp-mbox > img').map(function (i) { return i.getAttribute('src'); }))"), what="the page to show the licensed file")
+        self.assertEqual(self.rows()["alpha"]["line"], "")                            # the chip says In place; no second line
         r = self.js("""JSON.stringify({srcs: T.qa('.asp-mbox > img').map(function (i) { return i.getAttribute('src'); }), th: T.q('#asp-root .asp-lr[data-id=alpha] .asp-lth img').getAttribute('src'),
             tab: T.q('#asp-root [data-n=lic]').textContent})""")
         self.assertIn("/img/alpha-AB00001.png", r["srcs"])                              # the licensed file, never the preview, in the slot
@@ -1308,8 +1431,8 @@ class LicenseInBrowser(unittest.TestCase):
     def test_10_a_licensed_file_the_page_cannot_load_keeps_the_preview_and_says_so(self):
         (self.dl / "delta-AB00004.png").write_bytes(PNG1)
         self.until(lambda: self.rows()["delta"]["st"] == "placed", what="delta in place")
-        self.until(lambda: "restart or reload" in self.rows()["delta"]["line"], what="the restart message")
-        self.assertEqual(self.rows()["delta"]["line"], "Swapped in. The site will show it after a restart or reload.")
+        self.until(lambda: "restart the site" in self.rows()["delta"]["line"], what="the restart message")
+        self.assertEqual(self.rows()["delta"]["line"], "Reload or restart the site to see it")
         srcs = self.js("JSON.stringify(T.qa('.asp-mbox > img').map(function (i) { return i.getAttribute('src'); }))")
         self.assertTrue(any("envatousercontent.com" in x for x in srcs), "the preview stays when the licensed file cannot load")
 
@@ -1318,10 +1441,10 @@ class LicenseInBrowser(unittest.TestCase):
         self.until(lambda: all(r["st"] == "placed" for r in self.rows().values()), what="all in place")
         self.wait(0.6)
         r = self.js("""JSON.stringify({msg: T.q('#asp-root .asp-lmsg').textContent, msgHidden: T.q('#asp-root .asp-lmsg').hidden, btns: T.q('#asp-root [data-lact=all]').hidden, watch: T.q('#asp-root .asp-lwatch').hidden,
-            tab: T.q('#asp-root [data-n=lic]').textContent, ok: T.q('#asp-root [data-n=lic]').classList.contains('asp-ok'), hdr: T.q('#asp-root .asp-dct').textContent, rail: T.q('#asp-root .asp-rail-l').textContent})""")
+            tab: T.q('#asp-root [data-n=lic]').textContent, ok: T.q('#asp-root [data-n=lic]').classList.contains('asp-ok'), hdr: T.q('#asp-root .asp-rail').getAttribute('aria-label'), tip: T.q('#asp-root .asp-lmsg').dataset.tip, rail: T.q('#asp-root .asp-rail-l').textContent})""")
         self.assertEqual((r["msgHidden"], r["btns"], r["watch"], r["ok"], r["tab"]), (False, True, True, True, "Done"))
-        self.assertEqual(r["msg"], "All 4 in place. The site can be built.")
-        self.assertEqual(r["hdr"], "5 slots, all licensed")
+        self.assertEqual((r["msg"], r["tip"]), ("All 4 in place", "The site can be built."))
+        self.assertIn("5 slots, all licensed", r["hdr"])
         self.assertEqual(r["rail"], "✓")
         data = slots.load(self.file)
         data["slots"]["echo"].update(state="licensed", file="public/img/echo.png", source="e.png", licensed_at="2026-01-01")    # the draft would hold the build back
@@ -1334,7 +1457,7 @@ class LicenseInBrowser(unittest.TestCase):
 
     def test_12_project_name_copy_and_edit(self):
         self.js("window.__copied = null; T.q('#asp-root [data-lact=copy]').click(); '1'")
-        self.assertEqual(self.js("JSON.stringify([window.__copied, T.q('#asp-root [data-lact=copy]').textContent])"), ["Fixture site", "Copied"])
+        self.assertEqual(self.js("JSON.stringify([window.__copied, T.q('#asp-root [data-lact=copy]').dataset.tip, T.q('#asp-root [data-lact=copy]').dataset.done])"), ["Fixture site", "Copied", "1"])
         self.js("T.q('#asp-root [data-lact=edit]').click(); '1'"); self.wait(0.3)
         r = self.js("JSON.stringify({vis: !T.q('#asp-root .asp-lin').hidden, val: T.q('#asp-root .asp-lin').value, focus: document.activeElement === T.q('#asp-root .asp-lin'), nm: T.q('#asp-root .asp-lnm').hidden})")
         self.assertEqual(r, {"vis": True, "val": "Fixture site", "focus": True, "nm": True})
@@ -1352,6 +1475,28 @@ class LicenseInBrowser(unittest.TestCase):
         self.assertEqual(self.js("JSON.stringify([T.q('#asp-root .asp-lnm').textContent, T.q('#asp-root .asp-lin').hidden])"), ["Fixture Site, May", True])
         self.js("window.__copied = null; T.q('#asp-root [data-lact=copy]').click(); '1'")
         self.assertEqual(self.js("JSON.stringify(window.__copied)"), "Fixture Site, May")
+
+    def test_12b_the_project_hint_is_an_info_mark_and_copy_is_an_icon(self):
+        self.wait(1.8)                                                              # the Copied tip from the test before has gone
+        r = self.js("""JSON.stringify({text: T.q('#asp-root .asp-drw').innerText, info: T.q('#asp-root .asp-lproj .asp-info').getAttribute('aria-label'),
+            cp: [T.q('#asp-root [data-lact=copy]').getAttribute('aria-label'), T.q('#asp-root [data-lact=copy]').innerText, T.q('#asp-root [data-lact=copy]').dataset.tip]})""")
+        self.assertNotIn("Envato asks for a project name", r["text"])
+        self.assertNotIn("for these files", r["text"]); self.assertNotIn("Swapped in", r["text"])
+        self.assertEqual(r["info"], "Envato asks for a project name when you download. Use the same one each time.")
+        self.assertEqual(r["cp"], ["Copy the project name", "", "Copy project name"])
+        self.js(over("#asp-root .asp-lproj .asp-info")); self.wait(0.7)
+        self.assertEqual(self.js(tip_state())["text"], "Envato asks for a project name when you download. Use the same one each time.")
+        self.js(out("#asp-root .asp-lproj .asp-info")); self.wait(0.3)
+        # touch has no hover: a tap on the mark shows it, a second tap hides it
+        tap = "var i = T.q('#asp-root .asp-lproj .asp-info'); i.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'touch'})); i.dispatchEvent(new MouseEvent('click', {bubbles: true, detail: 1})); '1'"
+        self.js(tap); self.wait(0.3)
+        self.assertTrue(self.js(tip_state())["on"])
+        self.js(tap); self.wait(0.3)
+        self.assertFalse(self.js(tip_state())["on"])
+        self.js(over("#asp-root [data-lact=copy]")); self.wait(0.7)
+        self.assertEqual(self.js(tip_state())["text"], "Copy project name")
+        self.js("T.esc(); '1'"); self.wait(0.2)
+        self.assertFalse(self.js(tip_state())["on"])
 
     def test_13_phone_sheet_has_the_same_list_and_no_overflow(self):
         self.run_browser("set", "viewport", "390", "844"); self.wait(1.0)

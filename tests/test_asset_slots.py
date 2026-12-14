@@ -904,6 +904,313 @@ class Style(Base):
         self.assertEqual(self.cli("context", "--page", "/")[0], 2)
 
 
+class StyleLock(Base):
+    """Issue 102: a look per image type, style terms, the lock from choices, the query builder and ranking."""
+
+    def mk(self, i, title, author):
+        c = make(i, title)
+        c["author"] = author
+        c["id"] = slots.item_id(c["link"])
+        return c
+
+    def site(self):
+        """Two illustration slots locked (flat vector by hoangpts, a series), one photo slot locked, one open slot."""
+        self.cli("init")
+        d = self.data()
+        slots_ = {}
+        for sid, kind, i, title, author, state in [
+                ("a", "illustration", 1, "Female Scientist Doing DNA Research Flat Illustration Set", "hoangpts", "locked"),
+                ("b", "illustration", 2, "Female Scientist Doing Risk Research Flat Illustration Set", "hoangpts", "accepted"),
+                ("c", "illustration", 3, "Isometric Vector Office", "other", "draft"),
+                ("p", "photo", 4, "Candid Studio Portrait", "photog", "locked")]:
+            sl = slots.new_slot("x", "q", kind, {})
+            sl["candidates"] = [self.mk(i, title, author)]
+            sl["state"] = state
+            slots_[sid] = sl
+        slots_["open"] = slots.new_slot("x", "q", "illustration", {})
+        d["slots"] = slots_
+        self.file.write_text(json.dumps(d))
+        return slots.load(self.file)
+
+    def test_looks_validation(self):
+        good = [{"illustration": {"medium": "flat vector"}},
+                {"photo": {"medium": "candid", "words": ["warm", "gold"], "filters": {"orientation": "landscape", "number_of_people": 0}}},
+                {"illustration": {"words": ["a"] * 6, "filters": {"categories": "Illustrations", "is_vector": True,
+                                                                    "graphics_file_types": ["PNG", "JPG"]}}},
+                {"photo": {"medium": "m" * 40}, "illustration": {"filters": {"part_of_pack": True}}}]
+        for lk in good:
+            slots.validate({"version": 1, "slots": {}, "style": {"looks": lk}})
+        bad = [[], {}, "x", {"video": {"medium": "x"}}, {"photo": {}}, {"photo": []}, {"photo": {"extra": 1}},
+               {"photo": {"medium": ""}}, {"photo": {"medium": "m" * 41}}, {"photo": {"medium": 4}}, {"photo": {"medium": "a\nb"}},
+               {"photo": {"words": "warm"}}, {"photo": {"words": ["a"] * 7}}, {"photo": {"words": [""]}},
+               {"photo": {"words": ["w" * 21]}}, {"photo": {"filters": []}},
+               {"photo": {"filters": {"is_vector": True}}},                 # a graphics filter on photo search
+               {"illustration": {"filters": {"colors": "red"}}},            # graphics has no colour filter
+               {"illustration": {"filters": {"nonsense": 1}}}, {"photo": {"filters": {"orientation": ""}}},
+               {"photo": {"filters": {"orientation": []}}}, {"photo": {"filters": {"orientation": ["a"] * 11}}},
+               {"photo": {"filters": {"orientation": {"a": 1}}}}, {"photo": {"filters": {"number_of_people": 1000}}},
+               {"photo": {"filters": {"orientation": 1.5}}}]
+        for lk in bad:
+            with self.assertRaises(slots.SlotError, msg=str(lk)):
+                slots.validate({"version": 1, "slots": {}, "style": {"looks": lk}})
+
+    def test_style_flags_set_merge_and_clear_a_look(self):
+        self.cli("init")
+        code, out, _ = self.cli("style", "--look", "illustration", "--medium", "flat vector", "--words", "Warm, gold,warm",
+                                "--filter", "categories=Illustrations", "--filter", "is_vector=true", "--filter", "graphics_file_types=PNG,JPG")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.data()["style"]["looks"]["illustration"],
+                         {"medium": "flat vector", "words": ["warm", "gold"],
+                          "filters": {"categories": "Illustrations", "is_vector": True, "graphics_file_types": ["PNG", "JPG"]}})
+        self.assertEqual(json.loads(out)["looks"]["illustration"]["medium"], "flat vector")
+        self.cli("style", "--look", "illustration", "--medium", "isometric", "--unfilter", "is_vector")   # merges
+        lk = self.data()["style"]["looks"]["illustration"]
+        self.assertEqual((lk["medium"], lk["words"], "is_vector" in lk["filters"]), ("isometric", ["warm", "gold"], False))
+        self.cli("style", "--look", "photo", "--filter", "orientation=landscape")
+        self.cli("style", "--aim", "calm")                                      # the aim leaves the looks alone
+        self.assertEqual(set(self.data()["style"]["looks"]), {"illustration", "photo"})
+        self.assertEqual(self.cli("style", "--look", "photo", "--filter", "is_vector=true")[0], 2)   # not a photo filter
+        self.assertEqual(self.cli("style", "--look", "photo", "--filter", "orientation")[0], 2)
+        self.assertEqual(self.cli("style", "--medium", "x")[0], 2)            # needs --look
+        self.assertEqual(self.cli("style", "--look", "photo")[0], 2)          # nothing to set
+        self.assertEqual(self.cli("style", "--look", "photo", "--clear-look", "photo")[0], 2)
+        self.assertEqual(self.cli("style", "--clear", "--look", "photo", "--medium", "x")[0], 2)
+        self.assertEqual(self.cli("style", "--clear-look", "illustration")[0], 0)
+        self.assertEqual(list(self.data()["style"]["looks"]), ["photo"])
+        self.assertEqual(self.cli("style", "--clear-look", "illustration")[0], 2)   # already gone
+        self.cli("style", "--clear-look", "photo")
+        self.assertNotIn("looks", self.data()["style"])
+        self.cli("style", "--look", "photo", "--medium", "candid")
+        self.cli("style", "--look", "photo", "--medium", "")                    # an empty value removes it, and an empty look goes
+        self.assertNotIn("looks", self.data()["style"])
+
+    def test_style_term_detection(self):
+        f = slots.style_terms
+        self.assertEqual(f("Flat Illustration Vector Set"), ["flat", "vector"])
+        self.assertEqual(f("Isometric 3D Office, hand-drawn"), ["isometric", "3d", "hand drawn"])
+        self.assertEqual(f("Line-Art Doodles and Sketch"), ["line art", "doodle", "sketch"])
+        self.assertEqual(f("Close-up of Candid Studio Shot"), ["close up", "candid", "studio"])
+        self.assertEqual(f("Black & White Aerial View"), ["black and white", "aerial"])
+        self.assertEqual(f("Flat lay of coffee"), ["flat lay"])           # not "flat"
+        self.assertEqual(f("Flatiron building, Isometrics, Minimalism"), [])   # whole words only
+        self.assertEqual(set(f("Watercolour retro Minimalist abstract")), {"watercolor", "retro", "minimal", "abstract"})
+        self.assertEqual(f("Doing DNA research"), [])
+        self.assertEqual(f("Flat flat FLAT"), ["flat"])
+
+    def test_lock_collects_across_the_site_by_type(self):
+        d = self.site()
+        lock = slots.collect_lock(d, "illustration")
+        self.assertEqual(lock["authors"], [{"author": "hoangpts", "count": 2}])    # the draft slot is not counted
+        self.assertIn("flat", lock["terms"])
+        self.assertNotIn("candid", lock["terms"])                                   # a photo term, other type
+        self.assertEqual((lock["medium"], lock["mediumFrom"]), ("flat", "locked titles"))
+        self.assertEqual([x["slot"] for x in lock["source"]], ["a", "b"])
+        self.assertEqual(lock["packWords"], ["set"])
+        self.assertEqual(lock["series"], [{"author": "hoangpts", "titles": 2, "prefix": "female scientist doing",
+                                           "suffix": "research flat illustration set"}])
+        ph = slots.collect_lock(d, "photo")
+        self.assertEqual(ph["authors"], [{"author": "photog", "count": 1}])
+        self.assertEqual(ph["terms"], ["candid", "studio"])
+        self.assertEqual(slots.collect_lock(d, "illustration", exclude="a")["authors"][0]["count"], 1)
+        d["style"] = {"looks": {"illustration": {"medium": "isometric 3d"}}}
+        lk = slots.collect_lock(d, "illustration")
+        self.assertEqual((lk["medium"], lk["mediumFrom"], lk["terms"][:2]), ("isometric 3d", "look", ["isometric", "3d"]))
+
+    def test_context_has_the_lock_and_filters(self):
+        self.site()
+        d = self.data()
+        d["style"] = {"looks": {"illustration": {"medium": "flat vector", "words": ["warm"], "filters": {"part_of_pack": True}}}}
+        self.file.write_text(json.dumps(d))
+        code, out, _ = self.cli("context", "open")
+        ctx = json.loads(out)
+        lock = ctx["lock"]
+        self.assertEqual(lock["authors"], [{"author": "hoangpts", "count": 2}])
+        self.assertEqual(lock["filters"], {"categories": "Illustrations", "is_vector": True, "part_of_pack": True})
+        self.assertEqual(lock["suffix"], "flat vector warm")
+        self.assertEqual(ctx["limits"]["filters"], list(slots.LOOK_FILTERS["illustration"]))
+        self.assertNotIn("colors", ctx["limits"]["filters"])
+        self.assertEqual(json.loads(self.cli("context", "--page", "/", "--selector", "a > b > c", "--type", "video")[1]).get("lock"), None)
+        ph = json.loads(self.cli("context", "--page", "/", "--selector", "a > b > c", "--type", "photo")[1])["lock"]
+        self.assertEqual(ph["authors"][0]["author"], "photog")
+
+    def test_query_builder_stays_within_60_at_word_boundaries(self):
+        scene = "a very long scene of colleagues around a laptop in a bright modern office"
+        for extras in [("flat vector",), ("flat vector", "warm gold minimal"), ("isometric",), ()]:
+            q = slots.build_query(scene, *extras)
+            self.assertLessEqual(len(q), 60)
+            self.assertTrue(scene.startswith(q.split(" flat")[0].split(" isometric")[0][:20]))
+        q = slots.build_query("padlock on laptop", "flat vector", "warm, gold, minimal")
+        self.assertEqual(q, "padlock on laptop flat vector warm gold minimal")
+        q = slots.build_query("x" * 50, "flat vector")                        # one extra word fits, then stops
+        self.assertEqual(q, "x" * 50 + " flat")
+        self.assertEqual(slots.build_query("word " * 30), ("word " * 12).strip())
+        self.assertEqual(slots.build_query("y" * 80), "y" * 60)
+        self.assertEqual(slots.build_query("flat vector set", "flat vector"), "flat vector set")   # no repeats
+        self.assertEqual(slots.cut_words("alpha beta gamma", 12), "alpha beta")
+
+    def test_query_command(self):
+        self.site()
+        d = self.data()
+        d["style"] = {"aim": "calm, warm", "looks": {"illustration": {"medium": "flat vector", "words": ["warm", "gold"]}}}
+        self.file.write_text(json.dumps(d))
+        out = json.loads(self.cli("query", "scientist doing research on DNA with a very long extra scene description", "--type", "illustration")[1])
+        self.assertEqual(out["tool"], "search_graphics")
+        self.assertGreaterEqual(len(out["wordings"]), 2)
+        for w in out["wordings"]:
+            self.assertLessEqual(len(w["searchTerms"]), 60)
+            self.assertEqual(w["length"], len(w["searchTerms"]))
+            self.assertEqual(w["filters"]["categories"], "Illustrations")
+            self.assertTrue(w["filters"]["is_vector"])
+            self.assertNotIn("colors", w["filters"])
+        self.assertEqual(sum("part_of_pack" in w["filters"] for w in out["wordings"]), 0)    # only with --pack
+        self.assertNotIn("calm", " ".join(w["searchTerms"] for w in out["wordings"]))     # a look for the type: no site-wide aim
+        self.assertNotIn("hint", out)
+        packed = json.loads(self.cli("query", "dna lab", "--type", "illustration", "--pack")[1])["wordings"]
+        self.assertEqual(sum("part_of_pack" in w["filters"] for w in packed), 1)
+        self.assertEqual(json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])["wordings"][1]["searchTerms"],
+                         "dna lab flat vector")                                             # the second wording: medium only
+        short = json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])["wordings"]
+        self.assertEqual(short[0]["searchTerms"], "dna lab flat vector warm gold")
+        d["style"] = {"aim": "calm, warm"}                                                  # no look for illustration: aim and a hint
+        self.file.write_text(json.dumps(d))
+        nolook = json.loads(self.cli("query", "dna lab", "--type", "illustration")[1])
+        self.assertIn("calm", " ".join(w["searchTerms"] for w in nolook["wordings"]))
+        self.assertIn("--look illustration", nolook["hint"])
+        self.assertIn("hint", json.loads(self.cli("context", "open")[1])["lock"])
+        self.assertEqual(self.cli("query", "x", "--type", "video")[0], 2)
+        self.assertEqual(self.cli("query", "  ")[0], 2)
+        bare = Path(self.dir / "bare")
+        bare.mkdir()
+        self.assertEqual(run(["init"], bare)[0], 0)
+        out = json.loads(run(["query", "padlock"], bare)[1])
+        self.assertEqual([w["searchTerms"] for w in out["wordings"]], ["padlock"])
+        self.assertIn("note", out)
+
+    def fill_list(self, slot, items, *extra):
+        (self.dir / "in.json").write_text(json.dumps(items))
+        return self.cli("fill", slot, "in.json", *extra)
+
+    def test_fill_ranks_author_then_terms_then_rest_and_records_why(self):
+        self.site()
+        items = [self.mk(10, "Plain office", "z1"), self.mk(11, "Flat Cartoon Team", "z2"), self.mk(12, "Office work", "hoangpts"),
+                 self.mk(13, "Another thing", "z3"), self.mk(14, "Vector Desk", "z4"), self.mk(15, "Third by author", "hoangpts"),
+                 self.mk(16, "Female Scientist Doing Lab Things", "z5"), self.mk(17, "Flat Hero", "hoangpts")]
+        code, out, _ = self.fill_list("open", items)
+        self.assertEqual(code, 0)
+        cs = self.data()["slots"]["open"]["candidates"]
+        # 1 author and a locked term, 2 term or series without the author, 3 author alone, 4 the rest (vector is not a locked term)
+        self.assertEqual([c["title"] for c in cs], ["Flat Hero", "Flat Cartoon Team", "Female Scientist Doing Lab Things",
+                                                    "Office work", "Third by author", "Plain office", "Another thing", "Vector Desk"])
+        self.assertEqual([c.get("why") for c in cs], ["author", "terms", "series", "author", "author", None, None, None])
+        self.assertIn("3 by a locked author (1 also match the look), 2 more match the look, 3 other", out)
+
+    def test_author_alone_leads_when_the_lock_has_no_terms(self):
+        d = self.site()
+        d["slots"]["a"]["candidates"][0]["title"] = "Plain one"
+        d["slots"]["b"]["candidates"][0]["title"] = "Plain two"
+        self.file.write_text(json.dumps(d))
+        self.fill_list("open", [self.mk(70, "Flat thing", "zz"), self.mk(71, "Whatever", "hoangpts")])
+        cs = self.data()["slots"]["open"]["candidates"]
+        self.assertEqual([c["title"] for c in cs], ["Whatever", "Flat thing"])      # no locked terms: nothing "matches"
+        self.assertEqual([c.get("why") for c in cs], ["author", None])
+
+    def test_ranking_happens_before_the_candidate_cut(self):
+        self.site()
+        items = [self.mk(100 + i, f"Plain {i}", "zz") for i in range(70)] + [self.mk(300, "Late one", "hoangpts")]
+        self.fill_list("open", items)
+        cs = self.data()["slots"]["open"]["candidates"]
+        self.assertEqual((len(cs), cs[0]["title"]), (60, "Late one"))
+
+    def test_most_locked_author_first_and_stable(self):
+        d = self.site()
+        d["slots"]["b"]["candidates"][0]["author"] = "second"
+        d["slots"]["c"]["candidates"] = [self.mk(5, "Plain", "second")]
+        d["slots"]["c"]["state"] = "locked"
+        self.file.write_text(json.dumps(d))        # hoangpts 1 locked, second 2 locked
+        items = [self.mk(20, "one", "hoangpts"), self.mk(21, "two", "second"), self.mk(22, "three", "hoangpts"), self.mk(23, "four", "second")]
+        self.fill_list("open", items)
+        self.assertEqual([c["title"] for c in self.data()["slots"]["open"]["candidates"]], ["two", "four", "one", "three"])
+
+    def test_no_rank_and_no_lock_keep_the_order(self):
+        self.site()
+        items = [self.mk(30, "Plain", "zz"), self.mk(31, "Flat thing", "hoangpts")]
+        self.fill_list("open", items, "--no-rank")
+        cs = self.data()["slots"]["open"]["candidates"]
+        self.assertEqual([c["title"] for c in cs], ["Plain", "Flat thing"])
+        self.assertTrue(all("why" not in c for c in cs))
+        run(["init"], self.dir / "bare") if (self.dir / "bare").mkdir() is None else None   # nothing locked anywhere: no ranking line
+        bare = self.dir / "bare"
+        run(["add", "s", "--where", "w", "--query", "q"], bare)
+        (bare / "in.json").write_text(json.dumps(items))
+        out = run(["fill", "s", "in.json"], bare)[1]
+        self.assertNotIn("locked author", out)
+
+    def test_ranking_is_for_the_slots_own_type_and_ignores_video(self):
+        self.site()
+        d = self.data()
+        d["slots"]["vid"] = slots.new_slot("x", "q", "video", {})
+        self.file.write_text(json.dumps(d))
+        items = [self.mk(40, "Plain", "zz"), self.mk(41, "Candid", "photog")]
+        self.fill_list("open", items)                                           # illustration: photog is not a locked illustration author
+        self.assertEqual([c["title"] for c in self.data()["slots"]["open"]["candidates"]], ["Plain", "Candid"])
+        self.fill_list("vid", items)
+        self.assertEqual([c["title"] for c in self.data()["slots"]["vid"]["candidates"]], ["Plain", "Candid"])
+
+    def test_refill_keeps_the_chosen_candidate(self):
+        self.site()
+        items = [self.mk(50, "Plain", "zz"), self.mk(51, "Chosen", "yy")]
+        self.fill_list("open", items)
+        d = self.data()
+        d["slots"]["open"]["index"], d["slots"]["open"]["state"] = 1, "locked"
+        self.file.write_text(json.dumps(d))
+        self.fill_list("open", [self.mk(52, "Flat", "hoangpts"), self.mk(50, "Plain", "zz"), self.mk(51, "Chosen", "yy")])
+        s = self.data()["slots"]["open"]
+        self.assertEqual(s["candidates"][s["index"]]["title"], "Chosen")
+        self.assertEqual(s["state"], "locked")
+
+    def test_append_ranks_only_the_new_and_keeps_the_choice(self):
+        self.site()
+        self.fill_list("open", [self.mk(60, "Plain", "zz"), self.mk(61, "Picked", "yy")])
+        d = self.data()
+        d["slots"]["open"]["index"], d["slots"]["open"]["state"] = 1, "locked"
+        self.file.write_text(json.dumps(d))
+        before = self.data()["slots"]["open"]["candidates"]
+        code, out, _ = self.fill_list("open", [self.mk(62, "Other", "zz"), self.mk(63, "Flat one", "hoangpts"), self.mk(60, "Plain", "zz")], "--append")
+        self.assertEqual(code, 0)
+        s = self.data()["slots"]["open"]
+        self.assertEqual(s["candidates"][:2], before)                           # existing order untouched
+        self.assertEqual([c["title"] for c in s["candidates"][2:]], ["Flat one", "Other"])
+        self.assertEqual((s["index"], s["candidates"][s["index"]]["title"]), (1, "Picked"))
+        self.assertIn("1 by a locked author", out)
+
+    def test_guide_states_the_strict_reading_accurately(self):
+        guide = (Path(slots.HERE).parent / "references" / "search-guide.md").read_text(encoding="utf-8")
+        skill = (Path(slots.HERE).parent / "SKILL.md").read_text(encoding="utf-8")
+        guide, skill = " ".join(guide.split()), " ".join(skill.split())
+        for text in (guide, skill):
+            self.assertIn("do not address a model viewing a preview", text)
+            self.assertIn("strict reading", text)
+        self.assertIn("train, develop, or enhance artificial intelligence", guide)
+        self.assertIn("to evaluate the suitability of an Item for your project", guide)
+        self.assertNotIn("bans using assets to develop or enhance AI", guide)
+
+    def test_why_field_validation_and_older_files(self):
+        base = make(1)
+        for why in ("author", "series", "terms"):
+            slots.check_candidate(dict(base, id="AB00001", why=why))
+        for why in ("", "other", None, 3, ["author"]):
+            with self.assertRaises(slots.SlotError, msg=str(why)):
+                slots.check_candidate(dict(base, id="AB00001", why=why))
+        self.put()                                                              # older shape: no why, no looks
+        d = self.data()
+        self.assertNotIn("looks", d.get("style", {}))
+        self.assertEqual(slots.load(self.file)["slots"]["hero"]["candidates"][0].get("why"), None)
+        ctx = json.loads(self.cli("context", "hero")[1])
+        self.assertEqual(ctx["lock"]["authors"], [])
+        self.assertEqual(ctx["lock"]["filters"], {})
+        self.assertIn("hint", ctx["lock"])
+
+
 class StyleWait(LiveLink):
     def test_wait_hands_over_the_context_with_the_request(self):
         self.cli("style", "--aim", "calm")
@@ -1126,7 +1433,12 @@ class LicenseHelper(Base):
         reply = sk.recv(4096).decode()
         sk.close()
         self.assertIn(" 400 ", reply.split("\r\n")[0])
-        self.assertEqual((self.data()["slots"]["hero"]["state"], list((self.dir / ".envato-slots").glob("up-*"))), ("locked", []))
+        left = lambda: list((self.dir / ".envato-slots").glob("up-*"))
+        for _ in range(40):   # the helper answers first and removes its temporary folder a moment later
+            if not left():
+                break
+            time.sleep(0.05)
+        self.assertEqual((self.data()["slots"]["hero"]["state"], left()), ("locked", []))
 
     def test_webp_and_tiff_pass_their_magic_bytes(self):
         self.assertTrue(slots.magic_ok(".webp", b"RIFF\x10\x00\x00\x00WEBPVP8 "))

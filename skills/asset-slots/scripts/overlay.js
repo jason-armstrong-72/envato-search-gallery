@@ -140,6 +140,19 @@
     '#asp-root .asp-tip.asp-wrap{white-space:normal}',
     '#asp-root .asp-tip.asp-on{opacity:1;transform:none}',
     '#asp-root .asp-tip.asp-instant{transition:none}',
+    '@media (prefers-reduced-motion:reduce){#asp-root .asp-tip{transition:none;transform:none}}',
+    '#asp-root .asp-ibl{display:none}',
+    '#asp-root .asp-info{position:relative;display:inline-flex;align-items:center;justify-content:center;flex:none;width:18px;height:18px;border-radius:50%;color:var(--mute);transition:color 120ms ease}',
+    '#asp-root .asp-info svg{width:14px;height:14px}',
+    '#asp-root .asp-info::after{content:"";position:absolute;inset:-7px}',
+    '#asp-root .asp-rst svg{width:15px;height:15px}',
+    '#asp-root .asp-g.asp-gr{grid-template-columns:repeat(3,minmax(0,1fr)) auto}',
+    '#asp-root .asp-gr > .asp-rst{align-self:end;margin-bottom:-4px}',
+    '.asp-pvh{position:absolute;pointer-events:none;z-index:3}',
+    '.asp-bgk > .asp-pvh{inset:0}',
+    '.asp-pv{position:absolute;right:8px;bottom:8px;padding:3px 7px;border-radius:999px;background:rgba(27,30,35,.6);color:#C3C8D0;font:500 10.5px/1 system-ui,-apple-system,"Segoe UI",sans-serif;letter-spacing:.02em;box-shadow:0 0 0 1px rgba(238,241,245,.1);pointer-events:auto;cursor:default;transition:opacity 140ms ease-out}',
+    '.asp-pvh.asp-pos .asp-pv{pointer-events:none}',
+    '.asp-pvh.asp-compare .asp-pv{opacity:0;pointer-events:none}',
     '#asp-root .asp-exp{height:0;overflow:hidden;display:flow-root;visibility:hidden}',
     '#asp-root .asp-exp-in{padding:10px 12px 12px;border-top:1px solid var(--hair)}',
     '#asp-root .asp-g{display:grid;grid-template-columns:repeat(var(--c,2),minmax(0,1fr));gap:10px 16px}',
@@ -181,7 +194,7 @@
     '#asp-root .asp-tx{height:24px;padding:0 7px;border-radius:6px;color:var(--ink2);font-size:12px;font-weight:500;transition:background-color 120ms ease,color 120ms ease}',
     '#asp-root .asp-tx[aria-pressed="true"]{background:var(--on);color:#fff}',
     '#asp-root .asp-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:10px -4px 0 0;padding-top:8px;border-top:1px solid var(--hair);color:var(--mute)}',
-    '#asp-root .asp-foot > span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
+    '#asp-root .asp-foot > span{display:inline-flex;align-items:center;min-width:0}',
     '#asp-root .asp-thumbs{display:flex;gap:4px;margin:-3px;padding:3px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}',
     '#asp-root .asp-thumbs::-webkit-scrollbar{display:none}',
     '#asp-root .asp-thumbs.asp-ovf{-webkit-mask-image:linear-gradient(to right,transparent,#000 14px,#000 calc(100% - 14px),transparent);mask-image:linear-gradient(to right,transparent,#000 14px,#000 calc(100% - 14px),transparent)}',
@@ -240,9 +253,8 @@
     // Next.js shows a small development button at the bottom left; the sheet floats above it.
     '#asp-root.asp-devgap .asp-strip{bottom:64px;left:8px!important;right:8px;border:1px solid rgba(238,241,245,.1);border-radius:14px;padding-bottom:0}',
     '#asp-root .asp-exp-in{max-height:52vh;overflow-y:auto;overscroll-behavior:contain;padding:12px 14px;border-top:0;border-bottom:1px solid var(--hair)}',
-    '#asp-root .asp-tip{display:none}',
-    '#asp-root .asp-foot > span{display:none}',
-    '#asp-root .asp-foot{justify-content:flex-end}',
+    '#asp-root .asp-rst{width:auto;gap:5px;padding:0 9px}',
+    '#asp-root .asp-rst .asp-ibl{display:inline;font-size:12px;font-weight:500}',
     '#asp-root .asp-corner{right:8px;top:8px}',
     '}',
     '#asp-root .asp-lockn{margin:0 0 8px;color:var(--mute)}',
@@ -258,7 +270,6 @@
     '#asp-root .asp-badge{position:absolute;top:-5px;right:-9px;z-index:1;height:15px;padding:0 4px;border-radius:999px;background:#EEF1F5;color:#1B1E23;font-size:10px;font-weight:600;line-height:15px;white-space:nowrap;box-shadow:0 0 0 2px var(--bg);pointer-events:none}',
     '#asp-root .asp-fr{margin-top:8px}',
     '#asp-root .asp-fr.asp-fr0{margin-top:0}',
-    '#asp-root .asp-flb{display:block;margin:0 0 6px;color:var(--ink2)}',
     '#asp-root .asp-fld{display:flex;align-items:center;gap:8px;height:32px;padding:0 3px 0 10px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--line);transition:box-shadow 120ms ease}',
     '#asp-root .asp-fld:focus-within{box-shadow:inset 0 0 0 1px rgba(238,241,245,.36)}',
     '#asp-root .asp-in{flex:1;min-width:0;height:30px;border:0;padding:0;background:transparent;font-size:12px;color:var(--ink)}',
@@ -280,7 +291,6 @@
     '#asp-root .asp-qn svg{width:14px;height:14px}',
     '#asp-root .asp-qn span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
     '#asp-root .asp-qn b{color:var(--ink2);font-weight:500}',
-    '#asp-root .asp-mut{margin:8px 0 0;color:var(--mute);font-size:11.5px;letter-spacing:-.005em}',
     '#asp-root .asp-typ{margin-top:10px}',
     '#asp-root .asp-more[aria-expanded="true"]{color:#fff;box-shadow:inset 0 0 0 1px rgba(238,241,245,.34);background:var(--fill)}',
     '#asp-root .asp-more[aria-disabled="true"]{opacity:.45;cursor:default}',
@@ -309,7 +319,8 @@
     '#asp-root .asp-stat[data-bad="1"]{box-shadow:inset 0 0 0 1px rgba(255,140,140,.45)}',
     '#asp-root .asp-stat[data-bad="1"] > svg{color:#FF9B9B}',
     '#asp-root .asp-more span{max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:clip}',
-    '@media (hover:hover) and (pointer:fine){#asp-root .asp-fchip:hover{background:#2A2E35}}',
+    '@media (hover:hover) and (pointer:fine){#asp-root .asp-fchip:hover{background:#2A2E35}#asp-root .asp-fchip{width:28px;height:28px;padding:0;gap:0;justify-content:center}#asp-root .asp-fchip svg{width:15px;height:15px}#asp-root .asp-fchip .asp-ibl{display:none}}',
+    '@media (hover:hover) and (pointer:fine){#asp-root .asp-info:hover{color:#fff}}',
     '@media (prefers-reduced-motion:reduce){#asp-root .asp-fchip{animation:none}}',
     '@property --asp-push{syntax:"<length>";inherits:true;initial-value:0px}',
     'html.asp-dw{margin-left:calc(var(--asp-ml,0px) + var(--asp-push,0px))!important;overflow-x:hidden!important;overflow-anchor:none!important;transition:--asp-push 240ms cubic-bezier(0.23,1,0.32,1)}',
@@ -331,7 +342,6 @@
     '#asp-root .asp-dhd{flex:none;display:flex;align-items:center;gap:10px;height:56px;padding:0 8px 0 16px}',
     '#asp-root .asp-dti{flex:1;min-width:0;display:grid;gap:2px}',
     '#asp-root .asp-dtl{display:flex;align-items:baseline;gap:8px;min-width:0}',
-    '#asp-root .asp-dct{color:var(--mute);font-size:11.5px;white-space:nowrap;font-variant-numeric:tabular-nums}',
     '#asp-root .asp-dti h2{margin:0;padding:0;font-size:13px;font-weight:600;line-height:1.2;letter-spacing:normal;text-transform:none;color:var(--ink)}',
     '#asp-root .asp-dconn{display:inline-flex;align-items:center;gap:7px;width:fit-content;max-width:100%;height:18px;color:var(--mute);font-size:11.5px;white-space:nowrap}',
     '#asp-root .asp-dconn .asp-conn{margin:0 0 0 1px}',
@@ -394,12 +404,15 @@
     '#asp-root .asp-lib{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;border-radius:6px;color:var(--ink2);transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
     '#asp-root .asp-lib svg{width:14px;height:14px}',
     '#asp-root .asp-lib:active{transform:scale(.92)}',
-    '#asp-root .asp-lcopy{display:inline-flex;align-items:center;gap:5px;flex:none;height:28px;min-width:68px;padding:0 9px 0 8px;border-radius:6px;color:var(--ink2);font-weight:500;transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
+    '#asp-root .asp-lcopy{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;padding:0;border-radius:6px;color:var(--ink2);font-weight:500;transition:background-color 120ms ease,color 120ms ease,transform 120ms var(--ease-out)}',
     '#asp-root .asp-lcopy svg{width:14px;height:14px}',
     '#asp-root .asp-lcopy:active{transform:scale(.96)}',
     '#asp-root .asp-lcopy[data-done="1"]{color:#8FD6B1}',
+    '#asp-root .asp-lcopy .asp-ck,#asp-root .asp-lcopy[data-done="1"] .asp-cp{display:none}',
+    '#asp-root .asp-lcopy[data-done="1"] .asp-ck{display:inline}',
+    '#asp-root .asp-sc{display:inline-flex;align-items:center;gap:4px;font-variant-numeric:tabular-nums}',
+    '#asp-root .asp-sc svg{width:12px;height:12px}',
     '#asp-root .asp-lib:disabled,#asp-root .asp-lcopy:disabled{opacity:.4;cursor:default}',
-    '#asp-root .asp-lhint{margin:6px 12px 0;color:var(--mute);font-size:11.5px;line-height:1.45}',
     '#asp-root .asp-lwatch{display:flex;align-items:center;gap:8px;height:30px;margin-top:6px;padding:0 8px;color:var(--mute)}',
     '#asp-root .asp-ldot{flex:none;width:6px;height:6px;border-radius:50%;background:#6FC49A;box-shadow:0 0 0 3px rgba(111,196,154,.14);animation:asp-pulse 1.6s ease-in-out infinite}',
     '#asp-root .asp-lwatch[data-on="0"] .asp-ldot{background:var(--mute);box-shadow:none;animation:none}',
@@ -478,7 +491,7 @@
     '#asp-root .asp-lproj{height:40px}',
     '#asp-root .asp-lin{height:30px}',
     '#asp-root .asp-lib{width:32px;height:32px}',
-    '#asp-root .asp-lcopy{height:32px}',
+    '#asp-root .asp-lcopy{width:32px;height:32px}',
     '#asp-root .asp-lr{grid-template-columns:56px minmax(0,1fr) auto;gap:10px}',
     '#asp-root .asp-lth{width:56px}',
     '#asp-root .asp-lbtn{height:30px}',
@@ -491,6 +504,8 @@
     var d = new DOMParser().parseFromString('<body>' + html, 'text/html');
     return document.importNode(d.body.firstChild, true);
   }
+  var INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M12 11v5.25"/><circle cx="12" cy="7.9" r=".6" fill="currentColor"/></svg>';
+  var PV_TEXT = 'Watermarked Envato preview, for choosing only. License it on Envato to get the clean file.';
   var ROOT_HTML = '<div id="asp-root">' +
     '<svg class="asp-defs" aria-hidden="true" focusable="false"><defs><linearGradient id="asp-gs" x1="0" y1="0" x2="0" y2="1"><stop offset=".2" stop-color="currentColor" stop-opacity="0"/><stop offset="1" stop-color="currentColor" stop-opacity=".85"/></linearGradient></defs></svg>' +
     '<div class="asp-strip" hidden><div class="asp-panel">' +
@@ -514,29 +529,28 @@
     '<div class="asp-tip" aria-hidden="true"></div>' +
     '<button type="button" class="asp-rail" aria-expanded="false" aria-controls="asp-drw"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg><span class="asp-rail-n"></span><span class="asp-rail-l" hidden></span><span class="asp-rail-sep" aria-hidden="true"></span><span class="asp-conn" aria-hidden="true"></span></button>' +
     '<div class="asp-drw" id="asp-drw" role="dialog" aria-modal="false" aria-labelledby="asp-dh" inert>' +
-    '<div class="asp-dhd"><div class="asp-dti"><div class="asp-dtl"><h2 id="asp-dh">Asset slots</h2><span class="asp-dct"></span></div><span class="asp-dconn"><span class="asp-conn" aria-hidden="true"></span><span class="asp-dconn-t"></span></span></div>' +
+    '<div class="asp-dhd"><div class="asp-dti"><div class="asp-dtl"><h2 id="asp-dh">Asset slots</h2></div><span class="asp-dconn" role="img"><span class="asp-conn" aria-hidden="true"></span><span class="asp-dconn-t" aria-hidden="true"></span></span></div>' +
     '<button type="button" class="asp-dx" data-dact="close" aria-label="Close asset slots (Escape)"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button></div>' +
     '<div class="asp-tabs" role="tablist" aria-label="Asset slots views"><span class="asp-tind" aria-hidden="true"></span>' +
     '<button type="button" class="asp-tab" role="tab" id="asp-t0" aria-controls="asp-p0" aria-selected="true" tabindex="0"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg>Slots <span class="asp-tn" data-n="slots">0</span></button>' +
     '<button type="button" class="asp-tab" role="tab" id="asp-t1" aria-controls="asp-p1" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12h3.75l2.5-6.5 4.5 13 2.5-6.5h3.75"/></svg>Activity <span class="asp-tn" data-n="act">0</span></button>' +
     '<button type="button" class="asp-tab" role="tab" id="asp-t2" aria-controls="asp-p2" aria-selected="false" tabindex="-1"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="5.5"/><path d="M9.25 14.25L8 20.5l4-2.25 4 2.25-1.25-6.25"/><path d="M9.75 9.5l1.5 1.5 3-3"/></svg>License <span class="asp-tn" data-n="lic">0</span></button></div>' +
     '<div class="asp-dsc"><div class="asp-panes">' +
-    '<div class="asp-dpane" id="asp-p0" role="tabpanel" aria-labelledby="asp-t0"><div class="asp-pcap"><span>On this site</span><span class="asp-pcap-n"></span></div><ul class="asp-slist" aria-label="Slots"></ul></div>' +
-    '<div class="asp-dpane" id="asp-p1" role="tabpanel" aria-labelledby="asp-t1" hidden><div class="asp-pcap"><span>Requests to Claude</span><span>Newest first</span></div><ol class="asp-alist" aria-label="Requests to Claude"></ol></div>' +
+    '<div class="asp-dpane" id="asp-p0" role="tabpanel" aria-labelledby="asp-t0"><ul class="asp-slist" aria-label="Slots"></ul></div>' +
+    '<div class="asp-dpane" id="asp-p1" role="tabpanel" aria-labelledby="asp-t1" hidden><ol class="asp-alist" aria-label="Requests to Claude"></ol></div>' +
     '<div class="asp-dpane" id="asp-p2" role="tabpanel" aria-labelledby="asp-t2" hidden><div class="asp-lic" id="asp-lic">' +
-    '<div class="asp-lproj" data-r hidden><span class="asp-lb">License project</span><span class="asp-lnm"></span>' +
+    '<div class="asp-lproj" data-r hidden><span class="asp-lb">License project</span><button type="button" class="asp-info" data-tap data-tip="Envato asks for a project name when you download. Use the same one each time." aria-label="Envato asks for a project name when you download. Use the same one each time.">' + INFO + '</button><span class="asp-lnm"></span>' +
     '<input class="asp-lin" type="text" maxlength="80" spellcheck="false" autocomplete="off" aria-label="License project name" hidden>' +
     '<button type="button" class="asp-lib" data-lact="edit" aria-label="Edit the project name" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5l4 4M5 19l.9-3.6L16.2 5.1a1.9 1.9 0 0 1 2.7 0l.1.1a1.9 1.9 0 0 1 0 2.7L8.6 18.1z"/></svg></button>' +
-    '<button type="button" class="asp-lcopy" data-lact="copy" aria-label="Copy the project name" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.25"/><path d="M15.5 8.5V6.75a2.25 2.25 0 0 0-2.25-2.25h-6.5A2.25 2.25 0 0 0 4.5 6.75v6.5a2.25 2.25 0 0 0 2.25 2.25H8.5"/></svg><span>Copy</span></button></div>' +
-    '<p class="asp-lhint" data-r hidden>Envato asks for a project name when you download. Use the same one each time.</p>' +
+    '<button type="button" class="asp-lcopy" data-lact="copy" data-tip="Copy project name" aria-label="Copy the project name" disabled><svg class="asp-ck" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 12.5l4.25 4.25L18.5 7.5"/></svg><svg class="asp-cp" viewBox="0 0 24 24" aria-hidden="true"><rect x="8.5" y="8.5" width="11" height="11" rx="2.25"/><path d="M15.5 8.5V6.75a2.25 2.25 0 0 0-2.25-2.25h-6.5A2.25 2.25 0 0 0 4.5 6.75v6.5a2.25 2.25 0 0 0 2.25 2.25H8.5"/></svg></button></div>' +
     '<div class="asp-lwatch" data-r data-on="0" hidden><span class="asp-ldot" aria-hidden="true"></span><span class="asp-lwt"></span></div>' +
     '<ol class="asp-lic-list" aria-label="Images to license" hidden></ol>' +
     '<div class="asp-lnote" role="alert" hidden></div>' +
     '<div class="asp-lft" hidden><span class="asp-lmsg" role="status" hidden></span><button type="button" class="asp-lbb asp-lsec" data-lact="all">Open all</button><button type="button" class="asp-lbb asp-lpri" data-lact="next">Open next<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 16.5l9-9M9 7.5h7.5V15"/></svg></button></div>' +
     '<input type="file" class="asp-lfile" accept=".jpg,.jpeg,.png,.webp,.tif,.tiff,image/jpeg,image/png,image/webp,image/tiff" tabindex="-1" aria-hidden="true" hidden>' +
-    '<div class="asp-dempty asp-lic-empty" data-r hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="5.5"/><path d="M9.25 14.25L8 20.5l4-2.25 4 2.25-1.25-6.25"/><path d="M9.75 9.5l1.5 1.5 3-3"/></svg><p>Lock a slot to add it here. Each locked image gets a row with a button that opens it on Envato.</p></div></div></div>' +
+    '<div class="asp-dempty asp-lic-empty" data-r hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="5.5"/><path d="M9.25 14.25L8 20.5l4-2.25 4 2.25-1.25-6.25"/><path d="M9.75 9.5l1.5 1.5 3-3"/></svg><p>Lock a slot to add it here.</p></div></div></div>' +
     '</div></div></div>' +
-    '<button type="button" class="asp-fchip" hidden aria-label="Find options for this image"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>Find options</button>' +
+    '<button type="button" class="asp-fchip" hidden aria-label="Find options for this image" data-tip="Find options for this image"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg><span class="asp-ibl">Find options</span></button>' +
     '<div class="asp-fbox" hidden></div>' +
     '<div class="asp-corner" role="status" data-bad="0" hidden></div>' +
     '<div class="asp-sr" aria-live="polite"></div>' +
@@ -598,15 +612,16 @@
     e.puck.style.left = t.focus.x + '%'; e.puck.style.top = t.focus.y + '%';
     var pos = active === id && tool === 'position' && !compare && s.state === 'draft';
     e.el.classList.toggle('asp-locked', s.state !== 'draft');
-    e.el.classList.toggle('asp-pos', pos); e.hud.classList.toggle('asp-pos', pos);
+    e.el.classList.toggle('asp-pos', pos); e.hud.classList.toggle('asp-pos', pos); e.pvh.classList.toggle('asp-pos', pos);
+    e.pvh.hidden = s.state === 'licensed';
   }
   function syncBox(e) {
     if (e.kind !== 'img' || !e.el.isConnected) return;
     var st = { left: e.el.offsetLeft + 'px', top: e.el.offsetTop + 'px', width: e.el.offsetWidth + 'px', height: e.el.offsetHeight + 'px' };
-    Object.assign(e.mbox.style, st); Object.assign(e.hud.style, st);
+    Object.assign(e.mbox.style, st); Object.assign(e.hud.style, st); Object.assign(e.pvh.style, st);
   }
   function setCompare(e, on) {
-    [e.el, e.mbox, e.hud].forEach(function (n) { n.classList.toggle('asp-compare', on); });
+    [e.el, e.mbox, e.hud, e.pvh].forEach(function (n) { n.classList.toggle('asp-compare', on); });
   }
 
   /* ---------- the strip ---------- */
@@ -666,7 +681,9 @@
     return out;
   }
   var sws = function (label, k) { return '<div class="asp-sws" role="group" aria-label="' + label + '">' + swatches().map(function (w) { return '<button type="button" data-set="' + k + ':' + w[0] + '" data-sw="' + w[0] + '" aria-label="' + w[1] + '"></button>'; }).join('') + '</div>'; };
-  var foot = function (left, extra) { return '<div class="asp-foot" data-r>' + (extra || '') + '<span>' + (left || '') + '</span><button type="button" class="asp-tx" data-act="reset">Reset</button></div>'; };
+  var RST = '<button type="button" class="asp-ib asp-rst" data-act="reset" data-tip="Reset to defaults" aria-label="Reset"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12a7 7 0 1 0 2.2-5.1"/><path d="M5 4.5v3.4h3.4"/></svg><span class="asp-ibl" aria-hidden="true">Reset</span></button>';
+  var foot = function (extra) { return '<div class="asp-foot" data-r>' + (extra || '') + '<span></span>' + RST + '</div>'; };
+  var info = function (text) { return '<button type="button" class="asp-info" data-tap data-tip="' + text + '" aria-label="' + text + '">' + INFO + '</button>'; };
 
   var PANES = {
     images: function () {
@@ -676,27 +693,25 @@
         '<button type="button" class="asp-ib" data-act="next" aria-label="Next image">' + I.next + '</button></div></div>';
     },
     position: function () {
-      return '<div class="asp-g">' + rng('zoom', 'Zoom', 100, 300, 5) + rng('radius', 'Corner radius', 0, 48, 1) + '</div>' +
-        '<div class="asp-line" data-r><span class="asp-lb">Fit</span>' + seg('Fit', 'fit', [['cover', 'Fill'], ['contain', 'Fit']]) +
-        '<span class="asp-grow"></span><button type="button" class="asp-ib" data-set="flip:toggle" aria-label="Flip horizontally" title="Flip horizontally">' + I.flip + '</button></div>' +
-        foot('Drag the puck or click the image');
+      return '<div class="asp-g">' + rng('zoom', 'Zoom', 100, 300, 5) + rng('radius', 'Radius', 0, 48, 1) + '</div>' +
+        '<div class="asp-line" data-r>' + seg('Fit', 'fit', [['cover', 'Fill'], ['contain', 'Fit']]) +
+        '<span class="asp-grow"></span><button type="button" class="asp-ib" data-set="flip:toggle" aria-label="Flip horizontally" data-tip="Flip horizontally">' + I.flip + '</button>' + info('Drag the puck or click the image') + RST + '</div>';
     },
     colour: function () {
       return '<div class="asp-line" data-r><button type="button" class="asp-swi" role="switch" data-set="mono:toggle"><span>Black and white</span><span class="asp-trk" aria-hidden="true"></span></button></div>' +
         '<div class="asp-g">' + rng('sat', 'Saturation', 0, 200, 5) + rng('bright', 'Brightness', 50, 150, 1) + rng('contrast', 'Contrast', 50, 150, 1) + rng('warmth', 'Warmth', -100, 100, 5) + '</div>' +
-        '<div class="asp-line" data-r><span class="asp-lb">Tone</span>' + seg('Tone', 'tone', [['none', 'None'], ['tint', 'Tint'], ['duo', 'Duotone']]) + '</div>' +
-        '<div class="asp-sec" data-when="tint"><div class="asp-line"><span class="asp-lb">Colour</span>' + sws('Tint colour', 'tint') + '</div>' + rng('tintStrength', 'Strength', 0, 100, 5) + '</div>' +
-        '<div class="asp-sec" data-when="duo"><div class="asp-line"><span class="asp-lb">Shadows</span>' + sws('Shadows colour', 'duoS') + '</div><div class="asp-line"><span class="asp-lb">Highlights</span>' + sws('Highlights colour', 'duoH') + '</div></div>' +
-        foot();
+        '<div class="asp-line" data-r>' + seg('Tone', 'tone', [['none', 'None'], ['tint', 'Tint'], ['duo', 'Duotone']]) + '<span class="asp-grow"></span>' + RST + '</div>' +
+        '<div class="asp-sec" data-when="tint"><div class="asp-line">' + sws('Tint colour', 'tint') + '</div>' + rng('tintStrength', 'Strength', 0, 100, 5) + '</div>' +
+        '<div class="asp-sec" data-when="duo"><div class="asp-line"><span class="asp-lb">Shadows</span>' + sws('Shadows colour', 'duoS') + '</div><div class="asp-line"><span class="asp-lb">Highlights</span>' + sws('Highlights colour', 'duoH') + '</div></div>';
     },
     scrim: function () {
       var ticks = ''; [0, 90, 180, 270].forEach(function (a) { ticks += '<i style="transform:rotate(' + a + 'deg) translateY(-21px)"></i>'; });
       return '<div class="asp-scr"><div class="asp-dialw" data-r><div class="asp-dial" role="slider" tabindex="0" aria-label="Scrim direction, dark end" aria-valuemin="0" aria-valuemax="359">' + ticks + '<span class="asp-hand"></span></div><span class="asp-deg"></span></div>' +
         '<div class="asp-col">' + rng('scrimStrength', 'Strength', 0, 100, 5) + rng('scrimReach', 'Reach', 10, 100, 5) + '</div></div>' +
-        foot('', '<button type="button" class="asp-tx" data-act="scrimoff" aria-pressed="false">Off</button>');
+        foot('<button type="button" class="asp-tx" data-act="scrimoff" aria-pressed="false">Off</button>');
     },
     effects: function () {
-      return '<div class="asp-g" style="--c:3">' + rng('opacity', 'Opacity', 0, 100, 1) + rng('blur', 'Blur', 0, 20, 1) + rng('vignette', 'Vignette', 0, 100, 5) + '</div>' + foot();
+      return '<div class="asp-g asp-gr" style="--c:3">' + rng('opacity', 'Opacity', 0, 100, 1) + rng('blur', 'Blur', 0, 20, 1) + rng('vignette', 'Vignette', 0, 100, 5) + RST + '</div>';
     }
   };
   var FMT = { zoom: function (v) { return v + '%'; }, sat: function (v) { return v + '%'; }, bright: function (v) { return v + '%'; }, contrast: function (v) { return v + '%'; },
@@ -747,7 +762,7 @@
   var pane = function () { return expIn.firstElementChild; };
   function renderPane(name) {
     expIn.textContent = '';
-    var p = h('<div class="asp-pane" data-pane="' + name + '"><p class="asp-lockn" hidden>Locked. Unlock to edit.</p>' + PANES[name]() + '</div>');
+    var p = h('<div class="asp-pane" data-pane="' + name + '"><p class="asp-lockn" hidden>Locked</p>' + PANES[name]() + '</div>');
     expIn.appendChild(p);
     exp.setAttribute('aria-label', TOOL_NAMES[name]);
     if (name === 'images') buildThumbs();
@@ -1066,19 +1081,58 @@
   }
 
   /* ---------- events ---------- */
-  var tipTimer = 0, warmTimer = 0, warm = false, tipFor = null;
+  var tipTimer = 0, warmTimer = 0, warm = false, tipFor = null, lastPtr = 'mouse', escAt = 0;
+  var TIPSEL = '#asp-root [data-tip],.asp-pv[data-tip]';
+  var tipTarget = function (n) { return n && n.closest ? n.closest(TIPSEL) : null; };
+  /* one tooltip for the whole overlay: any [data-tip] inside the overlay, and the Preview mark on the page */
   function showTip(b) {
-    if (isPhone() || !matchMedia('(hover:hover)').matches || !b.dataset.tip) return;
+    if (!root || !b || !b.dataset.tip || !b.isConnected) return;
     tipFor = b;
+    tip.classList.toggle('asp-wrap', b.dataset.tip.length > 30);
+    tip.classList.toggle('asp-instant', warm || reduce.matches);
     tip.textContent = b.dataset.tip;
-    tip.classList.toggle('asp-wrap', b === env);
-    tip.classList.toggle('asp-instant', warm);
-    var r = b.getBoundingClientRect(), w = tip.offsetWidth, vw = document.documentElement.clientWidth;
-    tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - w / 2, vw - w - 8)) + 'px';
-    tip.style.top = (r.top - tip.offsetHeight - 8) + 'px';
+    var r = b.getBoundingClientRect(), w = tip.offsetWidth, th = tip.offsetHeight, vw = document.documentElement.clientWidth, vh = window.innerHeight;
+    var minL = drw.contains(b) ? 8 : Math.max(8, html.getBoundingClientRect().left + 8);   // never under the drawer
+    tip.style.left = Math.max(minL, Math.min(r.left + r.width / 2 - w / 2, vw - w - 8)) + 'px';
+    var top = r.top - th - 8;
+    if (top < 8) top = r.bottom + 8;
+    tip.style.top = Math.max(8, Math.min(top, vh - th - 8)) + 'px';
     tip.classList.add('asp-on'); warm = true;
   }
-  function hideTip() { clearTimeout(tipTimer); tip.classList.remove('asp-on'); tipFor = null; }
+  function hideTip() { clearTimeout(tipTimer); if (!tip) return; tip.classList.remove('asp-on'); tipFor = null; }
+  function wireTips() {
+    document.addEventListener('pointerover', function (ev) {
+      if (!root || ev.pointerType !== 'mouse') return;
+      var b = tipTarget(ev.target);
+      if (!b || b === tipFor) return;
+      clearTimeout(tipTimer); clearTimeout(warmTimer);
+      if (warm) showTip(b); else tipTimer = setTimeout(function () { showTip(b); }, 400);
+    });
+    document.addEventListener('pointerout', function (ev) {
+      if (!root || ev.pointerType !== 'mouse') return;
+      var b = tipTarget(ev.target);
+      if (!b || tipTarget(ev.relatedTarget) === b) return;
+      hideTip(); clearTimeout(warmTimer); warmTimer = setTimeout(function () { warm = false; }, 300);
+    });
+    document.addEventListener('pointerdown', function (ev) {
+      if (!root) return;
+      lastPtr = ev.pointerType || 'mouse';
+      var t = ev.target.closest ? ev.target.closest('[data-tap],.asp-pv') : null;
+      if (t && t === tipFor && lastPtr !== 'mouse') return;   // a tap on the open info mark toggles it in the click below
+      hideTip();
+    }, true);
+    document.addEventListener('click', function (ev) {
+      if (!root || !ev.target.closest) return;
+      var b = ev.target.closest('#asp-root [data-tap],.asp-pv[data-tip]');
+      if (!b || ev.detail === 0) return;
+      if (lastPtr === 'mouse') { if (!b.classList.contains('asp-pv')) showTip(b); return; }
+      if (tipFor === b && tip.classList.contains('asp-on')) hideTip(); else showTip(b);   // touch has no hover: a tap toggles
+    }, true);
+    document.addEventListener('focusin', function (ev) { var b = root && tipTarget(ev.target); if (b && b.matches(':focus-visible') && Date.now() - escAt > 150) showTip(b); });   // focus handed back by Escape stays quiet
+    document.addEventListener('focusout', function (ev) { if (root && tipTarget(ev.target) === tipFor) hideTip(); });
+    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { escAt = Date.now(); hideTip(); } });
+    addEventListener('scroll', hideTip, { passive: true, capture: true });
+  }
   var snapA = function (a) { a = ((Math.round(a) % 360) + 360) % 360; var ss = [0, 90, 180, 270, 360]; for (var i = 0; i < ss.length; i++) if (Math.abs(a - ss[i]) <= 4) return ss[i] % 360; return a; };
   var dialDrag = false;
   var dialAt = function (dial, ev) { var r = dial.getBoundingClientRect(); return snapA(Math.atan2(ev.clientX - (r.left + r.width / 2), -(ev.clientY - (r.top + r.height / 2))) * 180 / Math.PI); };
@@ -1111,13 +1165,7 @@
       if (m === undefined) return;
       ev.preventDefault(); setVal('scrimAngle', ((m % 360) + 360) % 360);
     });
-    row.querySelectorAll('[data-tip]').forEach(function (b) {
-      b.addEventListener('pointerenter', function (ev) { if (ev.pointerType !== 'mouse') return; clearTimeout(tipTimer); clearTimeout(warmTimer); if (warm) showTip(b); else tipTimer = setTimeout(function () { showTip(b); }, 400); });
-      b.addEventListener('pointerleave', function () { hideTip(); warmTimer = setTimeout(function () { warm = false; }, 300); });
-      b.addEventListener('focus', function () { if (b.matches(':focus-visible')) showTip(b); });
-      b.addEventListener('blur', hideTip);
-      b.addEventListener('pointerdown', hideTip);
-    });
+    wireTips();
     /* click outside closes */
     document.addEventListener('pointerdown', function (ev) {
       var t = ev.target;
@@ -1172,7 +1220,6 @@
     chip.addEventListener('click', function () { if (chipEl) openFind(chipEl); });
     addEventListener('scroll', function () { if (chipEl) { if (kbEl) showChip(chipEl); else hideChip(true); } if (fctx) placeBox(fctx.el); }, { passive: true, capture: true });
     addEventListener('resize', function () { Object.keys(E).forEach(function (id) { syncBox(E[id]); }); place(); hideTip(); if (fctx) placeBox(fctx.el); });
-    addEventListener('scroll', hideTip, { passive: true });
     mq.addEventListener('change', function () { if (active) close(false, true); if (fctx) closeFind(false, true); if (dOpen) closeDrawer(false); });
   }
   /* ---------- the slots panel ----------
@@ -1200,20 +1247,18 @@
     rail.setAttribute('aria-label', 'Asset slots: ' + n + (n === 1 ? ' slot' : ' slots') + (licDone() ? ', all licensed' : lic ? ', ' + lic + ' to license' : '') + '. ' + (listening ? 'Claude is listening' : 'Not listening') + '. ' + (dOpen ? 'Close' : 'Open') + ' the panel');
   }
   function paintCounts() {
-    var n = Object.keys(slots).length, lic = toLicense(), word = n + (n === 1 ? ' slot' : ' slots');
+    var n = Object.keys(slots).length, lic = toLicense();
     q('.asp-rail-n').textContent = String(n);
     var done = licDone(), rl = q('.asp-rail-l'); rl.textContent = done ? '\u2713' : String(lic); rl.hidden = !lic && !done; rl.dataset.done = done ? '1' : '0';
     q('[data-n="slots"]').textContent = String(n);
     var ln = q('[data-n="lic"]'); ln.textContent = done ? 'Done' : String(lic); ln.className = 'asp-tn' + (done ? ' asp-ok' : lic ? ' asp-gold' : '');
-    q('.asp-dct').textContent = word + (done ? ', all licensed' : lic ? ', ' + lic + ' to license' : '');
-    q('.asp-pcap-n').textContent = word;
     railLabel();
   }
   /* The Slots list: one keyed row per slot, updated in place, so a change never drops the focus or reloads a thumbnail */
   function buildRow(id) {
     var li = mk('li'), b = mk('button', 'asp-srow'), sm = mk('span', 'asp-sm'), mt = mk('span', 'asp-smeta');
     li.dataset.id = id; li.setAttribute('data-r', ''); b.type = 'button'; b.dataset.slot = id;
-    mt.appendChild(mk('span', 'asp-sc'));
+    var sc0 = mk('span', 'asp-sc'); sc0.setAttribute('role', 'img'); mt.appendChild(sc0);
     sm.appendChild(mk('span', 'asp-spl')); sm.appendChild(mk('span', 'asp-sti')); sm.appendChild(mt);
     b.appendChild(mk('span', 'asp-sth')); b.appendChild(sm); b.appendChild(h(I.chev));
     li.appendChild(b);
@@ -1229,17 +1274,23 @@
       img.style.objectPosition = o; img.style.transformOrigin = o; img.style.transform = 'scale(' + pickv(cr.zoom, 1) + ')';
     } else if (img) img.remove();
     q('.asp-spl', li).textContent = s.where || id;
-    var ti = q('.asp-sti', li); ti.textContent = c ? c.title : 'No images yet'; ti.title = c ? c.title : '';
+    var ti = q('.asp-sti', li); ti.textContent = c ? c.title : 'No images yet'; if (c) ti.dataset.tip = c.title; else delete ti.dataset.tip;
     var w = STATE_CHIP[s.state] || [s.state, ''], old = q('.asp-chp', mt);
     if (!old || old.dataset.w !== w[0]) {
       var nc = chipNode(w[0], w[1], s.state === 'licensed' ? I.check : '');
       if (old) mt.replaceChild(nc, old); else mt.insertBefore(nc, mt.firstChild);
     }
     var n = s.candidates.length;
-    q('.asp-sc', li).textContent = n + (n === 1 ? ' candidate' : ' candidates');
+    var sc = q('.asp-sc', li);
+    if (sc.dataset.n !== String(n)) {
+      var cw = n + (n === 1 ? ' candidate' : ' candidates');
+      sc.dataset.n = String(n); sc.textContent = ''; sc.appendChild(h(I.images)); sc.appendChild(document.createTextNode(String(n)));
+      sc.setAttribute('aria-label', cw); sc.dataset.tip = cw;
+    }
     var here = !!E[id] || (s.state === 'licensed' && !!pageEl(id));
     b.disabled = !here;
-    b.title = here ? id : id + ': not on this page';
+    b.dataset.tip = here ? id : id + ': not on this page';
+    if (here) b.removeAttribute('aria-description'); else b.setAttribute('aria-description', 'Not on this page');
     b.setAttribute('aria-current', String(active === id));
   }
   function renderSlotRows() {
@@ -1284,7 +1335,7 @@
     if (st === 'opened' && !r.file && licAge(r) >= NOTFOUND_AFTER) st = 'notfound';
     if (lic.busy[id]) line = 'Sending the file';
     else if (lic.err[id]) { line = lic.err[id]; warn = true; }
-    else if (st === 'placed') line = lic.msg[id] || 'Swapped in';
+    else if (st === 'placed') line = lic.msg[id] || '';
     else if (r.problem) { line = r.problem; warn = true; }
     else if (st === 'downloaded') line = 'Found in ' + folderName();
     else if (st === 'notfound') { line = lic.watching ? 'Not found in ' + folderName() : 'Not swapped in yet'; warn = true; }
@@ -1312,7 +1363,7 @@
       img.style.objectPosition = o; img.style.transformOrigin = o; img.style.transform = 'scale(' + pickv(cr.zoom, 1) + ')';
     } else if (img) img.remove();
     q('.asp-lpl', li).textContent = s.where || id;
-    var ti = q('.asp-lti', li); ti.textContent = c ? c.title : 'No image chosen'; ti.title = c ? c.title : '';
+    var ti = q('.asp-lti', li); ti.textContent = c ? c.title : 'No image chosen'; if (c) ti.dataset.tip = c.title; else delete ti.dataset.tip;
     q('code', li).textContent = c ? c.id : '';
     var changed = chp.dataset.st !== v.st;
     li.dataset.st = v.st; chp.dataset.st = v.st;
@@ -1359,15 +1410,15 @@
     var run = function () {
       lic.sig = sig;
       L.empty.hidden = show || !(lic.loaded || lic.failed);
-      q('p', L.empty).textContent = lic.failed && !lic.loaded ? 'The helper did not answer, so the list cannot be read yet.' : 'Lock a slot to add it here. Each locked image gets a row with a button that opens it on Envato.';
-      L.proj.hidden = L.hint.hidden = L.list.hidden = !show;
+      q('p', L.empty).textContent = lic.failed && !lic.loaded ? 'The helper did not answer, so the list cannot be read yet.' : 'Lock a slot to add it here.';
+      L.proj.hidden = L.list.hidden = !show;
       L.watch.hidden = !show || done;
       L.watch.dataset.on = lic.watching && !lic.problem ? '1' : '0';
-      L.wt.textContent = lic.problem ? lic.problem : lic.watching ? 'Watching ' + folderName() + ' for these files' : 'Not watching for downloads. Start the helper with --watch, or choose each file.';
+      L.wt.textContent = lic.problem ? lic.problem : lic.watching ? 'Watching ' + folderName() : 'Not watching for downloads. Start the helper with --watch, or choose each file.';
       L.note.hidden = !lic.noteText; if (lic.noteText) L.note.textContent = lic.noteText;
       L.ft.hidden = !show;
       L.msg.hidden = !done;
-      if (done) L.msg.textContent = 'All ' + ids.length + ' in place. The site can be built.';
+      if (done) { L.msg.textContent = 'All ' + ids.length + ' in place'; L.msg.dataset.tip = 'The site can be built.'; L.msg.dataset.tap = ''; L.msg.setAttribute('aria-description', 'The site can be built.'); }
       L.all.hidden = L.next.hidden = done;
       var ready = ids.filter(function (id) { return licView(id).st === 'ready'; }).length;
       L.all.disabled = L.next.disabled = !ready;
@@ -1438,7 +1489,7 @@
     var im = new Image();
     im.onload = function () {
       licTry[id] = 'ok'; licUrl[id] = url;
-      lic.msg[id] = E[id] || pageEl(id) ? 'Swapped in on the page' : 'Swapped in';
+      lic.msg[id] = '';
       var e = E[id];
       if (e) {
         draw(id);
@@ -1448,7 +1499,7 @@
     };
     im.onerror = function () {
       licTry[id] = 'no';
-      lic.msg[id] = E[id] || pageEl(id) ? 'Swapped in. The site will show it after a restart or reload.' : 'Swapped in';
+      lic.msg[id] = E[id] || pageEl(id) ? 'Reload or restart the site to see it' : '';
       renderLicense();
     };
     im.src = url;
@@ -1496,13 +1547,13 @@
     else if (licEls.root.contains(document.activeElement) || document.activeElement === document.body) licEls.edit.focus({ preventScroll: true });
   }
   function licCopy() {
-    var b = licEls.copy, lab = q('span', b);
+    var b = licEls.copy;
     copyText(lic.project);
-    b.dataset.done = '1'; lab.textContent = 'Copied';
-    if (!reduce.matches) lab.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
+    b.dataset.done = '1'; b.dataset.tip = 'Copied'; if (tipFor === b) tip.textContent = 'Copied';
+    if (!reduce.matches) q('.asp-ck', b).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
     sr.textContent = 'Copied: ' + lic.project;
     clearTimeout(licCopyT);
-    licCopyT = setTimeout(function () { b.dataset.done = '0'; lab.textContent = 'Copy'; }, 1600);
+    licCopyT = setTimeout(function () { b.dataset.done = '0'; b.dataset.tip = 'Copy project name'; if (tipFor === b) tip.textContent = b.dataset.tip; }, 1600);
   }
   function licSend(id, file) {
     var ext = (/\.[A-Za-z0-9]+$/.exec(file.name) || [''])[0].toLowerCase();
@@ -1518,7 +1569,7 @@
   function buildLicense() {
     var L = licEls = { root: q('#asp-lic') };
     L.proj = q('.asp-lproj', L.root); L.nm = q('.asp-lnm', L.root); L.inp = q('.asp-lin', L.root); L.edit = q('[data-lact="edit"]', L.root); L.copy = q('[data-lact="copy"]', L.root);
-    L.hint = q('.asp-lhint', L.root); L.watch = q('.asp-lwatch', L.root); L.wt = q('.asp-lwt', L.root); L.list = q('.asp-lic-list', L.root); L.note = q('.asp-lnote', L.root);
+    L.watch = q('.asp-lwatch', L.root); L.wt = q('.asp-lwt', L.root); L.list = q('.asp-lic-list', L.root); L.note = q('.asp-lnote', L.root);
     L.ft = q('.asp-lft', L.root); L.msg = q('.asp-lmsg', L.root); L.all = q('[data-lact="all"]', L.root); L.next = q('[data-lact="next"]', L.root);
     L.file = q('.asp-lfile', L.root); L.empty = q('.asp-lic-empty', L.root);
     L.root.addEventListener('click', function (ev) {
@@ -1540,6 +1591,7 @@
   }
 
   /* the Activity list: the request log, as rows */
+  function searched() { var i = h(I.search); i.setAttribute('role', 'img'); i.setAttribute('aria-label', 'Claude searched'); i.removeAttribute('aria-hidden'); return i; }
   function renderLog() {
     if (!alertUl) return;
     var items = reqs.map(function (r) {
@@ -1562,8 +1614,8 @@
       var cn = chipNode(it.label, it.k, ''); if (it.busy) cn.insertBefore(mk('span', 'asp-pd'), cn.firstChild);
       top.appendChild(cn);
       li.appendChild(top);
-      li.appendChild(mk('p', 'asp-arb', it.brief || '(no brief: decided from the page)'));
-      if (it.q) { var qn = mk('p', 'asp-arq'); qn.appendChild(h(I.search)); var sp = mk('span', '', 'Claude searched: '); sp.appendChild(mk('b', '', it.q)); qn.appendChild(sp); li.appendChild(qn); }
+      li.appendChild(mk('p', 'asp-arb', it.brief || '(from page)'));
+      if (it.q) { var qn = mk('p', 'asp-arq'); qn.appendChild(searched()); qn.appendChild(mk('b', '', it.q)); li.appendChild(qn); }
       if (it.err) li.appendChild(mk('p', 'asp-arq asp-err', it.err));
       alertUl.appendChild(li);
     });
@@ -1741,6 +1793,7 @@
 
   /* ---------- live link: find options, find more, the request log ---------- */
   I.search = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/></svg>';
+  I.images = '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.5"/><path d="M20.5 15l-4.25-4.25L8.5 18.5"/></svg>';
   I.send = '<svg viewBox="0 0 24 24"><path d="M12 18.5v-13M6.5 11L12 5.5l5.5 5.5"/></svg>';
   I.x = '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>';
   I.check = '<svg viewBox="0 0 24 24"><path d="M5.5 12.5l4.25 4.25L18.5 7.5"/></svg>';
@@ -1765,9 +1818,9 @@
   function syncConn() {
     var text = listening ? 'Connected to your Claude session' : 'Claude session not listening: requests are copied instead';
     root.dataset.conn = listening ? 'on' : 'off';
-    root.querySelectorAll('.asp-conn').forEach(function (d) { d.setAttribute('title', text); d.setAttribute('aria-label', text); });
-    var dc = q('.asp-dconn');
-    dc.title = text; q('.asp-dconn-t', dc).textContent = listening ? 'Claude is listening' : 'Not listening: requests are copied';
+    root.querySelectorAll('.asp-conn').forEach(function (d) { d.dataset.tip = text; d.setAttribute('aria-label', text); });
+    var dc = q('.asp-dconn'), full = listening ? 'Claude is listening' : 'Not listening: requests are copied';
+    dc.dataset.tip = full; dc.setAttribute('aria-label', full); q('.asp-dconn-t', dc).textContent = listening ? 'Listening' : 'Offline';
     railLabel();
   }
   function refreshListener() {
@@ -1849,7 +1902,7 @@
 
   /* hovering any image that is not a slot: a dashed outline and a Find options chip */
   function candidate(el) {
-    if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement || el.closest('[data-envato-slot],.asp-slot,.asp-mbox,.asp-hud')) return null;
+    if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement || el.closest('[data-envato-slot],.asp-slot,.asp-mbox,.asp-hud,.asp-pvh')) return null;
     var url = el.tagName === 'IMG' ? (el.currentSrc || el.getAttribute('src') || '') : bgUrl(el);
     if (el.tagName !== 'IMG' && !/url\(/.test(getComputedStyle(el).backgroundImage || '')) return null;
     if (!url || /\.svg(\?|#|$)/i.test(url) || /^data:image\/svg/i.test(url)) return null;
@@ -1965,12 +2018,12 @@
       n = h('<div class="asp-fld"><span class="asp-conn" role="img"></span><input class="asp-in" id="asp-in" type="text" enterkeyhint="send" autocomplete="off" spellcheck="false" maxlength="300"><button type="button" class="asp-send" data-act="send" aria-label="Send to Claude">' + I.send + '</button></div>');
       inp = n.querySelector('.asp-in');
       inp.value = c.draft; inp.dataset.ph = c.ph; inp.placeholder = c.ph;
-      if (!find) inp.setAttribute('aria-label', 'Find more: describe what you want');
+      inp.setAttribute('aria-label', find ? 'What should this image show?' : 'Find more: describe what you want');
       inp.addEventListener('input', function () { c.draft = inp.value; });
       return n;
     }
     if (c.fr === 'note') {
-      n = h('<div class="asp-qn">' + I.search + '<span>Claude searched: <b></b></span></div>');
+      n = h('<div class="asp-qn"><span><b></b></span></div>'); n.insertBefore(searched(), n.firstChild);
       n.querySelector('b').textContent = c.lastQ || 'from the page text';
       return n;
     }
@@ -2020,9 +2073,8 @@
     if (!fctx) return;
     var c = fctx.c, idle = c.fr === 'field';
     expIn.textContent = '';
-    var p = h('<div class="asp-pane" data-pane="find"><label class="asp-flb" for="asp-in" data-r>What should this image show?</label><div class="asp-fr asp-fr0" data-r></div>' +
-      '<p class="asp-mut" data-r>Claude reads the page around this image and searches Envato.</p>' +
-      '<div class="asp-line asp-typ" data-r><span class="asp-lb">Type</span><div class="asp-seg" role="group" aria-label="Type"></div></div></div>');
+    var p = h('<div class="asp-pane" data-pane="find"><div class="asp-fr asp-fr0" data-r></div>' +
+      '<div class="asp-line asp-typ" data-r><div class="asp-seg" role="group" aria-label="Type"></div><span class="asp-grow"></span>' + info('Claude reads the page around this image and searches Envato.') + '</div></div>');
     var seg = p.querySelector('.asp-seg');
     TYPES.forEach(function (t) {
       var b = document.createElement('button'); b.type = 'button'; b.dataset.type = t[0]; b.textContent = t[1]; b.setAttribute('aria-pressed', String(c.type === t[0])); seg.appendChild(b);
@@ -2090,7 +2142,7 @@
     var ib = q('[data-tool="images"]', row), b = q('.asp-badge', ib), n = ms(active).fresh, show = n > 0 && tool !== 'images';
     ib.setAttribute('aria-label', show ? 'Images, ' + n + ' new' : 'Images');
     if (!show) { b.hidden = true; return; }
-    b.textContent = n + ' new';
+    b.textContent = String(n);
     b.hidden = false;
   }
 
@@ -2198,7 +2250,7 @@
         if (!active) { open(id, false); setTimeout(place, 60); }
       } else if (Date.now() > w.until) {
         delete awaiting[id];
-        w.c.fr = 'failed'; w.c.msg = 'Slot ' + id + ' was filled, but the page has not marked this image yet';
+        w.c.fr = 'failed'; w.c.msg = 'Filled; page not marked yet';
         refreshView(w.c);
       }
     });
@@ -2222,19 +2274,25 @@
     var puck = document.createElement('span'); puck.className = 'asp-puck';
     var orig = document.createElement('span'); orig.className = 'asp-orig'; orig.textContent = 'Original';
     hud.appendChild(puck); hud.appendChild(orig);
+    var pvh = document.createElement('div'); pvh.className = 'asp-pvh';
+    var pv = document.createElement('span'); pv.className = 'asp-pv'; pv.textContent = 'Preview'; pv.setAttribute('role', 'img');
+    pv.setAttribute('aria-label', 'Preview: ' + PV_TEXT); pv.dataset.tip = PV_TEXT;
+    pvh.appendChild(pv);
+    pv.addEventListener('click', function () { if (lastPtr === 'mouse' && active !== id) open(id, false); });
+    e.pvh = pvh;
     e.mbox = mbox; e.hud = hud; e.img = img; e.puck = puck;
     e.warm = mbox.querySelector('.asp-warm'); e.tint = mbox.querySelector('.asp-tint'); e.scrim = mbox.querySelector('.asp-scrim'); e.vig = mbox.querySelector('.asp-vig');
     el.classList.add('asp-slot');
     if (kind === 'img') {
       el.style.opacity = '0';     // the page's own image stays as the click target and keeps the layout
-      el.parentNode.insertBefore(mbox, el); el.parentNode.insertBefore(hud, el.nextSibling);
+      el.parentNode.insertBefore(mbox, el); el.parentNode.insertBefore(hud, el.nextSibling); el.parentNode.insertBefore(pvh, hud.nextSibling);
       if (window.ResizeObserver) new ResizeObserver(function () { syncBox(e); }).observe(el);
       syncBox(e);
     } else {
       if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
       el.classList.add('asp-bgk');
       el.style.backgroundImage = 'none';
-      el.insertBefore(mbox, el.firstChild); el.appendChild(hud);
+      el.insertBefore(mbox, el.firstChild); el.appendChild(hud); el.appendChild(pvh);
     }
     E[id] = e;
     makeDuo(id);
@@ -2243,6 +2301,7 @@
     if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', 'Image slot ' + id + '. Press Enter to edit.');
     el.addEventListener('click', function (ev) {
       if (ev.target.closest('a,button,input,select,textarea')) return;
+      if (ev.target.closest('.asp-pv') && lastPtr !== 'mouse') return;
       if (active !== id) open(id, false);
     });
     el.addEventListener('keydown', function (ev) {
@@ -2268,7 +2327,7 @@
   function scan() {
     Object.keys(E).forEach(function (id) {   // a slot whose element left the page (client navigation)
       var e = E[id];
-      if (!e.el.isConnected) { if (active === id) close(false, true); e.mbox.remove(); e.hud.remove(); delete E[id]; seen.delete(e.el); }
+      if (!e.el.isConnected) { if (active === id) close(false, true); e.mbox.remove(); e.hud.remove(); e.pvh.remove(); delete E[id]; seen.delete(e.el); }
     });
     var fresh = 0;
     document.querySelectorAll('[data-envato-slot]').forEach(function (el) { if (!seen.has(el)) { attach(el); fresh++; } });

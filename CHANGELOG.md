@@ -10,14 +10,46 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 ## 0.12.0 (2026-12-14)
 
 This release makes asset slots a tool you can run a whole site through. Any image on a page can become a
-slot, requests go straight from the page to your Claude session, searches follow the site's style, a side
-panel lists every slot, and the License tab takes the chosen images through licensing in one pass.
+slot, requests go straight from the page to your Claude session, searches follow the site's style and hold
+one look across its images, a side panel lists every slot, the License tab takes the chosen images through
+licensing in one pass, and the interface carries far less small text.
 
 Things to know before you update:
 
 - The slots pill at the bottom left is replaced by a tab on the left edge of the page.
 - Lock now freezes a slot's position and look as well as its image.
 - Start the helper with `slots.py serve --watch` if you want downloads swapped in for you.
+- Set a look for illustrations (`slots.py style --look illustration ...`): without one, most results carry no
+  style signal.
+
+### Added: keep one visual style across a site (#102, #105)
+
+- The style note can hold a look for photos and one for illustrations: a medium (flat vector, isometric), a few
+  words and the search filters to use. Set it with `slots.py style --look`. Real searches showed that without a
+  look most illustration titles carry no style at all, so Claude proposes one at setup.
+- `slots.py query "scene" --type illustration` gives up to 3 wordings within the 60 character search limit, with
+  the look and filters added (the site-wide aim is left out when the type has its own look). `--pack` adds a
+  wording with `part_of_pack`, which narrows results to one or two large libraries.
+- Once you lock an image, results by the same author that also show the locked style words come first, then
+  style matches by other authors, then the same author alone, then the rest. Each is marked with why. Ranking
+  happens before the 60 candidate limit. `fill` says how many are by a locked author; `--no-rank` turns it off.
+- Still no looking at the images: style comes from titles, authors, filters and your choices only. The search
+  guide explains the method, its limits and what 280 real results showed.
+### Changed: a cleaner asset slots interface (#101, #103)
+
+- Less small text. The slot count shows once (on the tabs and the tab on the left edge), not three times. Labels that
+  repeated their own options are gone ("Fit", "Tone", "Colour", "Type"), "Corner radius" is "Radius", and the
+  connection line is a dot with "Listening" or "Offline". Activity shows the query alone beside a search icon.
+- Helper sentences moved to a tooltip on a small info mark: the Position hint, the Find options sentence and the
+  Envato project name hint. Reset, Copy and the Find options chip on a page image are icons with a tooltip and keep
+  their names for screen readers. On a touch screen a tap on an info mark shows it; Reset and Find options keep their
+  words on a phone.
+- One tooltip for the whole overlay: it shows on hover and on keyboard focus for any control, stays in the window
+  and clear of the panel, and closes on Escape, scroll or moving away.
+- A small "Preview" mark stays on the corner of every watermarked preview, on desktop and phone, so the terms are
+  visible without a hover. A licensed slot has none.
+- Shorter status lines: "Locked", "Filled; page not marked yet", "All N in place" (the rest is a tooltip),
+  "Watching <folder>". Warnings, errors and the pop-up help are unchanged.
 
 ### Added: license every chosen image in one pass (#83, #89)
 
@@ -96,13 +128,10 @@ Things to know before you update:
   for an image taller than the window, the strip's bottom is 16 px above the window's bottom), and again
   whenever a drawer opens or grows.
 
-### Changed
+### Fixed
 
 - Lock now freezes the image's position and look as well as the choice of image. The overlay disables
   every control and the helper refuses changes to a locked or accepted slot (unless the request unlocks it).
-
-### Fixed
-
 - A new slot named from a heading with an apostrophe no longer gets a stray hyphen ("wasn't" gives `wasnt`,
   not `wasn-t`), and the hint under the license project name lines up with the box above it (#96, #97).
 - A long slot name now ends on a whole word ("Asset managers and investment firms" gives
