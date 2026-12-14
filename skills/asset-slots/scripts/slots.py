@@ -2503,7 +2503,7 @@ def serve(path, port, origins, idle, clock=time.time, swap=None, watch=False, po
                         data = load(path)
                 except SlotError as exc:
                     return self.send(500, {"ok": False, "error": str(exc)})
-                return self.send(200, data)
+                return self.send(200, with_history(data, qdir))
             self.send(404, {"ok": False, "error": "not found"})
 
         do_HEAD = do_GET
@@ -2648,6 +2648,42 @@ def cmd_wait(a):
             raise SlotError(f"no helper on port {a.port}: start `slots.py serve` first ({exc})")
 
 
+def history_from_queue(qdir, sid, slot, skip=None):
+    """The search history of a slot made before histories were kept: its answered requests in the request log,
+    newest first. Read only: a problem gives an empty list, never an error."""
+    try:
+        items = read_queue(qdir)
+    except (SlotError, OSError):
+        return []
+    out = []
+    for r in items:
+        if not isinstance(r, dict) or r.get("state") != "done" or r.get("slot") != sid or r.get("id") == skip:
+            continue
+        when, added = r.get("created"), r.get("added")
+        if not isinstance(when, str) or not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", when):
+            continue
+        if isinstance(added, bool) or not isinstance(added, int) or not 0 <= added <= MAX_CANDIDATES:
+            added = 0
+        st = r.get("style")
+        out.append({"query": str(r.get("query") or "")[:300], "added": added, "when": when,
+                    "kind": r.get("type") if r.get("type") in KIND3 else kind_of(slot.get("type")),
+                    "style": st if st is None or (isinstance(st, str) and 0 < len(st) <= 60) else None,
+                    "action": r.get("action") if r.get("action") in REQ_ACTIONS else "find",
+                    "brief": str(r.get("brief") or "")[:MAX_BRIEF]})
+    out.reverse()
+    return out[:MAX_SEARCHES]
+
+
+def with_history(data, qdir):
+    """The slot file as the page reads it: a slot with no search history of its own shows the one its requests left."""
+    for sid, slot in data["slots"].items():
+        if "searches" not in slot:
+            past = history_from_queue(qdir, sid, slot)
+            if past:
+                slot["searches"] = past
+    return data
+
+
 def note_search(path, req, fields):
     """Add this answered request to the slot's search history (newest first, MAX_SEARCHES kept)."""
     data = load(path)
@@ -2662,7 +2698,7 @@ def note_search(path, req, fields):
     slot["searches"] = ([{"query": fields["query"], "added": fields["added"], "when": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                           "kind": kind, "style": st, "action": req.get("action") if req.get("action") in REQ_ACTIONS else "find",
                           "brief": str(req.get("brief") or "")[:MAX_BRIEF]}]
-                        + slot.get("searches", []))[:MAX_SEARCHES]
+                        + (slot["searches"] if "searches" in slot else history_from_queue(queue_dir(path), fields["slot"], slot, req.get("id"))))[:MAX_SEARCHES]
     save(path, data)
 
 

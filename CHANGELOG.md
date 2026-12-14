@@ -16,6 +16,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
   the last search's brief, never the Envato query. `slots.py done` stores each search's `brief`.
 - Opening Search near the edge of the window no longer pushes the strip past it: the strip's left edge now eases with
   its width. The first Search open waits briefly for the styles, so the drawer eases once instead of twice.
+- An image made before this version shows the searches its earlier requests made, from the request log, and its brief
+  field starts from the last of them.
 
 ### Added: the Search tool, the interface, part A (#114)
 

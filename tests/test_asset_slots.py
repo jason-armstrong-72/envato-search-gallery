@@ -1383,6 +1383,38 @@ class SearchTool(LiveLink):
     def done(self, rid, added=3, query="calm office"):
         return self.cli("done", rid, "--added", str(added), "--query", query, "--slot", "hero")
 
+    def old_log(self):
+        """A request log from before histories were kept: two answered requests for hero, one for another slot."""
+        q = slots.queue_dir(self.file)
+        q.mkdir(parents=True, exist_ok=True)
+        log = [{"id": "a" * 12, "created": "2026-12-13T14:52:35Z", "action": "find", "type": "photo", "brief": "a workspace",
+                "state": "done", "slot": "hero", "added": 14, "query": "private modern office workspace"},
+               {"id": "b" * 12, "created": "2026-12-13T15:04:18Z", "action": "more", "type": "photo", "brief": "warmer please",
+                "state": "done", "slot": "hero", "added": 6, "query": "warm office workspace"},
+               {"id": "c" * 12, "created": "2026-12-13T15:05:00Z", "action": "more", "type": "photo", "brief": "other",
+                "state": "done", "slot": "elsewhere", "added": 2, "query": "x"},
+               {"id": "d" * 12, "created": "2026-12-13T15:06:00Z", "action": "more", "type": "photo", "brief": "dropped",
+                "state": "cancelled", "slot": "hero"}]
+        (q / "requests.json").write_text(json.dumps(log))
+
+    def test_old_slots_show_the_history_their_requests_left(self):
+        self.old_log()
+        before = self.file.read_bytes()
+        code, data = self.get("/slots.json")
+        s = data["slots"]["hero"]["searches"]
+        self.assertEqual([(e["brief"], e["query"], e["added"], e["action"]) for e in s],
+                         [("warmer please", "warm office workspace", 6, "more"), ("a workspace", "private modern office workspace", 14, "find")])
+        self.assertEqual(self.file.read_bytes(), before)                      # read only: the slot file is not rewritten
+        slots.check_searches("hero", s)
+
+    def test_first_new_search_keeps_the_old_history(self):
+        self.old_log()
+        code, j = self.post_req(brief="calmer", style="cand")
+        code, out, err = self.done(j["request"]["id"], added=4, query="calm office")
+        self.assertEqual(code, 0, err)
+        s = self.data()["slots"]["hero"]["searches"]
+        self.assertEqual([e["brief"] for e in s], ["calmer", "warmer please", "a workspace"])
+
     def test_done_records_search_history_capped_at_20(self):
         self.assertNotIn("searches", self.data()["slots"]["hero"])
         for n in range(22):

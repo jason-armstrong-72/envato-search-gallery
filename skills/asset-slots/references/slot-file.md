@@ -30,7 +30,9 @@
   absent means not kept.
 - `searches` (per slot, optional, written by `slots.py done`): the slot's search history, newest first, at most 20
   entries of `{"query", "added", "when" (UTC), "kind", "style" (an id, `"none"` or null), "action" (find, more or like), "brief" (the request's brief, may be empty; older entries lack it)}`.
-  A cancelled request records nothing. Files without it load as before.
+  A cancelled request records nothing. Files without it load as before. For a slot with no `searches` yet, the page
+  is shown the history its answered requests left in the request log (`/slots.json` adds it; the file is not rewritten),
+  and the first new search keeps those entries under it.
 - `type` and `style` (per slot) can also be set from the page with `POST /api/slots/<id>`: `type` is photo,
   illustration or infographic; `style` is a style id of the slot's kind, `"none"`, or null to follow the default.
   A locked, accepted or licensed slot refuses both; a style of another kind is refused; changing the kind drops a
