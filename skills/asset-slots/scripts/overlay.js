@@ -324,6 +324,13 @@
     '#asp-root .asp-leg u{width:12px;height:0;border-top:1px dotted var(--ink2)}',
     '#asp-root .asp-slen{font-variant-numeric:tabular-nums}',
     '#asp-root .asp-swarn{margin-top:6px;color:var(--warn);font-size:11px}',
+    '#asp-root .asp-crit{display:contents}',
+    '#asp-root .asp-pills{display:flex;flex-wrap:wrap;gap:6px;min-width:0}',
+    '#asp-root .asp-pill{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;background:transparent;box-shadow:inset 0 0 0 1px rgba(238,241,245,.2);color:var(--ink2);font-size:12px;font-weight:500;white-space:nowrap;transition:background-color 120ms ease,color 120ms ease,box-shadow 120ms ease}',
+    '#asp-root .asp-pill[aria-pressed="true"]{background:rgba(238,241,245,.16);box-shadow:inset 0 0 0 1px rgba(238,241,245,.4);color:#fff}',
+    '#asp-root .asp-pill:disabled{opacity:.4}',
+    '#asp-root .asp-cnote{padding-top:5px;color:var(--mute);line-height:16px}',
+    '@media (hover:hover) and (pointer:fine){#asp-root .asp-pill:hover:not([aria-pressed="true"]):not(:disabled){color:#fff}}',
     '#asp-root .asp-sside{display:flex;flex-direction:column;gap:8px;padding-left:20px;border-left:1px solid var(--hair);min-width:0}',
     '#asp-root .asp-sside .asp-btn{width:100%;height:32px}',
     '#asp-root .asp-sside .asp-btn[hidden]{display:none}',
@@ -781,6 +788,7 @@
         '<label class="asp-sl" for="asp-ssel">Style</label><div data-r><div class="asp-line"><select class="asp-sel" id="asp-ssel"></select><span class="asp-avoid"></span></div><div class="asp-chips"></div></div>' +
         '<span class="asp-sl asp-c">Searching for</span><div class="asp-qbox" data-r><div class="asp-qtx" aria-live="polite"></div><div class="asp-meter"><i></i></div>' +
         '<div class="asp-leg"><span><em></em>Yours</span><span><u></u>From the style</span><span class="asp-grow"></span><span class="asp-slen"></span></div><div class="asp-swarn" hidden></div></div>' +
+        '<div class="asp-crit"></div>' +
         '</div><div class="asp-sside"><div class="asp-sst" data-r hidden></div>' +
         '<button type="button" class="asp-btn asp-pri" data-act="send" id="asp-sgo" data-r>' + I.search + 'Search again</button>' +
         '<p class="asp-snote">The assistant runs the search and adds what it finds to this image.</p></div></div>';
@@ -2442,7 +2450,7 @@
   var TIP_KIND = 'Kind decides which styles apply. A photo, an illustration and an infographic are searched differently.';
   var SEARCH = { styles: null, loading: null };
   var SS = {};                       // slot id -> {brief, view, key, seq, t}
-  var ss = function (id) { return SS[id] || (SS[id] = { brief: null, view: null, key: '', seq: 0, t: 0 }); };
+  var ss = function (id) { return SS[id] || (SS[id] = { brief: null, view: null, key: '', seq: 0, t: 0, ck: '', touched: {}, sort: null }); };
   function loadStyles() {
     if (SEARCH.styles) return Promise.resolve(SEARCH.styles);
     return SEARCH.loading || (SEARCH.loading = api('GET', '/api/styles').then(function (j) { SEARCH.styles = j; return j; }, function (e) { SEARCH.loading = null; throw e; }));
@@ -2459,9 +2467,77 @@
   function searchBody() {
     var id = active, st = ss(id), b = (st.brief || '').trim();
     if (b.length > briefMax()) return null;
-    var body = { action: 'more', type: slotType(id), brief: b, slot: id, style: styleFor(id) };
-    if (st.view && st.view.sort) body.sort = st.view.sort;
+    var body = { action: 'more', type: slotType(id), brief: b, slot: id, style: styleFor(id) }, sort = sortNow(id);
+    body.criteria = critNow(id);
+    if (sort) body.sort = sort;
     return body;
+  }
+  /* criteria and sort pills: what the style and kind start with, then the person's own changes for this slot */
+  var CRIT_SHOW = { photo: ['colors', 'orientation', 'number_of_people'], illustration: ['categories', 'is_vector', 'is_layered', 'part_of_pack'], infographic: ['orientation', 'is_vector', 'is_layered'] };
+  var CRIT_LABEL = { colors: 'Colour', orientation: 'Orientation', number_of_people: 'People', categories: 'Category', is_vector: 'Vector only', is_layered: 'Layered', part_of_pack: 'Part of a pack' };
+  var CRIT_NOTE = { illustration: 'No colour filter for illustrations. Put the colour in the words.' };
+  var upFirst = function (t) { t = String(t); return t.charAt(0).toUpperCase() + t.slice(1); };
+  function critSpecs(k) {
+    var all = (SEARCH.styles && SEARCH.styles.criteria && SEARCH.styles.criteria[k]) || [];
+    return CRIT_SHOW[k].map(function (n) { return all.filter(function (c) { return c.name === n; })[0]; }).filter(Boolean);
+  }
+  function critNow(id) {
+    var st = ss(id), k = slotType(id), v = st.view && st.view.kind === k && st.view.filters || {}, out = {};
+    critSpecs(k).forEach(function (c) {
+      var x = c.name in st.touched ? st.touched[c.name] : v[c.name];
+      if (x == null || x === false || (Array.isArray(x) && !x.length)) return;
+      out[c.name] = c.type === 'many' ? [].concat(x) : c.type === 'one' ? [].concat(x)[0] : true;
+    });
+    return out;
+  }
+  function sortNow(id) { var st = ss(id); return st.sort || (st.view && st.view.sort) || null; }
+  function pill(label, attrs) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = 'asp-pill'; b.textContent = label; b.setAttribute('aria-pressed', 'false');
+    Object.keys(attrs).forEach(function (a) { b.dataset[a] = attrs[a]; });
+    return b;
+  }
+  function critRow(box, label, pills) {
+    var l = document.createElement('span'); l.className = 'asp-sl'; l.textContent = label;
+    var d = document.createElement('div'); d.className = 'asp-pills'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', label);
+    pills.forEach(function (b) { d.appendChild(b); });
+    box.appendChild(l); box.appendChild(d);
+  }
+  function paintCrit(id) {
+    var box = searchEl('.asp-crit'); if (!box || !SEARCH.styles) return;
+    var st = ss(id), k = slotType(id);
+    if (st.ck !== k) { st.ck = k; st.touched = {}; st.sort = null; box.textContent = ''; }
+    if (!box.firstChild) {
+      var specs = critSpecs(k), bools = [];
+      specs.forEach(function (c) {
+        if (c.type === 'bool') { bools.push(c); return; }
+        var ps = c.type === 'one' ? [pill('Any', { crit: c.name, val: '' })] : [];
+        c.values.forEach(function (x) { ps.push(pill(upFirst(x), { crit: c.name, val: x })); });
+        critRow(box, CRIT_LABEL[c.name], ps);
+      });
+      critRow(box, 'Sort', (SEARCH.styles.sorts || []).map(function (x) { return pill(x.label, { sort: x.id }); }));
+      if (bools.length) critRow(box, 'Only', bools.map(function (c) { return pill(CRIT_LABEL[c.name], { crit: c.name, val: 'on' }); }));
+      if (CRIT_NOTE[k]) { var l = document.createElement('span'); l.className = 'asp-sl'; l.textContent = 'Colour'; var n = document.createElement('span'); n.className = 'asp-cnote'; n.textContent = CRIT_NOTE[k]; box.appendChild(l); box.appendChild(n); }
+    }
+    var now = critNow(id), srt = sortNow(id) || 'relevance', lk = slots[id].state !== 'draft', kinds = {};
+    critSpecs(k).forEach(function (c) { kinds[c.name] = c.type; });
+    box.querySelectorAll('.asp-pill').forEach(function (b) {
+      var on;
+      if (b.dataset.sort) on = b.dataset.sort === srt;
+      else if (kinds[b.dataset.crit] === 'bool') on = !!now[b.dataset.crit];
+      else if (kinds[b.dataset.crit] === 'many') on = (now[b.dataset.crit] || []).indexOf(b.dataset.val) >= 0;
+      else on = b.dataset.val === '' ? !(b.dataset.crit in now) : now[b.dataset.crit] === b.dataset.val;
+      b.setAttribute('aria-pressed', String(on)); b.disabled = lk;
+    });
+  }
+  function pressPill(id, b) {
+    var st = ss(id), k = slotType(id);
+    if (b.dataset.sort) { st.sort = b.dataset.sort; paintCrit(id); return; }
+    var name = b.dataset.crit, c = critSpecs(k).filter(function (x) { return x.name === name; })[0], cur = critNow(id)[name];
+    if (!c) return;
+    if (c.type === 'bool') st.touched[name] = !cur;
+    else if (c.type === 'one') st.touched[name] = b.dataset.val === '' || cur === b.dataset.val ? null : b.dataset.val;
+    else { var l = (cur || []).slice(), i = l.indexOf(b.dataset.val); if (i < 0) l.push(b.dataset.val); else l.splice(i, 1); st.touched[name] = l.length ? l : null; }
+    paintCrit(id);
   }
   var searchEl = function (sel) { return q(sel, expIn); };
   function softReflow(fn) {
@@ -2483,6 +2559,7 @@
     searchEl('.asp-avoid').textContent = st ? (st.avoid.length ? 'Avoids ' + st.avoid.join(', ') : '') : 'Only your words are searched';
     chips.textContent = '';
     (st ? st.words : []).forEach(function (w) { var c = document.createElement('span'); c.className = 'asp-chip'; c.textContent = w; chips.appendChild(c); });
+    paintCrit(id);
     searchEl('.asp-seg').querySelectorAll('[data-kind]').forEach(function (b) { var on = b.dataset.kind === k; b.setAttribute('aria-checked', String(on)); b.tabIndex = on ? 0 : -1; });
   }
   function paintWords(id) {
@@ -2504,6 +2581,7 @@
     var ln = searchEl('.asp-slen'); ln.textContent = len + ' of ' + (v ? v.limit : lim); ln.dataset.over = over ? '1' : '0';
     ln.dataset.tip = over ? 'The search takes ' + lim + ' characters. Words in colour are left out.' : 'Characters searched, of ' + lim;
     var m = searchEl('.asp-meter'); m.dataset.over = over ? '1' : '0'; searchEl('.asp-meter i').style.transform = 'scaleX(' + Math.min(1, len / (v ? v.limit : lim)) + ')';
+    paintCrit(id);
     var w = searchEl('.asp-swarn'); w.hidden = !(v && v.briefTooLong); w.textContent = 'Your words alone are over ' + lim + '. Shorten them.';
   }
   function paintStatus() {
@@ -2519,7 +2597,7 @@
   function syncSearch() {
     var p = q('[data-pane="search"]', expIn); if (!p || !active) return;
     var lk = slots[active].state !== 'draft', st = ss(active), n = (st.brief || '').length, over = n > briefMax();
-    p.querySelectorAll('input,select,.asp-seg button').forEach(function (b) { b.disabled = lk; });
+    p.querySelectorAll('input,select,.asp-seg button,.asp-pill').forEach(function (b) { b.disabled = lk; });
     var num = q('.asp-snum', p); num.textContent = n + '/' + briefMax(); num.dataset.over = over ? '1' : '0';
     var go = q('#asp-sgo', p);
     go.setAttribute('aria-disabled', String(lk || over));
@@ -2555,6 +2633,7 @@
     if (!s || s.state !== 'draft' || k === slotType(id)) return;
     var d = (SEARCH.styles && SEARCH.styles.defaults[k]) || 'none', back = { type: s.type, style: s.style };
     s.type = k; s.style = d;
+    ss(id).touched = {}; ss(id).sort = null;
     softReflow(function () { paintStyle(id); syncSearch(); });
     saveSlot(id, { type: k, style: d }, back);
     runCompose(id, true);
@@ -2582,6 +2661,7 @@
       var go = q('#asp-sgo', p);
       if (go.getAttribute('aria-disabled') !== 'true' && !go.hidden) liveAct('send');
     });
+    q('.asp-crit', p).addEventListener('click', function (ev) { var b = ev.target.closest('.asp-pill'); if (b && !b.disabled && slots[id].state === 'draft') pressPill(id, b); });
     q('.asp-sel', p).addEventListener('change', function (ev) { pickStyle(ev.target.value); });
     seg.addEventListener('click', function (ev) { var b = ev.target.closest('[data-kind]'); if (b && !b.disabled) pickKind(b.dataset.kind); });
     seg.addEventListener('keydown', function (ev) {

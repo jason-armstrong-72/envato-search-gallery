@@ -1225,7 +1225,7 @@ BRIEF_A = "a calm harbour at dawn with wooden boats"      # 40 characters
 STYLE_FILE = {
     "styles": {
         "cand": {"name": "Candid", "kind": "photo", "medium": "candid", "words": ["warm light", "natural colour"], "avoid": ["stock smiles", "staged"], "sort": "popular"},
-        "moody": {"name": "Moody", "kind": "photo", "medium": "moody", "words": ["low key"], "avoid": []},
+        "moody": {"name": "Moody", "kind": "photo", "medium": "moody", "words": ["low key"], "avoid": [], "filters": {"orientation": "landscape"}},
         "flat": {"name": "Flat", "kind": "illustration", "medium": "flat vector", "words": ["bold shapes"], "avoid": ["gradients"]},
     },
     "default_style": {"photo": "cand", "illustration": "flat"},
@@ -1438,6 +1438,97 @@ class SearchInBrowser(unittest.TestCase):
 
     def test_10_no_dashes_in_the_words(self):
         self.assertEqual(self.js("JSON.stringify(T.q('#asp-root').textContent.match(/[\\u2013\\u2014]/))"), None)
+
+    # ---- part B1: criteria and sort pills ----
+
+    def rows(self):
+        """Each pill row as [label, [pill names], [pressed names]], plus the colour note."""
+        return self.js("""JSON.stringify(T.qa('#asp-root .asp-crit .asp-pills').map(function (d) { return [d.getAttribute('aria-label'),
+            [].map.call(d.querySelectorAll('.asp-pill'), function (b) { return b.textContent; }), [].map.call(d.querySelectorAll('.asp-pill[aria-pressed="true"]'), function (b) { return b.textContent; })]; }).concat([T.qa('#asp-root .asp-cnote').map(function (n) { return n.textContent; })]))""")
+
+    def kind(self, k):
+        self.js(f"T.q('#asp-root [data-kind=\"{k}\"]').click(); '1'")
+        self.wait(0.8)
+
+    def pill(self, label):
+        self.js(f"T.qa('#asp-root .asp-pill').filter(function (b) {{ return b.textContent === {json.dumps(label)}; }})[0].click(); '1'")
+        time.sleep(0.2)
+
+    def style(self, v):
+        self.js(f"var s = T.q('#asp-root #asp-ssel'); s.value = {json.dumps(v)}; s.dispatchEvent(new Event('change', {{bubbles: true}})); '1'")
+        self.wait(0.8)
+
+    def test_11_the_pills_follow_the_kind_and_start_from_the_styles_filters(self):
+        self.ensure()
+        self.kind("photo")
+        r = self.rows()
+        self.assertEqual([x[0] for x in r[:-1]], ["Colour", "Orientation", "People", "Sort"])
+        self.assertEqual(r[1], ["Orientation", ["Any", "Landscape", "Portrait", "Square"], ["Any"]])           # Candid sets no filter
+        self.assertEqual(r[2][1], ["Any", "No people", "1 person", "2 people", "3+ people"])
+        self.assertEqual(r[3], ["Sort", ["Best match", "Popular", "Newest"], ["Popular"]])                    # the style's sort
+        self.style("moody")
+        self.assertEqual(self.rows()[1][2], ["Landscape"])                                                     # the style's filter
+        self.assertEqual(self.rows()[3][2], ["Best match"])
+        self.style("cand")
+        self.kind("illustration")
+        r = self.rows()
+        self.assertEqual([x[0] for x in r[:-1]], ["Category", "Sort", "Only"])
+        self.assertEqual(r[0][2], ["Illustrations"])
+        self.assertEqual(r[2], ["Only", ["Vector only", "Layered", "Part of a pack"], ["Vector only"]])        # "flat vector" medium
+        self.assertEqual(r[3], ["No colour filter for illustrations. Put the colour in the words."])
+        self.kind("infographic")
+        r = self.rows()
+        self.assertEqual([x[0] for x in r[:-1]], ["Orientation", "Sort", "Only"])
+        self.assertEqual((r[2][1], r[3]), (["Vector only", "Layered"], []))
+        self.kind("photo")
+
+    def test_12_pressed_pills_and_sort_are_sent_with_search_again(self):
+        self.ensure()
+        self.kind("photo")
+        self.pill("Portrait"); self.pill("Blue"); self.pill("Green"); self.pill("2 people"); self.pill("Newest")
+        r = self.rows()
+        self.assertEqual((r[0][2], r[1][2], r[2][2], r[3][2]), (["Green", "Blue"], ["Portrait"], ["2 people"], ["Newest"]))
+        self.pill("Green")                                                    # a second press takes it off
+        self.assertEqual(self.rows()[0][2], ["Blue"])
+        self.type_brief("pills harbour")
+        self.assertEqual(self.rows()[1][2], ["Portrait"])                     # the person's choices survive new words
+        self.js("T.q('#asp-root #asp-sin').focus(); '1'"); self.key("Enter")
+        self.until("T.q('#asp-root .asp-sst .asp-stx') && /Sent|Searching/.test(T.q('#asp-root .asp-sst .asp-stx').textContent)")
+        q = json.loads((Path(self.tmp.name) / ".envato-slots" / "requests.json").read_text())
+        r = [x for x in q if x["brief"] == "pills harbour"][0]
+        self.assertEqual((r["criteria"]["orientation"], r["criteria"]["number_of_people"], r["sort"]), ("portrait", "2 people", "latest"))
+        self.assertEqual(r["criteria"]["colors"], ["blue"])
+        self.js("T.act('cancel'); '1'")
+        self.until("!T.q('#asp-root .asp-sst .asp-stx') && !T.q('#asp-root #asp-sgo').hidden")
+        self.pill("Any")                                                      # Any clears a one-of row (the first Any: Colour has none)
+        self.kind("illustration")                                             # a kind change drops the choices
+        self.kind("photo")
+        r = self.rows()
+        self.assertEqual((r[0][2], r[1][2], r[3][2]), ([], ["Any"], ["Popular"]))
+        self.type_brief(BRIEF_A)
+
+    def test_13_pills_are_buttons_a_bool_toggles_and_a_lock_disables_them(self):
+        self.ensure()
+        self.kind("illustration")
+        self.assertEqual(self.js("JSON.stringify([...new Set(T.qa('#asp-root .asp-pill').map(function (b) { return b.tagName + b.type + b.hasAttribute('aria-pressed'); }))])"), ["BUTTONbuttontrue"])
+        self.pill("Layered"); self.pill("Vector only")
+        self.assertEqual(self.rows()[2][2], ["Layered"])
+        self.js("T.q('#asp-root .asp-pill').focus(); '1'"); self.key("Tab")
+        self.assertEqual(self.js("JSON.stringify(document.activeElement.className)"), "asp-pill")
+        self.js("T.act('lock'); '1'"); self.wait(0.8)
+        self.assertEqual(self.js("JSON.stringify([...new Set(T.qa('#asp-root .asp-pill').map(function (b) { return b.disabled; }))])"), [True])
+        self.pill("Part of a pack")
+        self.assertEqual(self.rows()[2][2], ["Layered"])                      # a press on a locked slot changes nothing
+        self.js("T.act('lock'); '1'"); self.wait(0.8)
+        self.assertEqual(self.js("JSON.stringify([...new Set(T.qa('#asp-root .asp-pill').map(function (b) { return b.disabled; }))])"), [False])
+        self.kind("photo")
+
+    def test_14_adding_rows_eases_the_drawer_to_its_end(self):
+        self.ensure()
+        self.kind("photo")
+        self.trace_check(self.settle_trace("T.q('#asp-root [data-kind=\"illustration\"]').click()"), "photo to illustration", False)
+        self.wait(0.4)
+        self.trace_check(self.settle_trace("T.q('#asp-root [data-kind=\"photo\"]').click()"), "illustration to photo", True)
 
 
 

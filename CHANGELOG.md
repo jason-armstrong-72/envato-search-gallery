@@ -16,6 +16,10 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
   Style picker with its "Avoids" line and words, and the composed search words (style words marked, a count against 60,
   words past 60 shown in the warning colour and never cut). Search again sends a `more` request with the kind, style,
   brief and sort. A locked slot freezes the pane.
+- Under the words, one row of pills per criterion of the kind (photo: colour, orientation, people; illustration: category,
+  vector, layered, part of a pack; infographic: orientation, vector, layered) and a Sort row (Best match, Popular, Newest).
+  They start from the style's filters and sort, keep your changes for the slot until the kind changes, and Search again
+  sends them as `criteria` and `sort`.
 - Search again on the Images pane now opens the Search tool in place of the Find more field. Find options offers Photo,
   Illustration and Infographic; Video cover is gone.
 
