@@ -30,6 +30,7 @@ BROWSER = shutil.which("agent-browser")
 
 PAGE = """<!doctype html><meta charset=utf-8><title>fixture</title>
 <script>
+window.__ASP_TEST__ = true;   // lets a test start the overlay's height animations directly (window.__aspTest)
 // hydration safety: nothing in the document may change before the page has loaded
 window.__first = null; window.__loadAt = null;
 addEventListener('load', function () { window.__loadAt = performance.now(); });
@@ -1837,16 +1838,76 @@ class SearchInBrowser(unittest.TestCase):
         self.assertGreaterEqual(m["font"], 16, m)
         self.run_browser("set", "viewport", "1280", "800")
 
-    def test_22_overlapping_height_animations_still_settle_to_auto(self):
+    SPY = """var x = T.q('#asp-root .asp-exp'), add = x.addEventListener, rem = x.removeEventListener; window.__live = 0;
+        x.addEventListener = function (t, f, o) { if (t === 'transitionend') window.__live++; return add.call(x, t, f, o); };
+        x.removeEventListener = function (t, f, o) { if (t === 'transitionend') window.__live--; return rem.call(x, t, f, o); };
+        window.__grow = function (px) { var d = document.createElement('div'); d.className = 'asp-spacer'; d.style.height = px + 'px'; window.__aspTest.expIn().appendChild(d); }; '1'"""
+
+    def drawer_open(self, tool="images"):
         self.run_browser("set", "viewport", "1280", "800")
         self.js("T.qa('#asp-root .asp-strip').length; document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); '1'")
         self.wait(0.5)
-        self.js("document.getElementById('a').click(); '1'"); self.wait(0.5)
-        self.js("T.tool('images'); '1'"); self.wait(0.8)
-        self.js("""var x = T.q('#asp-root .asp-exp'), add = x.addEventListener, rem = x.removeEventListener; window.__live = 0; window.__overlap = 0;
-            x.addEventListener = function (t, f, o) { if (t === 'transitionend') { if (window.__live > 0) window.__overlap++; window.__live++; } return add.call(x, t, f, o); };
-            x.removeEventListener = function (t, f, o) { if (t === 'transitionend') window.__live--; return rem.call(x, t, f, o); }; '1'""")
-        # a second change at every stage of the first one's fade, swap and height motion, so animations replace each other
+        self.js("if (!T.q('#asp-root .asp-strip') || T.q('#asp-root .asp-strip').hidden) document.getElementById('a').click(); '1'")
+        self.wait(0.5)
+        sel = json.dumps(f'#asp-root [data-tool="{tool}"]')
+        self.js(f"var b = T.q({sel}); if (b.getAttribute('aria-expanded') !== 'true') b.click(); '1'")
+        self.wait(0.9)
+        self.assertEqual(self.js(f"JSON.stringify(T.q({sel}).getAttribute('aria-expanded'))"), "true")
+        self.js("T.qa('#asp-root .asp-spacer').forEach(function (d) { d.remove(); }); '1'")
+        self.js("var x = T.q('#asp-root .asp-exp'); delete x.addEventListener; delete x.removeEventListener; '1'")
+        self.js("T.q('#asp-root .asp-exp').style.height = 'auto'; '1'")
+        self.assertTrue(self.js("JSON.stringify(!!window.__aspTest)"), "the test hook is missing: the page sets __ASP_TEST__ before the overlay loads")
+        self.js(self.SPY)
+
+    def settled(self, what):
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-exp').style.height)"), "auto", f"{what}: the drawer kept a fixed height")
+        self.assertEqual(self.js("JSON.stringify(window.__live)"), 0, f"{what}: a transitionend listener was left on the drawer")
+
+    def drawer_done(self):
+        self.js("T.qa('#asp-root .asp-spacer').forEach(function (d) { d.remove(); }); var x = T.q('#asp-root .asp-exp'); delete x.addEventListener; delete x.removeEventListener; x.style.height = 'auto'; '1'")
+
+    def test_22_overlapping_height_animations_still_settle_to_auto(self):
+        # (a) a second animation replaces one that is still running: only the second one's listener may be left, and it ends
+        self.drawer_open()
+        self.js("var A = window.__aspTest; A.animateHeight(400, 200, 'ease', A.gen(), A.settle); A.animateHeight(260, 200, 'ease', A.gen(), A.settle); '1'")
+        time.sleep(0.7)
+        self.settled("a second height animation replaced a running one")
+        # and again, three in a row, each 40 ms after the last
+        self.js("var A = window.__aspTest; A.animateHeight(380, 200, 'ease', A.gen(), A.settle); setTimeout(function () { A.animateHeight(300, 200, 'ease', A.gen(), A.settle); }, 40); setTimeout(function () { A.animateHeight(340, 200, 'ease', A.gen(), A.settle); }, 80); '1'")
+        time.sleep(0.9)
+        self.settled("three overlapping height animations")
+        self.drawer_done()
+
+    def test_22b_a_resize_started_inside_another_resize_still_settles(self):
+        self.drawer_open()
+        # inside the callback that changes the content, as a pane redraw does
+        self.js("var A = window.__aspTest; A.softReflow(function () { window.__grow(40); A.softReflow(function () { window.__grow(30); }); }); '1'")
+        time.sleep(0.9)
+        self.settled("a resize inside a resize's content callback")
+        self.drawer_done()
+        # inside the end callback of the first animation
+        self.js("var A = window.__aspTest; var n = 0; A.animateHeight(T.q('#asp-root .asp-exp').getBoundingClientRect().height + 30, 200, 'ease', A.gen(), function () { A.softReflow(function () { window.__grow(25); }); }); '1'")
+        time.sleep(1.0)
+        self.settled("a resize inside an end callback")
+        self.drawer_done()
+        # the ease still ends without a step
+        self.js("T.qa('#asp-root .asp-spacer').forEach(function (d) { d.remove(); }); '1'")
+        samples = self.settle_trace("var A = window.__aspTest; A.softReflow(function () { window.__grow(30); A.softReflow(function () { window.__grow(40); }); })")
+        self.trace_check(samples, "nested resize", True)
+        self.settled("the nested resize after its trace")
+        self.drawer_done()
+
+    def test_22c_a_resize_while_a_tool_switch_fades_still_settles_and_the_switch_completes(self):
+        self.drawer_open("images")
+        # in one page call, so the 20 ms gap does not depend on the browser's round trip: the old pane is fading out (80 ms)
+        self.js("var A = window.__aspTest; T.tool('search'); setTimeout(function () { A.softReflow(function () { window.__grow(40); }); }, 20); '1'")
+        time.sleep(1.2)
+        self.settled("a resize while a tool switch fades")
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-tool=\"search\"]').getAttribute('aria-expanded'))"), "true")
+        self.assertTrue(self.js("JSON.stringify(!!T.q('#asp-root [data-pane=\"search\"]'))"), "the switch to Search never completed")
+        self.assertEqual(self.js("JSON.stringify(getComputedStyle(T.q('#asp-root [data-pane=\"search\"]')).opacity)"), "1")
+        self.drawer_done()
+        # the real thing: the Search pane's own redraws during a switch, at several moments
         for gap in (0, 30, 70, 110, 150, 200, 260, 330):
             self.js("T.tool('images'); '1'")
             time.sleep(0.9)
@@ -1856,8 +1917,8 @@ class SearchInBrowser(unittest.TestCase):
             time.sleep(gap / 2000)
             self.js("var b = T.q('#asp-root [data-kind=\"photo\"]'); if (b) b.click(); '1'")
             time.sleep(1.3)
-            self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-exp').style.height)"), "auto", f"the drawer did not settle after a second change {gap} ms in")
-        self.assertEqual(self.js("JSON.stringify(window.__live)"), 0, "a transitionend listener leaked on the drawer")
+            self.settled(f"a second change {gap} ms into a tool switch")
+        self.drawer_done()
 
     def test_23_the_chosen_kind_shows_and_each_label_sits_on_its_control_s_first_line(self):
         self.run_browser("set", "viewport", "1280", "900")

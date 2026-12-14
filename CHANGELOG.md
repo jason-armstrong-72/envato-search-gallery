@@ -28,6 +28,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 - A style in use can be removed from the Styles tab: the first click says how many images go to the default, the second removes it. Images that are locked, accepted or licensed keep the style and stop the removal.
 
+- The image drawer always returns to its natural height after overlapping resizes: a resize started from inside another one, or while a tool switch is fading, no longer leaves it at a fixed height or drops the switch (#117).
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's
