@@ -88,6 +88,7 @@ WHY = ("author", "series", "terms")   # why a candidate ranked first: a locked a
 MAX_REMOVED = 300        # item codes a slot remembers as taken out
 REMOVED_FILE = "removed.json"   # in .envato-slots/: the full record of each removed candidate, by slot, so Undo works across reloads
 CURATE_OPS = ("keep", "unkeep", "remove", "restore")
+BODY_OPS = CURATE_OPS + ("restore_last",)   # restore_last: the whole most recent removal, from the private record
 ITEM_CODE = re.compile(r"[A-Z0-9]{6,8}")
 STATES = ("draft", "locked", "accepted", "licensed")
 SETTABLE = ("draft", "locked", "accepted")
@@ -1697,6 +1698,18 @@ def _ids(v, what, pool=None):
     return v
 
 
+def last_group(records):
+    """Item codes of the most recent removal action in a slot's records: the last record's group (`g`), or just that
+    one image when it has none (an older record). Records are kept oldest first, so the last one is the newest."""
+    if not records:
+        return []
+    last = list(records)[-1]
+    g = records[last].get("g") if isinstance(records[last], dict) else None
+    if not g:
+        return [last]
+    return [i for i, r in records.items() if isinstance(r, dict) and r.get("g") == g]
+
+
 def curate(slot, body, records):
     """keep, unkeep, remove, restore on one slot. Returns the new (candidates, removed, index) and changes
     `records` (this slot's removed records) in place; the caller has checked the lock."""
@@ -1706,12 +1719,21 @@ def curate(slot, body, records):
     have = {c["id"] for c in cands}
     ks, us = _ids(body.get("keep", []), "keep", have), _ids(body.get("unkeep", []), "unkeep", have)
     rm, rs = _ids(body.get("remove", []), "remove", have), _ids(body.get("restore", []), "restore", set(records) | set(removed))
+    if "restore_last" in body:
+        if body["restore_last"] is not True:
+            raise SlotError("restore_last must be true")
+        if not records:
+            raise SlotError("restore_last: nothing was removed from this slot")
+        rs = rs + [i for i in last_group(records) if i not in rs]
     for i in rs:
         if i not in records:
             raise SlotError(f"restore: the record of {i} is gone, search again to find it")
     if rm and len(rm) >= len(have | set(rs)):
         raise SlotError("remove: keep at least one image in the slot")
-    for i in rs:   # back where it was, if there is room
+    # back where each was, if there is room: in order of the position each had, so a group removed together (whose
+    # positions all count in the list as it was before the removal) lands back exactly in place
+    rs = sorted(rs, key=lambda i: int(records[i].get("at", 0)) if i in records else 0)
+    for i in rs:
         if i in have:
             continue
         if len(cands) >= MAX_CANDIDATES:
@@ -1728,10 +1750,12 @@ def curate(slot, body, records):
         elif c["id"] in us:
             c.pop("kept", None)
     old = [c["id"] for c in cands]
+    grp, now = secrets.token_hex(4), round(time.time(), 3)   # one id and time for everything this action removes
     for i in rm:
         pos = old.index(i)
         c = next(x for x in cands if x["id"] == i)
-        records[i] = {"at": pos, "c": c}
+        records.pop(i, None)
+        records[i] = {"at": pos, "c": c, "g": grp, "t": now}
         if i in removed:
             removed.remove(i)
         removed.append(i)
@@ -1754,14 +1778,14 @@ def apply_update(slot, body, records=None, data=None):
     its index or state: those are settled by swap. keep, unkeep, remove and restore follow the lock like
     index does; `records` is the slot's removed records (see read_removed), changed in place.
     """
-    if not isinstance(body, dict) or not body or set(body) - {"index", "crop", "state", "look", "type", "style", *CURATE_OPS}:
-        raise SlotError("send an object with any of index, crop, state, look, type, style, keep, unkeep, remove, restore")
+    if not isinstance(body, dict) or not body or set(body) - {"index", "crop", "state", "look", "type", "style", *BODY_OPS}:
+        raise SlotError("send an object with any of index, crop, state, look, type, style, keep, unkeep, remove, restore, restore_last")
     if slot["state"] == "licensed" and set(body) & {"index", "state", "type", "style"}:
         raise SlotError("this slot is licensed: only its crop and look can change here")
-    ops = set(body) & set(CURATE_OPS)
+    ops = set(body) & set(BODY_OPS)
     if ops and slot["state"] == "licensed":
         raise SlotLocked("this slot is licensed: its images can no longer be kept or removed")
-    if slot["state"] in ("locked", "accepted") and body.get("state") != "draft" and set(body) & {"index", "crop", "look", "type", "style", *CURATE_OPS}:
+    if slot["state"] in ("locked", "accepted") and body.get("state") != "draft" and set(body) & {"index", "crop", "look", "type", "style", *BODY_OPS}:
         raise SlotLocked(f"this slot is {slot['state']}: unlock it (send state draft, alone or with the change) to change its image, position or look")
     if "index" in body and not ops:
         i = body["index"]
@@ -1822,7 +1846,7 @@ def apply_update(slot, body, records=None, data=None):
 def update_slot(path, data, sid, body):
     """apply_update with the removed records: reads them for a list change and writes them back with the slot file."""
     slot = data["slots"][sid]
-    ops = set(body) & set(CURATE_OPS) if isinstance(body, dict) else set()
+    ops = set(body) & set(BODY_OPS) if isinstance(body, dict) else set()
     if not ops:
         apply_update(slot, body, data=data)
         save(path, data)

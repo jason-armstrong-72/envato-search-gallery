@@ -22,6 +22,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 - A page change could be lost when a command saved the slot file at the same moment. Every change to the slot file, from the page or from a command, now takes turns through a lock file beside it, so neither overwrites the other.
 
+- Undo in the Images drawer after a page reload now brings back the whole last removal (every image a "Clear the rest" took out), not only the most recent single image.
+
 ## 0.13.0 (2026-12-15)
 
 This release gives each image its own search and each site its own styles. A Search tool sets up one image's

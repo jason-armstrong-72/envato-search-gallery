@@ -796,6 +796,58 @@ class KeepersInBrowser(unittest.TestCase):
         self.close_strip()
         self.run_browser("set", "viewport", "1280", "720")
 
+    def reload_page(self):
+        """A real reload: the page's in-memory undo stack is gone, the helper's record is not."""
+        self.run_browser("open", f"http://127.0.0.1:{self.page_port}/index.html")
+        time.sleep(2)
+        self.run_browser("eval", HELPERS)
+        self.run_browser("eval", KEEP_JS.replace("HELPER", str(self.helper_port)))
+        self.images_open()
+
+    def images_open(self):
+        """The Images pane open on slot one, whatever the last test left (T.tool toggles a pane that is already open)."""
+        if not self.js("JSON.stringify(!!T.q('#asp-root .asp-strip:not([hidden])'))"):
+            self.js("document.getElementById('a').click(); '1'"); self.wait(0.4)
+        if not self.js("JSON.stringify(!!T.q('#asp-root .asp-grid'))"):
+            self.js("T.tool('images'); '1'")
+        self.until_grid()
+
+    def until_grid(self, secs=8):
+        end = time.time() + secs
+        while time.time() < end:
+            if self.js("JSON.stringify(!!T.q('#asp-root .asp-grid') && !!T.q('#asp-root .asp-rmt'))"):
+                self.wait(0.3)
+                return
+            time.sleep(0.2)
+        self.fail("the Images pane never opened")
+
+    def test_13_undo_after_a_reload_restores_the_whole_last_removal(self):
+        """Issue 111: Clear the rest, reload, one Undo brings all back; then a single removal, reload, Undo restores just that one."""
+        self.images_open()
+        if self.st()["rm"] != "Nothing removed":
+            self.js("T.act('restoreall'); '1'"); self.wait(0.8)
+        if not self.st()["kept"]:
+            self.js("K.pin('AB00002'); '1'"); self.wait(0.4)
+        kept = len(self.st()["kept"])
+        self.js("T.act('clear'); '1'"); self.wait(0.6)
+        self.assertEqual(len(self.st()["all"]), kept)
+        self.saved("one")
+        self.reload_page()
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["undo"]), (kept, False))
+        self.js("T.act('undo'); '1'"); self.wait(0.9)
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["rm"]), (18, "Nothing removed"))
+        self.assertEqual(s["all"], ["AB%05d" % i for i in range(1, 19)])
+        # a single removal, then a reload: Undo puts back only that one
+        self.js("K.x('AB00017'); '1'"); self.wait(0.5)
+        self.saved("one")
+        self.reload_page()
+        self.assertEqual(self.st()["rm"], "1 removed from this slot")
+        self.js("T.act('undo'); '1'"); self.wait(0.9)
+        s = self.st()
+        self.assertEqual((len(s["all"]), s["rm"]), (18, "Nothing removed"))
+
 
 LIVE_PAGE = """<!doctype html><meta charset=utf-8><title>live fixture</title>
 <style>body{margin:0;font-family:sans-serif}.sec{margin:40px}#plain{display:block;width:400px;height:240px;background:#789}

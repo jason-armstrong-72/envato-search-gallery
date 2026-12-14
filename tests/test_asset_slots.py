@@ -2511,6 +2511,63 @@ class Curate(HelperBase):
         self.assertTrue(s["candidates"][1]["kept"])                              # kept is not lost by the trip
         self.assertEqual(self.post({"restore": ["AB00001"]})[0].status, 400)
 
+    def restart(self):
+        self.server.shutdown(); self.server.server_close()
+        self.server = slots.serve(self.file, 0, {self.ORIGIN}, 3600)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        self.addCleanup(self.server.shutdown)
+
+    def test_restore_last_brings_back_the_whole_clear_the_rest_across_a_restart(self):
+        self.assertEqual(self.post({"keep": ["AB00002"]})[0].status, 200)
+        self.assertEqual(self.post({"remove": ["AB00001", "AB00003"]})[0].status, 200)
+        rec = json.loads((self.dir / ".envato-slots" / "removed.json").read_text())["hero"]
+        self.assertEqual(rec["AB00001"]["g"], rec["AB00003"]["g"])
+        self.assertTrue(rec["AB00001"]["t"])
+        self.restart()
+        r, data = self.post({"restore_last": True})
+        self.assertEqual((r.status, self.ids()), (200, ITEMS), data)
+        self.assertNotIn("removed", self.slot())
+        self.assertEqual(self.post({"restore_last": True})[0].status, 400)     # nothing left to restore
+
+    def test_restore_last_puts_a_group_back_in_its_old_order_whatever_order_it_was_removed_in(self):
+        self.assertEqual(self.post({"keep": ["AB00003"]})[0].status, 200)
+        self.assertEqual(self.post({"remove": ["AB00002", "AB00001"]})[0].status, 200)   # later one first
+        r, data = self.post({"restore_last": True})
+        self.assertEqual((r.status, self.ids()), (200, ITEMS), data)
+
+    def test_restore_last_restores_a_single_removal_alone_and_newest_first(self):
+        self.post({"remove": ["AB00001"]})
+        self.post({"remove": ["AB00002"]})
+        self.restart()
+        r, _ = self.post({"restore_last": True})
+        self.assertEqual((r.status, self.ids(), self.slot()["removed"]), (200, ["AB00002", "AB00003"], ["AB00001"]))
+        r, _ = self.post({"restore_last": True})
+        self.assertEqual((r.status, sorted(self.ids()), "removed" in self.slot()), (200, ITEMS, False))
+
+    def test_restore_last_treats_older_ungrouped_records_as_one_image_groups(self):
+        self.post({"remove": ["AB00001"]})
+        self.post({"remove": ["AB00003"]})
+        f = self.dir / ".envato-slots" / "removed.json"
+        rec = json.loads(f.read_text())
+        for r in rec["hero"].values():
+            r.pop("g"); r.pop("t")
+        f.write_text(json.dumps(rec))
+        self.restart()
+        self.assertEqual(self.post({"restore_last": True})[0].status, 200)
+        self.assertEqual((self.ids(), self.slot()["removed"]), (["AB00002", "AB00003"], ["AB00001"]))
+        self.assertEqual(self.post({"restore_last": True})[0].status, 200)
+        self.assertEqual(self.ids(), ITEMS)
+
+    def test_restore_last_is_refused_when_locked_and_restore_all_still_works(self):
+        self.post({"remove": ["AB00001", "AB00002"]})
+        self.set_state("locked")
+        self.assertEqual(self.post({"restore_last": True})[0].status, 409)
+        self.set_state("draft")
+        self.assertEqual(self.post({"restore_last": "yes"})[0].status, 400)
+        r, _ = self.post({"restore": ["AB00001", "AB00002"]})
+        self.assertEqual((r.status, sorted(self.ids())), (200, ITEMS))
+
     def test_restore_all_on_the_cli_and_cli_mirrors(self):
         self.assertEqual(self.cli("keep", "hero", "AB00002")[0], 0)
         self.assertEqual(self.cli("remove", "hero", "AB00001", "AB00003")[0], 0)
