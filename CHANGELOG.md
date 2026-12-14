@@ -9,6 +9,29 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: named styles and three image kinds (#106)
+
+- A site can hold any number of named styles (a medium, words, words to avoid, search filters, an optional sort),
+  each for one kind: photo, illustration or infographic. One style per kind can be the default, and each image
+  follows the default, another style of its kind, or no style (then only your brief is searched). Manage them with
+  `slots.py styles` (`list`, `show`, `add`, `set`, `remove`, `default`, `assign`, `presets`, `migrate`).
+- Infographics are searched in Envato's graphic templates, always in the Infographics category. Each kind takes
+  only its own search criteria; one from another kind is refused. Starting points are built in
+  (`slots.py styles presets`): flat vector, isometric, line art, 3D look, candid photo, studio photo and a flat
+  infographic.
+- Searches, ranking and the locked-author lead use the image's own style, and only images with the same style count.
+- `slots.py query` shows which words came from your brief and which from the style, how long the search is
+  against Envato's 60 characters, and what does not fit. Nothing is cut without saying so.
+- A style can note a reference image of your own (the file is not read yet; it is never an Envato preview).
+- Changed: nothing is sent to Envato's 3D search, which returns model files rather than images. "3D look" is now a
+  preset illustration style. A slot's type is checked against a fixed list (#95); older `photos`, `video` and `3d`
+  slots still load.
+- Changed: the site-wide aim is no longer added to searches. Files with the older single look per type still load
+  and behave as before; the first styles change turns each look into a named default style, and the aim becomes the
+  words of a default photo style when there was no photo look. `slots.py style --look` is gone: use `styles`.
+- When checking the interface, the skill now says to use placeholder pages or measurements, never a screenshot of a
+  page that shows Envato previews.
+
 ### Added: keep one visual style across a site (#102)
 
 - The style note can hold a look for photos and one for illustrations: a medium (flat vector, isometric), a few

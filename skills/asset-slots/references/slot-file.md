@@ -28,19 +28,74 @@
   Licensed slots keep their own rule (crop and look only). The overlay disables every control while locked.
 - `palette` (top level, optional): up to 12 `#RRGGBB` colours the overlay offers as swatches for tint,
   shadows and highlights. Without it the overlay uses its own defaults.
-- `style` (top level, optional): the site's style note, `{"aim": "calm, warm, candid", "avoid": ["halloween",
-  "polygraph"]}`. Checked strictly on every write: only `aim` (text, 1 to 120 characters) and `avoid` (at most 30
-  words or short phrases of 1 to 40 characters) and `looks` are allowed. `looks` is optional, keyed by `photo` and
-  `illustration`, each `{"medium": text (40 characters), "words": [up to 6 words of 20 characters], "filters":
-  {...}}` (at least one key). Filters must be ones that type's search takes: photo `orientation`, `colors`,
-  `number_of_people`; illustration `categories`, `is_vector`, `is_layered`, `part_of_pack`, `is_tileable`,
-  `is_animated`, `graphics_file_types`, `graphics_applications_supported` (no colour filter). Values are
-  true/false, a number 0 to 100, text, or a list of up to 10. `slots.py style --look TYPE [--medium T] [--words a,b]
-  [--filter K=V] [--unfilter K]` sets, `--clear-look TYPE` removes. Files without `looks` load as before.
-  `slots.py query "SCENE" --type T` prints 2 or 3 wordings within 60 characters with their filters. `slots.py style [--aim T] [--avoid a,b] [--clear]`
-  sets and shows it. `slots.py fill` drops candidates whose title holds an avoid entry: the whole word or
-  phrase, any case, with a plain plural (`clown` drops "Clown" and "Clowns", not "Clowning" or "Clownfish"),
-  before the dedupe and the limit of 60, and prints how many and which. `--keep-avoided` keeps them.
+- `style` (top level, optional): the site-wide note, `{"avoid": ["halloween", "polygraph"], "aim": "calm"}`. Only
+  `avoid` (at most 30 words or short phrases of 1 to 40 characters; applied to every `fill`), `aim` (text, 1 to 120
+  characters; a note, never added to a search) and the older `looks` (see Migration) are allowed.
+  `slots.py style [--aim T] [--avoid a,b] [--clear]` sets and shows it. `slots.py fill` drops candidates whose
+  title holds an avoid entry (the site's, and the slot's style's own): the whole word or phrase, any case, with a
+  plain plural (`clown` drops "Clown" and "Clowns", not "Clowning" or "Clownfish"), before the dedupe and the limit of
+  60, and prints how many and which. `--keep-avoided` keeps them.
+- `styles` (top level, optional): any number (at most 40) of named styles, keyed by an id (lowercase letters,
+  digits and hyphens, at most 40 characters):
+
+  ```json
+  "styles": {"flat-warm": {"name": "Flat warm", "kind": "illustration", "medium": "flat vector", "words": ["warm", "gold"],
+                           "avoid": ["clown"], "filters": {"categories": "Illustrations", "is_vector": true}, "sort": "popular",
+                           "reference": {"file": ".envato-slots/references/brand.png", "description": "our brand poster",
+                                         "words": ["gold"], "source": "upload"}}},
+  "default_style": {"illustration": "flat-warm"}
+  ```
+
+  `name` (1 to 40 characters) and `kind` are required. `kind` is `photo`, `illustration` or `infographic`, and a style
+  cannot change kind. `medium` (40 characters), `words` (up to 6 of 20 characters), `avoid` (as above), `filters`,
+  `sort` (`relevance`, `popular` or `latest`) are optional. Filters are those of the kind's search, checked by value;
+  a filter of another kind is refused:
+  - `photo` (`search_photos`): `colors` (pink red orange yellow green teal blue purple brown black grey white; one or a
+    list), `orientation` (landscape portrait square), `number_of_people` (`No people`, `1 person`, `2 people`, `3+ people`).
+  - `illustration` (`search_graphics`): `categories` (Backgrounds, Textures, Patterns, Icons, Objects, Illustrations;
+    Illustrations when unset), `is_vector`, `is_layered`, `part_of_pack`, `is_tileable`, `is_animated`,
+    `graphics_file_types` (JPG PNG JSON), `graphics_applications_supported` (Adobe Photoshop, Adobe Illustrator, Figma,
+    Sketch, Affinity). There is no colour filter.
+  - `infographic` (`search_graphic_templates`, always with `categories: "Infographics"`, which is set by the helper and
+    refused as a style filter): `is_vector`, `is_layered`, `orientation`, `color_space` (RGB CMYK),
+    `graphic_templates_applications_supported` (Adobe Photoshop, Adobe Illustrator, Adobe InDesign, Adobe XD, Figma,
+    Sketch, Canva, Microsoft Word). Its `colors` filter is for logos only and is not offered.
+  - All three: `searchTerms` at most 60 characters, `perPage` at most 20, `sortBy` relevance, popular or latest.
+
+  `reference` is data only, room for a later feature: `file` (a path under `.envato-slots/`, no absolute path, no `..`,
+  an image extension, nothing from Envato), `source` (`upload` or `page`), optional `description` (200 characters)
+  and `words` (as above). The rule: a reference is the person's own image, never an Envato preview or a licensed Envato
+  file. Nothing in the helper opens or reads the image.
+- `default_style` (top level, optional): `{kind: style id}`, at most one default per kind, and a default applies only
+  to slots of its kind (an illustration default never reaches a photo slot). A kind with no default means slots of that
+  kind with no link search with the brief alone.
+- `style` (per slot, optional): a style id of the slot's own kind, `"none"` (the brief alone), or absent (follow the
+  default of the slot's kind, if there is one; a new slot is absent, so it gets the default, and changing the default
+  moves every unlinked slot). A style of another kind is refused. `video` and `3d` slots take no style.
+- Slot `type` must be `photo`, `illustration`, `infographic`, `video` or `3d` (also read: `photos`, `illustrations`,
+  `graphic`, `graphics`, `infographics`, `videos`). `photos` is read as `photo`, in memory only: reading never rewrites
+  the file. A `video` or `3d` slot still loads and swaps as before, but is left out of styles, ranking and `query`;
+  `context` says so. Nothing is ever searched with Envato's 3D search.
+- CLI: `slots.py styles list | show ID | add ID --name N (--kind K | --preset P) [--medium T] [--words a,b] [--avoid a,b]
+  [--filter K=V ...] [--sort S] [--default] | set ID (same flags, merging; `--unfilter K`, empty value removes) | remove ID
+  [--unlink] | default ID | default --clear [--kind K] | assign SLOT ID|none|default | presets | migrate`. `remove` is
+  refused while slots link to the style unless `--unlink` (those slots then follow the default). `styles presets` prints
+  ready style bodies (flat vector, isometric, line art, 3D look, candid photo, studio photo, flat infographic) to start
+  from; the person edits them. `slots.py style --look` and the related flags were removed: they say to use `styles`.
+- Migration: a file with `style.looks` still loads and behaves as before (each look is read as the default style of its
+  kind, id `<kind>-look`) without being rewritten. The first `styles` write, or `slots.py styles migrate`, turns each
+  look into a named style ("Illustration look", "Photo look") marked default for its kind and removes `style.looks`; a
+  filter value no search takes (for example a look that said `number_of_people: 1000`) is dropped with a note, and
+  `number_of_people: 0` becomes `No people`. The site-wide `aim` was written for photos and leaked into illustration
+  queries, so it is no longer added to any query. On the first migration only, it becomes the words of a default photo
+  style (`photo-look`) when no photo look exists (split at commas, up to 6 words), and is then removed; otherwise it
+  stays as a note. Until then it is not used.
+- `slots.py query "SCENE" [--slot S | --type K] [--style ID|none] [--pack]` prints up to 3 wordings (4 with `--pack`).
+  Each has `parts` (`text`, `from` brief, style or locked, and `start`/`end` character offsets in the untrimmed
+  string), `searchTerms` (the composed string), `length`, `limit` (60), `fits`, `filters`, `sortBy` and, when it does not
+  fit, `overflow` (characters over), `dropped` (the parts that end past the limit) and `searchTermsTrimmed` (whole style
+  parts dropped from the end, the brief never cut mid-word). A brief that alone exceeds 60 has `briefTooLong` and a
+  `problem`: it cannot be sent as it is. Nothing is cut silently.
 - `license_project` (top level, optional): the project name Envato asks for at each download. Text of 1 to 80
   characters, one line, no control characters, no leading or trailing space; anything else is refused on every
   write. Without it the overlay shows the site's `package.json` name made readable, else the folder name.
@@ -81,29 +136,30 @@ author alone is group 1. Each group is in arrival order, and ranking happens bef
 slot's own choice is left out of the lock so a refill never moves it, `--append` ranks only the new results, and
 `--no-rank` skips it.
 The context's `lock` key: `authors` (with counts), `medium`, `mediumFrom`, `terms`, `series`, `packWords`,
-`source`, `filters`, `suffix`, and a `hint` when the type has no look.
+`source`, `filters`, `suffix`, and a `hint` when no style applies. Authors and style terms are collected only from
+slots with the same style as this one (the default counts for an unlinked slot); with no style, nothing is collected.
 
 ## The search context
 
-`slots.py context SLOT` (or `--page P --selector S` for a slot not made yet, `--type photo|illustration|video|3d`
+`slots.py context SLOT` (or `--page P --selector S` for a slot not made yet, `--type photo|illustration|infographic|video`
 to override the slot's type) prints JSON, and `slots.py wait` adds the same thing to a request as `context`:
 
 ```json
 {"slot": "card-3", "page": "/", "selector": "#how-it-works > div > ...", "type": "photo", "tool": "search_photos",
- "note": "A brief that asks for 3D uses search_3d.",
- "style": {"aim": "calm, warm", "avoid": ["halloween"]},
+ "style": {"avoid": ["halloween"]},
+ "slotStyle": {"id": "candid", "name": "Candid", "kind": "photo", "medium": "candid", "how": "default"},
  "colors": ["black", "yellow", "white"], "colorFilter": ["yellow"],
  "neighbours": [{"slot": "card-1", "state": "locked", "title": "Warm candid cafe meeting"}],
  "chosen": [{"slot": "card-1", "title": "Warm candid cafe meeting"}],
  "reuse": ["warm", "candid", "cafe", "meeting"], "skip": ["spooky", "mask"],
- "limits": {"searchTerms": 60, "perPage": 20, "filters": ["orientation", "colors", "number_of_people"]}}
+ "limits": {"searchTerms": 60, "perPage": 20, "filters": ["colors", "orientation", "number_of_people"]}}
 ```
 
 - `colors` is the palette as Envato's colour values (`pink red orange yellow green teal blue purple brown
   black grey white`) by hue, saturation and lightness, no repeats, palette order; `colorFilter` leaves out
   black, white and grey.
-- `tool`: `photo` (and `photos`) `search_photos`, `illustration` `search_graphics`, `video` `search_stock_video`,
-  `3d` `search_3d`.
+- `tool`: `photo` `search_photos`, `illustration` `search_graphics`, `infographic` `search_graphic_templates`, `video`
+  `search_stock_video`; `3d` has none (`null`). `slotStyle` is the style that applies (`how`: `slot`, `default`) or null.
 - `neighbours`: slots on the same `page` with a `selector` of the same number of ` > ` segments that shares
   its leading segments for at least half of them (and at least 2): one row of cards is one section.
 - `chosen`, `reuse`: the chosen candidate of the slot itself and of each neighbour that is locked, accepted or

@@ -19,17 +19,14 @@ Rules that come from Envato's terms, and do not bend:
 - No watermarked preview reaches a production build: the overlay is development only, and
   `slots.py check` fails the build while any slot is not licensed.
 - Do not analyse the images with AI. Choose from titles and the person's eye.
+- When checking the interface, use placeholder pages or measurements, never a screenshot of a page that shows Envato previews: the tool takes the strict reading of Envato's terms, and the model does not look at the images.
 
 All scripts are in `scripts/` (relative to this folder), Python standard library only. The slot file
 is `envato-slots.json` at the project root (`--slots-file` or `$ENVATO_SLOTS_FILE` to change it).
 
 ## Steps
 
-1. `slots.py init`. Then set the site's **style note** once: ask the person for a few words on the look
-   they want and any words to keep out (or propose one from the site: what it is for, the mood, things
-   that would be wrong, such as "halloween" or "polygraph" for an access-control product) and save it with
-   `slots.py style --aim "calm, warm, candid" --avoid halloween,polygraph`. `slots.py style` shows it. Also set
-   the top-level `palette` to the brand colours. Then for each place `slots.py add <slot> --where "Home, hero" --query "..." --type photos`.
+1. `slots.py init`. Then set up **styles**. A style is a named look of one kind (photo, illustration or infographic): a medium, a few words, words to avoid and that kind's search filters. Look at the site (what it is for, the mood, things that would be wrong) and propose to the person one default style per kind the site uses, starting from `slots.py styles presets` (flat vector, isometric, line art, 3D look, candid photo, studio photo, flat infographic), for example `slots.py styles add flat --name "Flat" --preset flat-vector --default`. Propose more when a section needs its own, such as infographics, and link a slot to one with `slots.py styles assign <slot> <style>` (a slot follows the default of its kind unless linked; `none` searches the brief alone). Words to keep out of every result go in the site note: `slots.py style --avoid halloween,polygraph`. `slots.py styles list` shows them. Also set the top-level `palette` to the brand colours. Then for each place `slots.py add <slot> --where "Home, hero" --query "..." --type photo` (or `illustration`, `infographic`). A file from before styles loads as it is; the first `styles` command moves its old looks over (see `references/slot-file.md`).
 2. Search with the `stock-asset-gallery` skill's tools (`search_photos` and so on) and save the
    tool output as it came back. Fetch **12 to 18 candidates per slot** (two or three result pages), so
    the person has plenty to choose from before they ever need to ask. `slots.py fill <slot> <file|->`
@@ -102,16 +99,8 @@ and **you answer it**: the Envato search tool is yours, and a local script canno
    for what the brief and the image's place ask for; never for anything else.
 3. Read the request's `context` (the same JSON as `slots.py context <slot>`, or `--page P --selector S` for
    a new one) and follow `references/search-guide.md`. In short: turn the brief into a scene a camera can
-   capture, add the style `aim` to each query within 60 characters, run **2 or 3 wordings in parallel**
-   with the tool the context names (`search_photos`, `search_graphics`, `search_stock_video`, or `search_3d`
-   when the brief asks for 3D), put the `colorFilter` colours in `colors` on **one** of them only, and use
-   `reuse` words (and leave out `skip` words) so the result sits with the locked neighbours. Keep **12 to 18
-   results** per wording, weed them by title, and save the tool output as it came back. Never look at the
-   images: Envato's terms do not address a model viewing a preview, and this tool takes the strict reading;
-   style comes from titles, authors, filters and the person's choices. Without a look for the type, propose one to the
-   person and set it (`slots.py style --look`). Build the wordings with
-   `slots.py query "<scene>" --type <type>` and hold one style as the guide's "Holding one style across a site"
-   says. The `fill` in the next step drops titles with an avoid word, ranks locked authors first, and says how many.
+   capture, run **2 or 3 wordings in parallel** with the tool the context names (`search_photos`, `search_graphics`, `search_graphic_templates` for infographics, or `search_stock_video`), and answer with the slot's own style: run `slots.py query "<scene>" --slot <slot>` (or `--type <kind>` for a place with no slot yet), which composes each wording from the brief and the style's medium and words, shows which part came from where, and reports what does not fit in 60 characters (send `searchTermsTrimmed`, or shorten the brief; a brief over 60 alone cannot be sent). Put the `colorFilter` colours in `colors` on **one** photo wording only, and use `reuse` words (and leave out `skip` words) so the result sits with the locked neighbours. Keep **12 to 18 results** per wording, weed them by title, and save the tool output as it came back. Never look at the images: Envato's terms do not address a model viewing a preview, and this tool takes the strict reading; style comes from titles, authors, filters and the person's choices. When the context's `slotStyle` is null and the slot is a photo, illustration or infographic, propose a style to the person and set it (`slots.py styles add`). `video` and `3d` slots take no style. Nothing is searched with Envato's 3D search: it returns model files, not images; "3D look" is an illustration preset. Hold one style as the guide's "Holding one style across a site" 
+says. The `fill` in the next step drops titles with an avoid word, ranks locked authors first, and says how many.
 4. `more`: `slots.py fill <slot> <file> --append`. `find`: use the request's `suggest` as the slot id (the helper made it from the nearest heading or the alt text and
    checked it is unused; it is never a bare tag name), then
    `slots.py add <slot> --where "<page and place>" --query "<main query>" --selector "<target.selector>"
