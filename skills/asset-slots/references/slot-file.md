@@ -22,6 +22,10 @@
 - `crop.x` and `crop.y` are a focal point in percent (0 to 100); `crop.zoom` is 1 to 3.
 - `selector` and `page` (per slot, optional text of at most 300 characters): where on the site the slot
   came from, set by `slots.py add --selector --page` when it was made from "Find options".
+- `slots.py add <slot>` with an id that exists is refused and the file is left as it was. `slots.py add <slot> --update`
+  changes only the given fields (`--where`, `--query`, `--type`, `--filters`, `--selector`, `--page`) and keeps the
+  candidates, `kept`, `removed`, `searches`, `style`, `look`, `crop`, `index` and `state`. It is refused on a slot that is
+  `locked`, `accepted` or `licensed` (unlock it first). A `--type` of another kind drops the slot's style link.
 - Lock freezes the whole slot, enforced by the helper: `POST /api/slots/<id>` on a slot in state `locked` or
   `accepted` answers 409 for any change to `index`, `crop` or `look`, unless the same body sets `state` to
   `draft` (the unlock is applied first, then the other fields). A body that changes only `state` is fine.
@@ -39,7 +43,8 @@
   style link of the old kind.
 - `removed` (per slot, optional): up to 300 item codes the person took out of this slot, oldest first. `fill`
   and `fill --append` never bring one back (they say how many they skipped). The full record of each removed
-  candidate lives in `.envato-slots/removed.json` (0600, by slot: `{"at": position, "c": candidate}`), not in
+  candidate lives in `.envato-slots/removed.json` (0600, by slot: `{"at": position, "c": candidate, "g": group id, "t": time}`; `g` and `t` are the same for every image one
+  action removed, so "Clear the rest" is one group, and a record without them counts as a group of one), not in
   the slot file, so the file stays small and Undo and Restore all work after a reload or a helper restart.
 - `palette` (top level, optional): up to 12 `#RRGGBB` colours the overlay offers as swatches for tint,
   shadows and highlights. Without it the overlay uses its own defaults.
@@ -94,7 +99,9 @@
 - CLI: `slots.py styles list | show ID | add ID --name N (--kind K | --preset P) [--medium T] [--words a,b] [--avoid a,b]
   [--filter K=V ...] [--sort S] [--default] | set ID (same flags, merging; `--unfilter K`, empty value removes) | remove ID
   [--unlink] | default ID | default --clear [--kind K] | assign SLOT ID|none|default | presets | migrate`. `remove` is
-  refused while slots link to the style unless `--unlink` (those slots then follow the default). `styles presets` prints
+  refused while slots link to the style unless `--unlink` (those slots then follow the default). The page's
+  `POST /api/styles` takes `{action: "remove", id, unlink: true}` for the same; it answers 409 and changes nothing when a
+  linked slot is locked, accepted or licensed (the error lists them). `styles presets` prints
   ready style bodies (flat vector, isometric, line art, 3D look, candid photo, studio photo, flat infographic) to start
   from; the person edits them. `slots.py style --look` and the related flags were removed: they say to use `styles`.
 - Migration: a file with `style.looks` still loads and behaves as before (each look is read as the default style of its
@@ -199,6 +206,8 @@ whole. Files are written atomically with mode 0600.
 The same endpoint takes four lists of item codes (at most 60 each): `keep` and `unkeep` (set or clear `kept`),
 `remove` (out of `candidates`, into `removed` and the private record; `index` follows the candidate that was
 showing, or the next one left, else the last) and `restore` (back from the record, in their old places).
+`restore_last: true` restores every image of the most recent removal group (the whole of a "Clear the rest",
+or the one image of a single removal), which is what the page's Undo asks for after a reload.
 Unknown ids are refused (400); removing every image is refused. A locked, accepted or licensed slot answers
 409 to all four, unless the same body sets `state` to `draft`. With `index` in the same body, `index` counts in
 the list as it will be. Command line mirrors: `slots.py keep|unkeep|remove SLOT ID...`, `restore SLOT ID...|--all`.

@@ -26,11 +26,34 @@
   var BASE = new URL(me.src).origin;
   var NS = 'http://www.w3.org/2000/svg';
 
+  /* everything the overlay holds on the page (listeners on window, document, page elements and media queries, timers,
+     observers, fetches) is recorded here so teardown can let go of all of it and a fresh load starts clean */
+  var OFF = [], TMR = {}, OBS = [], down = false, ABORT = window.AbortController ? new AbortController() : null;
+  function on(target, type, fn, opts) { target.addEventListener(type, fn, opts); OFF.push([target, type, fn, opts]); }
+  var setTimeout = function (fn, ms) {
+    if (down) return 0;
+    var id = window.setTimeout(function () { delete TMR[id]; fn(); }, ms);
+    TMR[id] = 't';
+    return id;
+  };
+  var setInterval = function (fn, ms) { if (down) return 0; var id = window.setInterval(fn, ms); TMR[id] = 'i'; return id; };
+  var clearTimeout = function (id) { delete TMR[id]; window.clearTimeout(id); };
+  var clearInterval = function (id) { delete TMR[id]; window.clearInterval(id); };
+  var fetch = function (url, o) { o = o || {}; if (ABORT && !o.signal) o.signal = ABORT.signal; return window.fetch(url, o); };
+  function releasePage() {
+    down = true;
+    OFF.splice(0).forEach(function (r) { r[0].removeEventListener(r[1], r[2], r[3]); });
+    Object.keys(TMR).forEach(function (id) { if (TMR[id] === 'i') window.clearInterval(+id); else window.clearTimeout(+id); });
+    TMR = {};
+    OBS.splice(0).forEach(function (o) { o.disconnect(); });
+    if (ABORT) ABORT.abort();
+  }
+
   var slots = {};          // id -> slot as the helper has it
   var E = {};              // id -> entry on this page {el, id, kind, mbox, hud, img, t}
   var seen = new WeakSet();
   var active = null, tool = null, compare = false, leaveTimer = 0;
-  var gen = 0, endTimer = 0, endHandler = null;
+  var gen = 0, endTimer = 0, endHandler = null, leaving = 0;   // leaving: the gen of a tool switch whose old pane is still fading or whose drawer is closing
   var saveTimer = 0, pending = {};
   var SW = [['#23272E', 'Charcoal'], ['#1B1E23', 'Warm dark'], ['#C1B065', 'Gold'], ['#98873D', 'Gold edge'], ['#FFFFFF', 'White'], ['#EFF0F2', 'Surface']];
   var HEXRE = /^#[0-9A-Fa-f]{6}$/;
@@ -494,7 +517,8 @@
     '#asp-root .asp-fixed{display:inline-flex;align-items:center;gap:7px;align-self:start;height:30px;padding:0 11px 0 9px;border-radius:8px;background:var(--fill);box-shadow:inset 0 0 0 1px var(--hair);color:var(--mute);cursor:default}',
     '#asp-root .asp-fixed svg{width:15px;height:15px}',
     '#asp-root .asp-spills{display:grid;gap:12px}',
-    '#asp-root .asp-sact{display:flex;gap:8px;flex-wrap:wrap;margin-top:2px}',
+    '#asp-root .asp-sact{display:flex;gap:8px;flex-wrap:nowrap;margin-top:2px}',
+    '#asp-root .asp-sact [data-sa="rm"]{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',   /* the confirm text never wraps the row (a wrap would step the height) */
     '#asp-root .asp-sact .asp-lbb{height:32px}',
     '#asp-root .asp-sact [aria-disabled="true"]{opacity:.45;cursor:default}',
     '#asp-root .asp-sdanger{background:transparent;box-shadow:inset 0 0 0 1px rgba(240,160,160,.4);color:#F0A0A0}',
@@ -954,6 +978,10 @@
     return hh;
   }
   function animateHeight(to, dur, ease, my, done) {
+    // this call is the animation that runs last, so it is the one that must settle the drawer: a resize started
+    // while the caller was preparing (a pane redraw calling softReflow) has bumped gen since the caller read it,
+    // and with the stale value fin would return early and leave the drawer at a fixed height
+    my = gen;
     // an animation still running is replaced: drop its listener and timer, or its stale handler would later
     // remove this one's and the drawer would never settle back to auto
     if (endHandler) { exp.removeEventListener('transitionend', endHandler); endHandler = null; }
@@ -1046,11 +1074,14 @@
       ripple();
       if (opts.kbd) focusFirst();
     } else if (!next) {
+      leaving = my;
       fadeOut(my);
-      animateHeight(0, DUR.close, EASE_OUT, my, hideExp);
+      animateHeight(0, DUR.close, EASE_OUT, my, function () { leaving = 0; hideExp(); });
     } else {
       showExp();
+      leaving = my;
       fadeOut(my, function () {
+        leaving = 0;
         renderPane(next);
         keepInView(expIn.getBoundingClientRect().height);
         animateHeight(expIn.getBoundingClientRect().height, DUR.swap, EASE_DRAWER, my, settle);
@@ -1281,7 +1312,13 @@
   }
   function undo() {
     var s = slots[active]; if (!s || s.state !== 'draft' || !(s.removed || []).length) return;
-    var c = ms(active), ids = c.undo && c.undo.length ? c.undo.pop() : [s.removed[s.removed.length - 1]];
+    var c = ms(active);
+    if (!(c.undo && c.undo.length)) {   /* after a reload the stack is empty: the helper knows the whole last removal */
+      send(active, { restore_last: true }, true);
+      sr.textContent = 'Last removal restored';
+      return;
+    }
+    var ids = c.undo.pop();
     restoreIds(ids.filter(function (i) { return s.removed.indexOf(i) > -1; }), false);
   }
   function restoreAll() { var s = slots[active]; if (s && s.state === 'draft' && (s.removed || []).length) restoreIds(s.removed.slice(), true); }
@@ -1475,37 +1512,37 @@
   }
   function hideTip() { clearTimeout(tipTimer); if (!tip) return; tip.classList.remove('asp-on'); tipFor = null; }
   function wireTips() {
-    document.addEventListener('pointerover', function (ev) {
+    on(document, 'pointerover', function (ev) {
       if (!root || ev.pointerType !== 'mouse') return;
       var b = tipTarget(ev.target);
       if (!b || b === tipFor) return;
       clearTimeout(tipTimer); clearTimeout(warmTimer);
       if (warm) showTip(b); else tipTimer = setTimeout(function () { showTip(b); }, 400);
     });
-    document.addEventListener('pointerout', function (ev) {
+    on(document, 'pointerout', function (ev) {
       if (!root || ev.pointerType !== 'mouse') return;
       var b = tipTarget(ev.target);
       if (!b || tipTarget(ev.relatedTarget) === b) return;
       hideTip(); clearTimeout(warmTimer); warmTimer = setTimeout(function () { warm = false; }, 300);
     });
-    document.addEventListener('pointerdown', function (ev) {
+    on(document, 'pointerdown', function (ev) {
       if (!root) return;
       lastPtr = ev.pointerType || 'mouse';
       var t = ev.target.closest ? ev.target.closest('[data-tap],.asp-pv') : null;
       if (t && t === tipFor && lastPtr !== 'mouse') return;   // a tap on the open info mark toggles it in the click below
       hideTip();
     }, true);
-    document.addEventListener('click', function (ev) {
+    on(document, 'click', function (ev) {
       if (!root || !ev.target.closest) return;
       var b = ev.target.closest('#asp-root [data-tap],.asp-pv[data-tip]');
       if (!b || ev.detail === 0) return;
       if (lastPtr === 'mouse') { if (!b.classList.contains('asp-pv')) showTip(b); return; }
       if (tipFor === b && tip.classList.contains('asp-on')) hideTip(); else showTip(b);   // touch has no hover: a tap toggles
     }, true);
-    document.addEventListener('focusin', function (ev) { var b = root && tipTarget(ev.target); if (b && b.matches(':focus-visible') && Date.now() - escAt > 150) showTip(b); });   // focus handed back by Escape stays quiet
-    document.addEventListener('focusout', function (ev) { if (root && tipTarget(ev.target) === tipFor) hideTip(); });
-    document.addEventListener('keydown', function (ev) { if (ev.key === 'Escape') { escAt = Date.now(); hideTip(); } });
-    addEventListener('scroll', hideTip, { passive: true, capture: true });
+    on(document, 'focusin', function (ev) { var b = root && tipTarget(ev.target); if (b && b.matches(':focus-visible') && Date.now() - escAt > 150) showTip(b); });   // focus handed back by Escape stays quiet
+    on(document, 'focusout', function (ev) { if (root && tipTarget(ev.target) === tipFor) hideTip(); });
+    on(document, 'keydown', function (ev) { if (ev.key === 'Escape') { escAt = Date.now(); hideTip(); } });
+    on(window, 'scroll', hideTip, { passive: true, capture: true });
   }
   var snapA = function (a) { a = ((Math.round(a) % 360) + 360) % 360; var ss = [0, 90, 180, 270, 360]; for (var i = 0; i < ss.length; i++) if (Math.abs(a - ss[i]) <= 4) return ss[i] % 360; return a; };
   var dialDrag = false;
@@ -1567,7 +1604,7 @@
     });
     wireTips();
     /* click outside closes */
-    document.addEventListener('pointerdown', function (ev) {
+    on(document, 'pointerdown', function (ev) {
       var t = ev.target;
       if (fctx) {
         if (strip.contains(t) || fctx.el.contains(t) || t.closest('.asp-rail,.asp-drw') || t.closest('.asp-fchip')) return;
@@ -1581,7 +1618,7 @@
     }, true);
     /* Escape closes the nearest layer first. With the panel open and nothing else open, or the focus inside the panel, it closes
        the panel. Otherwise: the Find options strip, then a slot's tool drawer, then the slot's strip, and the panel last. */
-    document.addEventListener('keydown', function (ev) {
+    on(document, 'keydown', function (ev) {
       if (ev.key !== 'Escape' || !root) return;
       if (dOpen && (!(fctx || active) || drw.contains(document.activeElement))) { ev.preventDefault(); closeDrawer(true); return; }
       if (fctx) { ev.preventDefault(); closeFind(true); return; }
@@ -1604,23 +1641,23 @@
     expIn.addEventListener('keydown', function (ev) {
       if (ev.key === 'Enter' && ev.target.classList && ev.target.classList.contains('asp-in')) { ev.preventDefault(); liveAct('send'); }
     });
-    document.addEventListener('pointermove', function (ev) {
+    on(document, 'pointermove', function (ev) {
       if (ev.pointerType === 'touch') return;
       lastPt = [ev.clientX, ev.clientY];
       if (!moveQ) { moveQ = true; setTimeout(function () { moveQ = false; probe(lastPt[0], lastPt[1]); }, 40); }
     }, { passive: true });
-    document.addEventListener('pointerdown', tapDown, true);
-    document.addEventListener('click', tapClick, true);
-    document.addEventListener('focusin', focusIn);
-    document.addEventListener('focusout', focusOut);
-    document.addEventListener('keydown', keyFind);
-    addEventListener('asp-teardown', teardown);
+    on(document, 'pointerdown', tapDown, true);
+    on(document, 'click', tapClick, true);
+    on(document, 'focusin', focusIn);
+    on(document, 'focusout', focusOut);
+    on(document, 'keydown', keyFind);
+    on(window, 'asp-teardown', teardown);
     chip.addEventListener('pointerenter', function () { clearTimeout(chipTimer); });
     chip.addEventListener('pointerleave', function () { hideChip(); });
     chip.addEventListener('click', function () { if (chipEl) openFind(chipEl); });
-    addEventListener('scroll', function () { if (chipEl) { if (kbEl) showChip(chipEl); else hideChip(true); } if (fctx) placeBox(fctx.el); }, { passive: true, capture: true });
-    addEventListener('resize', function () { Object.keys(E).forEach(function (id) { syncBox(E[id]); }); place(); hideTip(); if (fctx) placeBox(fctx.el); });
-    mq.addEventListener('change', function () { if (active) close(false, true); if (fctx) closeFind(false, true); if (dOpen) closeDrawer(false); });
+    on(window, 'scroll', function () { if (chipEl) { if (kbEl) showChip(chipEl); else hideChip(true); } if (fctx) placeBox(fctx.el); }, { passive: true, capture: true });
+    on(window, 'resize', function () { Object.keys(E).forEach(function (id) { syncBox(E[id]); }); place(); hideTip(); if (fctx) placeBox(fctx.el); });
+    on(mq, 'change', function () { if (active) close(false, true); if (fctx) closeFind(false, true); if (dOpen) closeDrawer(false); });
   }
   /* ---------- the slots panel ----------
      A slim tab on the left edge (the rail) opens a drawer that PUSHES the page. The push is one registered
@@ -1987,7 +2024,7 @@
       if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); licSaveName(); }
       else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); licEdit(false); }
     });
-    document.addEventListener('visibilitychange', licSync);
+    on(document, 'visibilitychange', licSync);
   }
 
   /* the Activity list: the request log, as rows */
@@ -2069,15 +2106,18 @@
     });
   }
 
-  /* fixed elements: html's margin cannot move them (they are placed against the window), so each one that is anchored
+  /* fixed elements, and absolute ones placed against the page's root: html's margin cannot move them (they are placed against the window or the initial containing block), so each one that is anchored
      to a left edge and lies at least partly under the drawer gets the same push as a margin. One that is as wide as
      the window also gets a narrower max-width, so it shrinks with the page. Elements left alone: those with no left
      offset (they sit where the flow puts them, so they already ride the margin), those wholly outside the drawer's
      strip, those off screen, and those fixed against a transformed parent (that parent moves them). */
   function leftIsAuto(el) { try { var v = el.computedStyleMap().get('left'); return !!v && v.value === 'auto'; } catch (x) { return false; } }
-  function fixedToWindow(el) {
+  /* the same walk answers for an absolute element: with no positioned ancestor (positioned = anything but static),
+     its containing block is the page's root, so html's margin does not move it. One inside a positioned parent rides the page. */
+  function fixedToWindow(el, abs) {
     for (var n = el.parentElement; n && n !== document.documentElement; n = n.parentElement) {
       var s = getComputedStyle(n);
+      if (abs && s.position !== 'static') return false;
       if (s.transform !== 'none' || s.perspective !== 'none' || s.filter !== 'none' || (s.backdropFilter && s.backdropFilter !== 'none') || /paint|layout|strict|content/.test(s.contain) || /transform|filter|perspective/.test(s.willChange)) return false;
     }
     return true;
@@ -2089,9 +2129,9 @@
       el = all[i];
       if (el.hasAttribute('data-asp-fx') || root.contains(el)) continue;
       cs = getComputedStyle(el);
-      if (cs.position !== 'fixed' || leftIsAuto(el)) continue;
+      if ((cs.position !== 'fixed' && cs.position !== 'absolute') || leftIsAuto(el)) continue;
       r = el.getBoundingClientRect();
-      if (r.width < 1 || r.right <= 1 || r.left >= DW - 1 || !fixedToWindow(el)) continue;
+      if (r.width < 1 || r.right <= 1 || r.left >= DW - 1 || !fixedToWindow(el, cs.position === 'absolute')) continue;
       el.setAttribute('data-asp-fx', ''); el.style.setProperty('--asp-fxm', cs.marginLeft);
       if (r.width >= cw - 2) { el.setAttribute('data-asp-fw', ''); el.style.setProperty('--asp-fxw', cs.width); }
       fxList.push(el);
@@ -2408,7 +2448,7 @@
     if (styleEl) styleEl.remove();
     clearTimeout(dEndTimer); if (endFn) html.removeEventListener('transitionend', endFn);
     licRun = false; licGen++; clearTimeout(licT); clearTimeout(licDeferT); clearTimeout(licCopyT); licEls = null;
-    document.removeEventListener('visibilitychange', licSync);
+    releasePage();
     html.classList.remove('asp-dw', 'asp-dwo'); html.style.removeProperty('--asp-ml'); if (!html.getAttribute('style')) html.removeAttribute('style');
     unmarkFixed(); pushed = dOpen = false;
     root.remove(); root = null; chipEl = kbEl = null; fctx = null;
@@ -2492,7 +2532,8 @@
   }
   /* a change in the drawer's content: ease its height to the new natural height, as the tone sections do */
   function reflow(fn) {
-    if (reduce.matches || !exp.offsetHeight) { fn(); exp.style.height = 'auto'; return; }
+    var mid = leaving && leaving === gen;           // a tool switch is fading its old pane: it carries the height
+    if (reduce.matches || !exp.offsetHeight || mid) { fn(); if (!mid) exp.style.height = 'auto'; return; }
     var my = ++gen;
     freeze();
     fn();
@@ -2659,7 +2700,7 @@
   }
   var searchEl = function (sel) { return q(sel, expIn); };
   function softReflow(fn) {
-    if (reduce.matches || !exp.offsetHeight) { fn(); return; }
+    if (reduce.matches || !exp.offsetHeight || (leaving && leaving === gen)) { fn(); return; }   // mid-switch: the switch carries the height
     var my = ++gen, from = freeze();
     fn();
     var to = expIn.getBoundingClientRect().height;
@@ -2667,6 +2708,8 @@
     keepInView(to);
     animateHeight(to, DUR.resize, EASE_DRAWER, my, settle);
   }
+  /* tests only: the page sets window.__ASP_TEST__ before this file loads, to start height animations directly */
+  if (window.__ASP_TEST__) window.__aspTest = { animateHeight: animateHeight, softReflow: softReflow, settle: settle, expIn: function () { return expIn; }, gen: function () { return gen; } };
   function paintStyle(id) {
     paintPicker();
     var sel = searchEl('.asp-sel'); if (!sel) return;
@@ -2984,8 +3027,8 @@
     var d = styQ('[data-sa="def"]'), r = styQ('[data-sa="rm"]'), used = s.uses.linked > 0;
     d.textContent = s.default ? 'Default' : 'Make default'; d.setAttribute('aria-disabled', String(!!s.default)); d.dataset.on = s.default ? '1' : '0';
     d.dataset.tip = s.default ? 'This is the default ' + styKindName(s.kind).toLowerCase() + ' style' : 'Use this style for every ' + styKindName(s.kind).toLowerCase() + ' image that has no style of its own';
-    r.setAttribute('aria-disabled', String(used));
-    if (used) r.dataset.tip = 'Assign its images to another style first'; else r.dataset.tip = 'Remove this style';
+    r.dataset.n = String(s.uses.linked);
+    r.dataset.tip = used ? 'Remove this style: its ' + s.uses.linked + ' linked images go back to the default' : 'Remove this style';
     styQ('.asp-stk').textContent = styKindName(s.kind);
     styPaintImages(s);
     styPaintPills(s);
@@ -3078,14 +3121,15 @@
     stySend({ filters: ex });
   }
   function styRemove(btn) {
-    if (btn.getAttribute('aria-disabled') === 'true') return;
     if (btn.dataset.arm !== '1') {
-      btn.dataset.arm = '1'; btn.textContent = 'Remove it?';
+      var n = +btn.dataset.n || 0;
+      btn.dataset.arm = '1'; btn.textContent = n ? 'Remove? ' + n + ' to default' : 'Remove it?';
+      if (n) btn.dataset.tip = 'Click again to remove this style. Its ' + n + ' linked ' + (n === 1 ? 'image goes' : 'images go') + ' back to the default style.';
       clearTimeout(STY.armT); STY.armT = setTimeout(function () { btn.dataset.arm = '0'; btn.textContent = 'Remove'; }, 3000);
       return;
     }
     clearTimeout(STY.armT);
-    api('POST', '/api/styles', { action: 'remove', id: STY.id }).then(function (j) {
+    api('POST', '/api/styles', { action: 'remove', id: STY.id, unlink: true }).then(function (j) {
       styApply(j); STY.view = 'list'; STY.id = null; styPickOff();
       styEase(function () { styRenderList(); styQ('[data-v="edit"]').hidden = true; styQ('[data-v="list"]').hidden = false; dsc.scrollTop = 0; }, styQ('[data-v="list"]'));
     }, function (e) { btn.dataset.arm = '0'; btn.textContent = 'Remove'; styMsg(e.message, true); });
@@ -3174,7 +3218,7 @@
       else if (act === 'pick') { var sy = styById(STY.id); STY.pick = !STY.pick; styEase(function () { styPaintImages(sy); }, null); styLabels(); }
     });
     p.addEventListener('input', function (ev) { if (ev.target.dataset && ev.target.dataset.f) styTextInput(ev.target); });
-    window.addEventListener('click', styPickClick, true);
+    on(window, 'click', styPickClick, true);
     loadStyles().then(function (j) { q('[data-n="sty"]').textContent = String(j.styles.length); if (!STY.data) { STY.data = j; styRenderList(); } styLabels(); paintPicker(); }, function () {});
   }
   function initSearch() {
@@ -3368,7 +3412,7 @@
     if (kind === 'img') {
       el.style.opacity = '0';     // the page's own image stays as the click target and keeps the layout
       el.parentNode.insertBefore(mbox, el); el.parentNode.insertBefore(hud, el.nextSibling); el.parentNode.insertBefore(pvh, hud.nextSibling);
-      if (window.ResizeObserver) new ResizeObserver(function () { syncBox(e); }).observe(el);
+      if (window.ResizeObserver) { var ro = new ResizeObserver(function () { syncBox(e); }); OBS.push(ro); ro.observe(el); }
       syncBox(e);
     } else {
       if (getComputedStyle(el).position === 'static') el.style.position = 'relative';
@@ -3381,12 +3425,12 @@
     if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
     if (!el.hasAttribute('role')) el.setAttribute('role', 'button');
     if (!el.hasAttribute('aria-label')) el.setAttribute('aria-label', 'Image slot ' + id + '. Press Enter to edit.');
-    el.addEventListener('click', function (ev) {
+    on(el, 'click', function (ev) {
       if (ev.target.closest('a,button,input,select,textarea')) return;
       if (ev.target.closest('.asp-pv') && lastPtr !== 'mouse') return;
       if (active !== id) open(id, false);
     });
-    el.addEventListener('keydown', function (ev) {
+    on(el, 'keydown', function (ev) {
       if (ev.target === el && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); if (active !== id) open(id, true); else row.querySelector('button').focus(); }
     });
     var dragging = false;
@@ -3396,14 +3440,14 @@
       e.t.focus = { x: Math.round(Math.min(100, Math.max(0, (ev.clientX - r.left) / r.width * 100))), y: Math.round(Math.min(100, Math.max(0, (ev.clientY - r.top) / r.height * 100))) };
       draw(id); saveLook(id);
     }
-    el.addEventListener('pointerdown', function (ev) {
+    on(el, 'pointerdown', function (ev) {
       if (active !== id || tool !== 'position' || compare || ev.target.closest('a,button,input')) return;
       ev.preventDefault(); dragging = true; puck.classList.add('asp-drag');
       try { el.setPointerCapture(ev.pointerId); } catch (x) { /* synthetic pointer */ }
       setF(ev);
     });
-    el.addEventListener('pointermove', function (ev) { if (dragging) setF(ev); });
-    ['pointerup', 'pointercancel'].forEach(function (n) { el.addEventListener(n, function () { dragging = false; puck.classList.remove('asp-drag'); }); });
+    on(el, 'pointermove', function (ev) { if (dragging) setF(ev); });
+    ['pointerup', 'pointercancel'].forEach(function (n) { on(el, n, function () { dragging = false; puck.classList.remove('asp-drag'); }); });
     draw(id);
   }
   function scan() {
@@ -3449,6 +3493,7 @@
     listenT = setInterval(function () { if (!document.hidden) refreshListener(); }, 8000);
     var t = null;
     obs = new MutationObserver(function () { clearTimeout(t); t = setTimeout(scan, 300); });
+    OBS.push(obs);
     obs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-envato-slot'] });
   }
   function boot() {
@@ -3462,5 +3507,5 @@
     if (window.requestIdleCallback) window.requestIdleCallback(boot, { timeout: 1500 });
     else setTimeout(boot, 300);
   }
-  if (document.readyState === 'complete') later(); else window.addEventListener('load', later);
+  if (document.readyState === 'complete') later(); else on(window, 'load', later);
 })();
