@@ -9,6 +9,10 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
+### Added: the Styles tab's helper endpoints (#118)
+
+- `GET /api/styles` now also returns each style's resolved filters, its uses and the presets; `POST /api/styles` adds, changes, defaults, removes and assigns styles for the page.
+
 ### Added: the Search tool, history and More like the kept ones (#114)
 
 - A "Find more like the N kept" button under Search again, and a "History for this image" list of past searches (query,
