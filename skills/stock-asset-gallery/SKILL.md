@@ -15,7 +15,7 @@ terms" below before the first search: those rules are not optional.
 
 ## What it shows
 
-Every asset type the MCP server searches. Photos, graphics, graphic, presentation, web and CMS
+Every asset type the MCP server searches, except 3D (see below). Photos, graphics, graphic, presentation, web and CMS
 templates, WordPress, fonts and add-ons show as image cards; stock video and video templates
 show their 16:9 cover still. **Music and sound effects have no preview**: the MCP server returns
 only a title, an author and a link, so they show as a list with "Listen on Envato". Never claim
