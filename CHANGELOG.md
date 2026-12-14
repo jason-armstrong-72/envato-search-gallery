@@ -20,7 +20,22 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - Keyboard: arrows move, Enter or Space tries, K keeps, Delete or Backspace removes, Z undoes. A locked slot
   freezes all of it. Claude reads kept and removed titles when searching again (closes #92).
 
-### Added: keep one visual style across a site (#102)
+## 0.12.0 (2026-12-14)
+
+This release makes asset slots a tool you can run a whole site through. Any image on a page can become a
+slot, requests go straight from the page to your Claude session, searches follow the site's style and hold
+one look across its images, a side panel lists every slot, the License tab takes the chosen images through
+licensing in one pass, and the interface carries far less small text.
+
+Things to know before you update:
+
+- The slots pill at the bottom left is replaced by a tab on the left edge of the page.
+- Lock now freezes a slot's position and look as well as its image.
+- Start the helper with `slots.py serve --watch` if you want downloads swapped in for you.
+- Set a look for illustrations (`slots.py style --look illustration ...`): without one, most results carry no
+  style signal.
+
+### Added: keep one visual style across a site (#102, #105)
 
 - The style note can hold a look for photos and one for illustrations: a medium (flat vector, isometric), a few
   words and the search filters to use. Set it with `slots.py style --look`. Real searches showed that without a
@@ -33,7 +48,7 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
   happens before the 60 candidate limit. `fill` says how many are by a locked author; `--no-rank` turns it off.
 - Still no looking at the images: style comes from titles, authors, filters and your choices only. The search
   guide explains the method, its limits and what 280 real results showed.
-### Changed: a cleaner asset slots interface (#101)
+### Changed: a cleaner asset slots interface (#101, #103)
 
 - Less small text. The slot count shows once (on the tabs and the tab on the left edge), not three times. Labels that
   repeated their own options are gone ("Fit", "Tone", "Colour", "Type"), "Corner radius" is "Radius", and the
@@ -49,7 +64,7 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - Shorter status lines: "Locked", "Filled; page not marked yet", "All N in place" (the rest is a tooltip),
   "Watching <folder>". Warnings, errors and the pop-up help are unchanged.
 
-### Added: license every chosen image in one pass (#83)
+### Added: license every chosen image in one pass (#83, #89)
 
 - The License tab now lists every locked or accepted slot, and every licensed one, with its picture and crop,
   where it sits, its title, its Envato item code and a status: Ready, Opened, Downloaded or In place. When every
@@ -72,14 +87,14 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - Unverified with a paid account: that Envato's downloaded file names contain the item code, and that Envato asks
   for a project name at download.
 
-### Added: a side panel that pushes the page (#85)
+### Added: a side panel that pushes the page (#85, #88)
 
 - The slots pill at the bottom left is gone. A slim tab on the left edge of the page shows the slot count, how
   many locked slots still need licensing and the Claude connection dot. It opens a 360 px drawer with three
   tabs: Slots (every slot with its picture and crop, where it sits, its state and how many candidates it has;
   click a row to scroll to the slot and open its strip beside the drawer, with the row highlighted while the
-  strip is open), Activity (the request log, with "Claude searched: ...") and License (an empty state for now,
-  with the number still to license on the tab).
+  strip is open), Activity (the request log, with "Claude searched: ...") and License (the list above, with
+  the number still to license on the tab).
 - The drawer pushes the page: the page's left edge moves with the drawer on every frame, so it never covers
   the page or re-centres it afterwards. Fixed and sticky headers and other fixed elements on the left move
   with the page, the layout gets 360 px narrower instead of shifting off screen, and the page's scroll
@@ -88,7 +103,7 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
   the edge. Opening takes about 280 ms and closing 240 ms, and ends with no step after the motion stops;
   reduced motion makes it instant. On a phone the panel is a bottom sheet that does not push the page.
 
-### Added: searches that follow the site's style (#84)
+### Added: searches that follow the site's style (#84, #87)
 
 - A slot file can carry a style note: an aim in a few words and a list of words to avoid. Claude asks for one
   (or proposes one from the site) when it sets a site up. `slots.py style` sets and shows it, and a note of the
@@ -102,7 +117,7 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - A new search guide shows how to turn an abstract brief into a scene a camera can capture, and the limits of
   Envato search. Claude never looks at the images, so a look is matched from titles and choices only.
 
-### Added: asset slots, find options and a live link to Claude (#81)
+### Added: find options for any image, and a live link to Claude (#81, #82)
 
 - Any image or CSS background image that is not a slot gets a "Find options" chip on hover in
   development. It opens a compact strip: say what the image should show, choose Photo, Video cover or
@@ -110,8 +125,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - In a slot's Images drawer, once every fetched candidate is shown, the More tile becomes "Find more".
 - Requests go to the local helper and wake a Claude session listening with `slots.py wait`, which answers
   with `slots.py done` or `fail`. The strip shows Sent, Searching and N added, can cancel, and shows
-  "Claude searched: <query>". A "N new" badge, a connection dot and an activity log in the slots pill
-  follow along. With no listener, Send copies a plain request instead.
+  "Claude searched: <query>". A "N new" badge, a connection dot and an activity log (now in the side
+  panel) follow along. With no listener, Send copies a plain request instead.
 - The helper keeps requests in `.envato-slots/` (private folder and files), takes them only from the
   named development origin, and gives the listener endpoints a token.
 - `slots.py add` takes `--selector` and `--page` to record where a slot came from.
@@ -131,10 +146,10 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - Lock now freezes the image's position and look as well as the choice of image. The overlay disables
   every control and the helper refuses changes to a locked or accepted slot (unless the request unlocks it).
 - A new slot named from a heading with an apostrophe no longer gets a stray hyphen ("wasn't" gives `wasnt`,
-  not `wasn-t`), and the hint under the license project name lines up with the box above it (#96).
+  not `wasn-t`), and the hint under the license project name lines up with the box above it (#96, #97).
 - A long slot name now ends on a whole word ("Asset managers and investment firms" gives
   `asset-managers-and-investment`), and the search guide says that illustrations have no colour filter, so
-  colour goes in the search words (#99).
+  colour goes in the search words (#99, #100).
 
 ## 0.11.0 (2026-12-14)
 
