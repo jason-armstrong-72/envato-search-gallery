@@ -2056,6 +2056,45 @@ class PanelInBrowser(unittest.TestCase):
         trace("T.q('#asp-root .asp-dx').click()", 700, 0)
         self.assertEqual(self.js("JSON.stringify([document.documentElement.className, document.documentElement.getAttribute('style')])"), ["", None])
 
+    def test_07b_absolute_elements_anchored_to_the_root_move_with_the_push(self):
+        """Issue 91: an absolute element placed against the root stays under the drawer unless it is pushed; one in a positioned parent rides the page."""
+        self.js("""var h = '<div id=absroot style="position:absolute;left:0;top:200px;width:90px;height:30px;background:#fc9"></div>'
+            + '<div id=posparent style="position:relative;height:60px;margin:0 0 0 0"><div id=absin style="position:absolute;left:0;top:0;width:90px;height:30px;background:#9cf"></div></div>';
+            var w = document.createElement('div'); w.id = 'abswrap'; w.innerHTML = h; document.body.appendChild(w); '1'""")
+        L = "JSON.stringify([+T.q('#absroot').getBoundingClientRect().left.toFixed(3), +T.q('#absin').getBoundingClientRect().left.toFixed(3), +T.q('#fixedside').getBoundingClientRect().left.toFixed(3), +document.documentElement.getBoundingClientRect().left.toFixed(3)])"
+        try:
+            self.assertEqual(self.js(L), [0, 0, 10, 0])
+            self.open_panel()
+            self.assertEqual(self.js(L), [360, 360, 370, 360])                     # the root-anchored one clears the drawer; the inner one moved only with the page; the fixed one as before
+            self.assertEqual(self.js("JSON.stringify([T.q('#absroot').hasAttribute('data-asp-fx'), T.q('#absin').hasAttribute('data-asp-fx')])"), [True, False])
+            self.close_panel()
+            self.assertEqual(self.js(L), [0, 0, 10, 0])                            # back exactly where it started
+            self.assertEqual(self.js("JSON.stringify([T.q('#absroot').getAttribute('style').indexOf('--asp'), T.q('#absroot').hasAttribute('data-asp-fx')])"), [-1, False])
+            def trace(action, ms, final):
+                self.js(f"""window.__at = []; (function () {{ var a = T.q('#absroot'), h = document.documentElement, t0 = performance.now();
+                    (function f() {{ window.__at.push([Math.round(performance.now() - t0), +a.getBoundingClientRect().left.toFixed(3), +h.getBoundingClientRect().left.toFixed(3)]);
+                    if (performance.now() - t0 < {ms}) requestAnimationFrame(f); }})(); }})(); {action}; '1'""")
+                self.wait(ms / 1000 + 0.5)
+                s = self.js("JSON.stringify(window.__at)")
+                self.assertGreaterEqual(len(s), 8)
+                for t, a, hl in s:
+                    self.assertLessEqual(abs(a - hl), 1, f"the root-anchored element and the page differ at {t} ms: {a} vs {hl}")
+                vals = [x[1] for x in s]
+                self.assertEqual(vals[-1], final)
+                n = next(i for i, v in enumerate(vals) if abs(v - final) < 0.01)
+                self.assertTrue(all(abs(v - final) < 0.01 for v in vals[n:]), "something moved after the motion stopped")
+                steps = [abs(vals[i] - vals[i - 1]) for i in range(1, n + 1)]
+                self.assertGreater(len(steps), 4)
+                self.assertLessEqual(steps[-1], steps[-2] + 0.75, f"a step at the very end ({steps[-4:]})")
+                self.assertLess(steps[-1], 2.0)
+                if os.environ.get("STRIP_TRACE"):
+                    print(f"\n{action[:30]}: {len(s)} frames, last frames {s[max(0, n - 3):n + 2]}, last steps {[round(x, 2) for x in steps[-4:]]}")
+            trace("T.q('#asp-root .asp-rail').click()", 700, 360)
+            trace("T.q('#asp-root .asp-dx').click()", 700, 0)
+            self.assertEqual(self.js(L), [0, 0, 10, 0])
+        finally:
+            self.js("var w = document.getElementById('abswrap'); if (w) w.remove(); '1'")
+
     def test_08_phone_sheet_does_not_push(self):
         self.run_browser("set", "viewport", "390", "844"); self.wait(0.8)
         r = self.js("JSON.stringify({pos: getComputedStyle(T.q('#asp-root .asp-rail')).bottom, w: T.q('#asp-root .asp-rail').getBoundingClientRect().width, h: T.q('#asp-root .asp-rail').getBoundingClientRect().height})")
