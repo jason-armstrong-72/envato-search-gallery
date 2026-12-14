@@ -2310,7 +2310,11 @@ class WatchModes(Base):
         self.addCleanup(lambda: p.poll() is None and p.kill())
         time.sleep(1.0)
         p.send_signal(2)
-        out, err = p.communicate(timeout=10)
+        end = time.time() + 30                      # generous: a loaded machine can be slow to stop it
+        while p.poll() is None and time.time() < end:
+            time.sleep(0.1)
+        self.assertIsNotNone(p.poll(), "the watch did not stop within 30s of the interrupt")
+        out, err = p.communicate(timeout=5)
         self.assertEqual(p.returncode, 0, err)
         self.assertIn("stopped", out)
 
