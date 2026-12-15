@@ -147,8 +147,10 @@ and Envato has not reviewed the plugin. The rules that shaped it:
   - With the maker's name hidden, text fell to 36% and viewing stayed at 72%.
   - A blind model rater scored viewing's first picks as the closest in style overall (3.80 of 5,
     against 3.41 to 3.49 for text), most clearly on open web images with no catalogue labels.
+  - A person judging 40 of the sets blind put the methods in the same order, with a smaller margin.
   - So text is enough when the library names a specific maker; viewing keeps working when it does
-    not. Museum archives are not a stock library, and the rater was a model, not a person.
+    not. Museum archives are not a stock library, and one person's judgement is an indication, not
+    proof.
 
 ## Left out because of the terms
 
