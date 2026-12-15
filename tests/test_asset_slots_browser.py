@@ -1635,6 +1635,7 @@ class SearchInBrowser(unittest.TestCase):
     open_slot = StripInBrowser.open_slot
     trace_check = KeepersInBrowser.trace_check
     settle_trace = KeepersInBrowser.settle_trace
+    QUIET, quiet = KeepersInBrowser.QUIET, KeepersInBrowser.quiet           # settle_trace waits for the overlay to be still
 
     def saved(self, sid):
         time.sleep(0.6)
