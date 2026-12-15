@@ -1120,7 +1120,7 @@
   function resizePane() {
     var vis = function () { return Array.prototype.filter.call(expIn.querySelectorAll('[data-when]'), function (el) { return !el.hidden; }); };
     var before = vis();
-    if (reduce.matches) { syncPane(); return; }
+    if (reduce.matches || (leaving && leaving === gen)) { syncPane(); return; }   // mid-switch: the switch carries the height
     var my = ++gen;
     freeze();
     syncPane();
@@ -2773,7 +2773,7 @@
     animateHeight(to, DUR.resize, EASE_DRAWER, my, settle);
   }
   /* tests only: the page sets window.__ASP_TEST__ before this file loads, to start height animations directly */
-  if (window.__ASP_TEST__) window.__aspTest = { animateHeight: animateHeight, softReflow: softReflow, settle: settle, expIn: function () { return expIn; }, gen: function () { return gen; } };
+  if (window.__ASP_TEST__) window.__aspTest = { animateHeight: animateHeight, softReflow: softReflow, resizePane: resizePane, settle: settle, expIn: function () { return expIn; }, gen: function () { return gen; } };
   function paintStyle(id) {
     paintPicker();
     var sel = searchEl('.asp-sel'); if (!sel) return;
