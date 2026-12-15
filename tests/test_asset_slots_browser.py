@@ -682,10 +682,56 @@ class KeepersInBrowser(unittest.TestCase):
     tearDownClass = classmethod(StripInBrowser.tearDownClass.__func__)
     run_browser = classmethod(StripInBrowser.run_browser.__func__)
     js = StripInBrowser.js
-    wait = StripInBrowser.wait
     saved = StripInBrowser.saved
     open_slot = StripInBrowser.open_slot
     close_strip = StripInBrowser.close_strip
+
+    # Issue 150: on a busy machine a fixed sleep can end before the drawer settles, and the tests share one page in order.
+    # Every wait now also waits for the overlay to be still, and once a test fails the later ones are skipped by name
+    # rather than run on the state it left behind.
+    broken = None
+
+    def setUp(self):
+        if type(self).broken:
+            self.skipTest(f"{type(self).broken} failed, and this test starts from the state it leaves")
+
+    def run(self, result=None):
+        # counted on the result, which every Python version keeps; _outcome.success no longer says whether a test failed
+        before = (len(result.failures) + len(result.errors)) if result is not None else 0
+        result = super().run(result)
+        if result is not None and len(result.failures) + len(result.errors) > before:
+            type(self).broken = self._testMethodName
+        return result
+
+    QUIET = """JSON.stringify((function () { var x = T.q('#asp-root .asp-exp'), s = T.q('#asp-root .asp-strip'), open = !!s && !s.hidden;
+        var moving = document.getAnimations().filter(function (a) { var t = a.effect && a.effect.target;
+            return a.playState === 'running' && t && t.closest && t.closest('#asp-root') && a.effect.getComputedTiming().iterations !== Infinity; }).length;
+        return [open && x && x.style.visibility !== 'hidden' ? x.style.height || 'auto' : 'auto', moving, open ? Math.round(s.getBoundingClientRect().top) : -1, Math.round(scrollY), innerWidth, innerHeight]; })())"""
+
+    def quiet(self, secs=10):
+        """Wait until the overlay is still: the drawer back at its natural height, no animation of its own running,
+        and the strip, the page scroll and the window size unchanged across two reads."""
+        end, last = time.time() + secs, None
+        while time.time() < end:
+            now = self.js(self.QUIET)
+            if now[0] == "auto" and now[1] == 0 and now == last:
+                return
+            last = now
+            time.sleep(0.1)
+        self.fail(f"the overlay never settled: {last}")
+
+    def wait(self, secs=0.45):
+        time.sleep(secs)
+        self.quiet()
+
+    def viewport(self, w, h):
+        self.run_browser("set", "viewport", str(w), str(h))
+        end = time.time() + 10
+        while self.js("JSON.stringify([innerWidth, innerHeight])") != [w, h]:
+            if time.time() > end:
+                self.fail(f"the window never became {w} x {h}")
+            time.sleep(0.1)
+        self.wait(0.3)
 
     def st(self):
         return self.js("K.st()")
@@ -711,15 +757,17 @@ class KeepersInBrowser(unittest.TestCase):
         if os.environ.get("STRIP_TRACE"):
             print(f"\n{what}: {len(samples)} frames, ends at frame {n}: {samples[max(0, n - 6):n + 1]}, steps {[round(x, 2) for x in steps[-5:]]}")
 
-    def settle_trace(self, code, secs=0.9):
-        self.js(f"T.trace(700); {code}; '1'")
+    def settle_trace(self, code, secs=1.6):
+        # traced for 1.5 s, well past the motion, so a slow frame cannot end the trace before the drawer settles
+        self.js(f"T.trace(1500); {code}; '1'")
         time.sleep(secs)
+        self.quiet()
         return self.js("JSON.stringify(window.__trace)")
 
     # ---- in order: the page keeps its state between the tests ----
 
     def test_01_big_thumbnails_three_across_and_the_header(self):
-        self.run_browser("set", "viewport", "1280", "720")
+        self.viewport(1280, 720)
         self.open_slot("a")
         r = self.js("""JSON.stringify({tiles: T.qa('#asp-root .asp-tile').map(function (d) { var b = d.getBoundingClientRect(); return [Math.round(b.left), Math.round(b.top), b.width]; }).slice(0, 6),
             n: T.qa('#asp-root .asp-tile').length, g: T.q('#asp-root .asp-grid').getBoundingClientRect().height, sh: T.q('#asp-root .asp-grid').scrollHeight, ch: T.q('#asp-root .asp-grid').clientHeight,
@@ -912,7 +960,7 @@ class KeepersInBrowser(unittest.TestCase):
         self.js("T.act('undo'); '1'"); self.wait(0.7)
 
     def test_11_phone_sheet(self):
-        self.run_browser("set", "viewport", "390", "800"); self.wait(0.8)
+        self.viewport(390, 800)
         self.close_strip()
         self.open_slot("a")
         self.wait(0.5)
@@ -933,7 +981,7 @@ class KeepersInBrowser(unittest.TestCase):
         self.close_strip()
 
     def test_12_short_window_keeps_the_strip_in_view(self):
-        self.run_browser("set", "viewport", "1280", "520"); self.wait(0.8)
+        self.viewport(1280, 520)
         self.js("window.scrollTo(0, 0); '1'")
         self.open_slot("a")
         self.wait(0.9)
