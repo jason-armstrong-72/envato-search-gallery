@@ -11,6 +11,7 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ### Fixed
 
+- Changing Tone while a tool switch is fading no longer cancels the switch, so the new tool's pane always appears (#139).
 - On a phone, Compare and Lock move into a More menu, so the tool row and the Envato button fit the screen (#136).
 - On a phone, each slider's value now sits under its label in the Position, Colour, Scrim and Effects panes, so the value no longer spills out of its narrow column (#137).
 - Two License tab tests no longer fail on a busy machine: one accepts a row reaching "In place" with or without a "Downloaded" step seen, and the other waits up to 30 seconds for the watch to stop (#110).

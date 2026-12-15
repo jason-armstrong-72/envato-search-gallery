@@ -2136,6 +2136,19 @@ class SearchInBrowser(unittest.TestCase):
             self.settled(f"a second change {gap} ms into a tool switch")
         self.drawer_done()
 
+    def test_22d_a_tone_resize_while_a_tool_switch_fades_does_not_cancel_it(self):
+        """Issue 139: a Tone resize on the old pane while a tool switch fades it out leaves the switch to finish."""
+        for gap in (0, 20, 50):
+            self.drawer_open("colour")
+            # in one page call, so the gap does not depend on the browser's round trip: the old pane is fading out (80 ms)
+            self.js(f"var A = window.__aspTest; T.tool('effects'); setTimeout(function () {{ A.resizePane(); }}, {gap}); '1'")
+            time.sleep(1.2)
+            self.settled(f"a Tone resize {gap} ms into a tool switch")
+            self.assertEqual(self.js("JSON.stringify(T.q('#asp-root [data-tool=\"effects\"]').getAttribute('aria-expanded'))"), "true")
+            self.assertTrue(self.js("JSON.stringify(!!T.q('#asp-root [data-pane=\"effects\"]'))"), f"{gap} ms: the switch to Effects never completed")
+            self.assertEqual(self.js("JSON.stringify(getComputedStyle(T.q('#asp-root [data-pane=\"effects\"]')).opacity)"), "1")
+            self.drawer_done()
+
     def test_23_the_chosen_kind_shows_and_each_label_sits_on_its_control_s_first_line(self):
         self.run_browser("set", "viewport", "1280", "900")
         self.js("var x = T.q('#asp-root .asp-exp'); delete x.addEventListener; delete x.removeEventListener; '1'")
