@@ -93,6 +93,15 @@ Titles are the only style signal, and most titles carry none, so the first job i
    with `parts` showing what came from the brief and what from the style, the length against 60, and what does not
    fit. Send `searchTermsTrimmed`, or shorten the brief. For a vector style, `is_vector` goes with "flat vector".
    The site-wide `aim` is a note and is never added to a query. The `context`'s `lock` key says when no style applies.
+   **A reference image.** A style can hold the person's own image as its reference (`styles set ID --ref
+   .envato-slots/references/<file>`): an image they uploaded or one from their own page, never an Envato preview or
+   a licensed file. When `context` or `query` shows a `reference` with a `hint`, open that one file once and save up
+   to 6 style words a stock library would tag it with: medium, technique, era, finish ("engraving", "cross
+   hatching", "watercolor", "film grain"), not mood or subject. Save them with `styles set ID --ref-words a,b,c`,
+   best first. The first wording then takes the first three in place of the style's words. In research on public
+   domain museum images, style words in the query brought back more images in the reference's style (1.11 same-series
+   images per page against 0.73), and a blind judge rated the first result higher (3.67 against 2.80 out of 5). But a
+   search that needs every word returned nothing once the whole list was added, so never send more than three.
 2. **Lock one image, then let ranking pull the rest.** `fill` orders results for the slot's style (locked authors and
    terms are collected only from slots with the same style, not the whole site): a locked
    author whose title also shows a locked style term or series first (most locked images first), then results
@@ -153,6 +162,8 @@ Measured on 14 December 2026: 14 graphics searches, 280 results, titles and auth
 2. Run `slots.py query "<scene words>" --slot <slot>` for the wordings, each with its parts, length and filters.
    Add `reuse` words from the context where they fit.
 3. Run them in parallel with the context's `tool`, `perPage` 12 to 18. For photos put the `colors` filter on one
-   wording only (`query` does).
+   wording only (`query` does). When a wording with a `fallback` list returns fewer than 15 results, send its
+   fallbacks in turn (one reference word, then none) with the same filters, and keep the longest page. A fallback
+   that another wording already sends is listed under `fallbackSentAs` instead: use that wording's page.
 4. Weed by title, save the tool output as it came back, then `slots.py fill` (it drops avoid words, ranks, and
    says how many). Report with `slots.py done`, including how many results are by a locked author.

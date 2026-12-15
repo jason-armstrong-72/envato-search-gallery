@@ -2994,5 +2994,144 @@ class AddUpdate(Base):
         self.assertNotIn("style", s)
 
 
+class ReferenceWords(Base):
+    """Issue 153: style words read from the person's own reference image go into the first wording, at most three."""
+
+    REF = ".envato-slots/references/brand.png"
+
+    def site(self, words=None):
+        self.cli("init")
+        self.cli("styles", "add", "flat", "--name", "Flat", "--kind", "illustration", "--medium", "flat vector",
+                 "--words", "clean,minimal", "--default")
+        self.cli("add", "hero", "--where", "Home hero", "--query", "team", "--type", "illustration")
+        code, _, err = self.cli("styles", "set", "flat", "--ref", self.REF)
+        self.assertEqual(code, 0, err)
+        if words is not None:
+            code, _, err = self.cli("styles", "set", "flat", "--ref-words", words)
+            self.assertEqual(code, 0, err)
+
+    def query(self, *extra):
+        code, out, err = self.cli("query", "team meeting", "--slot", "hero", *extra)
+        self.assertEqual(code, 0, err)
+        return json.loads(out)
+
+    def test_flags_set_and_clear_the_reference(self):
+        self.site("Engraving, cross hatching")
+        ref = self.data()["styles"]["flat"]["reference"]
+        self.assertEqual(ref, {"file": self.REF, "source": "upload", "words": ["engraving", "cross hatching"]})
+        self.cli("styles", "set", "flat", "--ref-source", "page", "--ref-description", "our poster")
+        ref = self.data()["styles"]["flat"]["reference"]
+        self.assertEqual((ref["source"], ref["description"], ref["words"]), ("page", "our poster", ["engraving", "cross hatching"]))
+        self.cli("styles", "set", "flat", "--ref", self.REF)                       # the same file keeps its words
+        self.assertEqual(self.data()["styles"]["flat"]["reference"]["words"], ["engraving", "cross hatching"])
+        self.cli("styles", "set", "flat", "--ref", ".envato-slots/references/other.jpg")   # a new file starts clean
+        self.assertNotIn("words", self.data()["styles"]["flat"]["reference"])
+        self.cli("styles", "set", "flat", "--ref", "")
+        self.assertNotIn("reference", self.data()["styles"]["flat"])
+
+    def test_bad_references_are_refused_and_nothing_is_saved(self):
+        self.site()
+        before = self.file.read_text()
+        for args in (["--ref", "https://elements.envatousercontent.com/a.jpg"], ["--ref", "images/a.png"],
+                     ["--ref", ".envato-slots/../a.png"], ["--ref", ".envato-slots/envato/preview.jpg"],
+                     ["--ref-words", "a,b,c,d,e,f,g"], ["--ref-words", "w" * 21]):
+            code, _, err = self.cli("styles", "set", "flat", *args)
+            self.assertNotEqual(code, 0, args)
+            self.assertEqual(self.file.read_text(), before, args)
+        self.cli("styles", "set", "flat", "--ref", "")
+        code, _, err = self.cli("styles", "set", "flat", "--ref-words", "ink")
+        self.assertNotEqual(code, 0)
+        self.assertIn("no reference image", err)
+
+    def test_no_words_yet_gives_a_hint_to_open_only_that_file(self):
+        self.site()
+        q = self.query()
+        self.assertEqual(q["reference"]["file"], self.REF)
+        self.assertIn(self.REF, q["reference"]["hint"])
+        self.assertIn("--ref-words", q["reference"]["hint"])
+        self.assertEqual(q["wordings"][0]["searchTerms"], "team meeting flat vector clean minimal")   # unchanged until words exist
+        self.assertNotIn("fallback", q["wordings"][0])
+        code, out, err = self.cli("context", "hero")
+        self.assertEqual(json.loads(out)["reference"]["hint"], q["reference"]["hint"])
+
+    def test_first_wording_takes_three_reference_words_in_place_of_the_styles(self):
+        self.site("engraving,etching,cross hatching,ink,sepia")
+        q = self.query()
+        w = q["wordings"]
+        self.assertEqual(q["reference"]["inQuery"], ["engraving", "etching", "cross hatching"])
+        self.assertEqual(w[0]["searchTerms"], "team meeting flat vector engraving etching cross hatching")
+        self.assertEqual([p["from"] for p in w[0]["parts"]], ["brief", "style", "reference", "reference", "reference"])
+        self.assertEqual(w[0]["fallback"], ["team meeting flat vector engraving"])
+        self.assertEqual(w[0]["fallbackSentAs"], ["team meeting flat vector"])   # the no-word fallback is wording 2
+        self.assertEqual(w[1]["searchTerms"], "team meeting flat vector")
+        self.assertIn("team meeting clean minimal", [x["searchTerms"] for x in w])   # the style's words keep a wording
+        for x in w[1:]:
+            self.assertNotIn("reference", [p["from"] for p in x["parts"]])
+            self.assertNotIn("fallback", x)
+
+    def test_one_reference_word_gives_a_single_fallback(self):
+        self.site("watercolor")
+        w = self.query()["wordings"][0]
+        self.assertEqual(w["searchTerms"], "team meeting flat vector watercolor")
+        self.assertNotIn("fallback", w)                                      # its only fallback is wording 2
+        self.assertEqual(w["fallbackSentAs"], ["team meeting flat vector"])
+
+    def test_a_reference_that_replaces_a_page_source_starts_as_an_upload(self):
+        self.site("ink")
+        self.cli("styles", "set", "flat", "--ref-source", "page")
+        self.cli("styles", "set", "flat", "--ref", ".envato-slots/references/new.png")
+        self.assertEqual(self.data()["styles"]["flat"]["reference"]["source"], "upload")
+
+    def test_reference_words_that_repeat_the_medium_leave_the_styles_words(self):
+        self.site("vector,flat,team")
+        q = self.query()
+        self.assertEqual(q["reference"]["inQuery"], [])
+        self.assertEqual(q["wordings"][0]["searchTerms"], "team meeting flat vector clean minimal")
+        self.assertNotIn("fallback", q["wordings"][0])
+
+    def test_a_long_brief_that_trims_every_reference_word_gives_no_fallback_and_no_repeat(self):
+        self.site("engraving,etching")
+        code, out, err = self.cli("query", "a long brief about many people meeting at a desk", "--slot", "hero")
+        q = json.loads(out)
+        sent = [(w["searchTermsTrimmed"], json.dumps(w["filters"], sort_keys=True)) for w in q["wordings"]]
+        self.assertEqual(len(sent), len(set(sent)))                          # never the same search twice
+        for w in q["wordings"]:
+            self.assertNotEqual(w.get("fallback"), [])
+        self.assertEqual(q["reference"]["inQuery"], [w for w in q["reference"]["inQuery"] if w in q["wordings"][0]["searchTermsTrimmed"]])
+
+    def test_the_page_shows_the_reference_words_query_sends(self):
+        self.site("engraving,etching")
+        v = slots.compose_view(self.data(), {"slot": "hero", "brief": "team meeting"})
+        self.assertEqual(v["searchTerms"], self.query()["wordings"][0]["searchTerms"])
+        self.assertEqual([p["from"] for p in v["parts"]], ["brief", "style", "reference", "reference"])
+
+    def test_a_style_without_a_reference_is_unchanged(self):
+        self.site()
+        self.cli("styles", "set", "flat", "--ref", "")
+        q = self.query()
+        self.assertNotIn("reference", q)
+        self.assertEqual([x["searchTerms"] for x in q["wordings"]],
+                         ["team meeting flat vector clean minimal", "team meeting flat vector", "team meeting clean minimal"])
+
+    def test_the_helper_never_opens_the_reference(self):
+        self.site("engraving")
+        ref = self.dir / self.REF
+        ref.parent.mkdir(parents=True)
+        ref.write_bytes(b"not an image")
+        ref.chmod(0)                                                          # any read would fail
+        self.addCleanup(ref.chmod, 0o600)
+        self.query()
+        self.cli("context", "hero")
+        self.cli("styles", "show", "flat")
+
+    def test_docs_state_the_reference_rule(self):
+        skill = " ".join((SCRIPTS.parent / "SKILL.md").read_text(encoding="utf-8").split())
+        self.assertIn("The one image you may open is a style's reference", skill)
+        guide = " ".join((SCRIPTS.parent / "references" / "search-guide.md").read_text(encoding="utf-8").split())
+        self.assertIn("never send more than three", guide)
+        self.assertIn("send its fallbacks in turn", guide)
+        self.assertIn("fallback", skill)
+
+
 if __name__ == "__main__":
     unittest.main()

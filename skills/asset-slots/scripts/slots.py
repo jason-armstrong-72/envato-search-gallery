@@ -344,7 +344,8 @@ def check_style(st):
 # ---- named styles and the three image kinds ------------------------------------------------------
 # A site holds any number of named styles under "styles". Each has a kind (photo, illustration or
 # infographic, locked once made), a medium, words, words to avoid, search filters of its own kind, an
-# optional sort and an optional reference (the person's own image, data only: nothing here opens one).
+# optional sort and an optional reference (the person's own image; nothing here opens it: Claude reads it once
+# for up to six style words, and `query` sends at most three of them).
 
 KIND3 = ("photo", "illustration", "infographic")
 PEOPLE = ("No people", "1 person", "2 people", "3+ people")
@@ -1128,6 +1129,40 @@ def styles_changes(body, a):
         body.pop("sort", None)
         if a.sort != "":
             body["sort"] = a.sort
+    reference_changes(body, a)
+
+
+def reference_changes(body, a):
+    """--ref FILE (empty removes the reference), --ref-source, --ref-description, --ref-words (empty removes them).
+    The file is the person's own image under .envato-slots/; nothing here opens it. Checked on save."""
+    ref_file = getattr(a, "ref", None)
+    if ref_file is not None:
+        if not ref_file.strip():
+            body.pop("reference", None)
+        else:
+            old = body.get("reference") or {}
+            ref = {"file": ref_file.strip(), "source": "upload"}
+            if old.get("file") == ref["file"]:   # the same image keeps its source, description and words
+                ref.update({k: old[k] for k in ("source", "description", "words") if k in old})
+            body["reference"] = ref
+    rest = [f for f in ("ref_source", "ref_description", "ref_words") if getattr(a, f, None) is not None]
+    if not rest:
+        return
+    if "reference" not in body:
+        raise SlotError("this style has no reference image: give --ref .envato-slots/references/<file> first")
+    ref = dict(body["reference"])
+    if getattr(a, "ref_source", None) is not None:
+        ref["source"] = a.ref_source
+    if getattr(a, "ref_description", None) is not None:
+        ref.pop("description", None)
+        if plain(a.ref_description):
+            ref["description"] = plain(a.ref_description)
+    if getattr(a, "ref_words", None) is not None:
+        ref.pop("words", None)
+        ws = csv_words(a.ref_words)
+        if ws:
+            ref["words"] = ws
+    body["reference"] = ref
 
 
 def style_users(data, sid):
@@ -1430,9 +1465,44 @@ def compose(brief, style_parts, cap=QUERY_MAX):
     return out
 
 
+REF_QUERY_WORDS = 3   # research round 3: a keyword search that needs every word returns nothing past two or three
+
+
+def ref_words(style):
+    """The first REF_QUERY_WORDS words read from the style's reference image (the person's own image), or []."""
+    return list(((style or {}).get("reference") or {}).get("words", []))[:REF_QUERY_WORDS]
+
+
+def kept_ref_words(w):
+    """The reference words a composed wording really sends (not dropped as repeats, not trimmed off)."""
+    return [p["text"] for p in w["parts"] if p["from"] == "reference" and p["end"] <= len(w["searchTermsTrimmed"])
+            and w["searchTermsTrimmed"][p["start"]:p["end"]] == p["text"]]
+
+
+def ref_hint(sid, style, first=None):
+    """What to do about a style's reference image, or None when it has none. The image is the person's own; Claude may
+    open that one file, and only to write style words. It never opens an Envato preview, candidate or licensed file.
+    `first`: the first wording, to report which reference words it really sends (`inQuery`)."""
+    ref = (style or {}).get("reference")
+    if not ref:
+        return None
+    if ref.get("words"):
+        out = {"file": ref["file"], "words": ref["words"]}
+        if first is not None:
+            out["inQuery"] = kept_ref_words(first)
+        return out
+    return {"file": ref["file"], "words": [],
+            "hint": (f"open {ref['file']} once (the person's own image, nothing else) and save up to 6 style words a stock "
+                     f"library would tag it with (medium, technique, era, finish; not mood or subject): "
+                     f"slots.py styles set {sid} --ref-words a,b,c")}
+
+
 def wordings(data, scene, kind, pack=False, style_id=_DEFAULT, exclude=None):
     """1 to 4 wordings to search, each composed as parts (brief, then the style's medium and words) with its filters.
-    With no style: the brief alone. Locked titles of slots with the same style supply a medium and terms only."""
+    With no style: the brief alone. Locked titles of slots with the same style supply a medium and terms only.
+    When the style's reference image has words, the first wording takes up to three of them in place of the style's
+    words (more extra words return nothing on a search that needs every word), and carries `fallback`: the same
+    wording with one reference word, then with none, to send in turn when it returns fewer than 15 results."""
     styles, defaults = style_book(data)
     if style_id is _DEFAULT:
         style_id = defaults.get(kind)
@@ -1446,7 +1516,8 @@ def wordings(data, scene, kind, pack=False, style_id=_DEFAULT, exclude=None):
     if style and style.get("sort"):
         base["sortBy"] = style["sort"]
     sw = [(w, "style") for w in words]
-    plans = [([(medium, origin)] * bool(medium) + sw, dict(base)),
+    rw = [(w, "reference") for w in ref_words(style)]
+    plans = [([(medium, origin)] * bool(medium) + (rw or sw), dict(base)),   # reference words stand in for the style's
              ([(medium, origin)] * bool(medium), dict(base)),
              ([(t, "locked") for t in extra_terms] + sw, dict(base))]
     if kind == "photo" and colours:
@@ -1454,15 +1525,43 @@ def wordings(data, scene, kind, pack=False, style_id=_DEFAULT, exclude=None):
     if pack and kind == "illustration":   # narrows to one or two big libraries: only when asked
         plans.append((plans[0][0], dict(base, part_of_pack=True)))
     out, seen = [], set()
+    built = []
     for parts, f in plans:
         w = compose(scene, parts)
-        key = (w["searchTerms"].lower(), json.dumps(f, sort_keys=True))
+        if rw and any(p[1] == "reference" for p in parts) and not kept_ref_words(w):
+            parts = [p for p in parts if p[1] != "reference"] + sw   # every reference word was a repeat or trimmed off
+            w = compose(scene, parts)
+        built.append((parts, f, w))
+    out, seen = [], set()
+    for parts, f, w in built:
+        key = (w["searchTermsTrimmed"].lower(), json.dumps(f, sort_keys=True))   # what is sent, not the untrimmed text
         if key not in seen:
             seen.add(key)
             f = dict(f)
             sort = f.pop("sortBy", "relevance")
+            used = kept_ref_words(w)
+            if used:
+                fewer = []
+                for keep in (used[:1], []):
+                    alt = compose(scene, [p for p in parts if p[1] != "reference" or p[0] in keep])["searchTermsTrimmed"]
+                    if alt != w["searchTermsTrimmed"] and alt not in fewer:
+                        fewer.append(alt)
+                if fewer:
+                    w = dict(w, fallback=fewer)
             out.append(dict(w, filters=f, sortBy=sort))
-    return out[:4] if pack else out[:3]
+    out = out[:4] if pack else out[:3]
+    for w in out:   # a fallback another wording already sends with the same filters is that wording's page: not repeated
+        if "fallback" in w:
+            others = {(x["searchTermsTrimmed"], json.dumps(x["filters"], sort_keys=True), x["sortBy"]) for x in out if x is not w}
+            fb = [t for t in w["fallback"] if (t, json.dumps(w["filters"], sort_keys=True), w["sortBy"]) not in others]
+            w["fallbackSentAs"] = [t for t in w["fallback"] if t not in fb]
+            if fb:
+                w["fallback"] = fb
+            else:
+                del w["fallback"]
+            if not w["fallbackSentAs"]:
+                del w["fallbackSentAs"]
+    return out
 
 
 def cmd_query(a):
@@ -1491,6 +1590,8 @@ def cmd_query(a):
            "wordings": wordings(data, scene, kind, a.pack, sid, a.slot)}
     if kind == "infographic":
         out["note"] = "Infographics are searched in graphic templates (always the Infographics category): editable design files, previewed in place and exported to an image later."
+    if sid and ref_hint(sid, styles[sid]):
+        out["reference"] = ref_hint(sid, styles[sid], out["wordings"][0])
     if sid is None:
         out["hint"] = NO_STYLE_HINT.format(kind=kind, preset=PRESET_FOR[kind])
         if data.get("style", {}).get("aim"):
@@ -1642,10 +1743,12 @@ def search_context(data, slot_id=None, page="", selector="", kind=None, removed=
             lock["filters"]["categories"] = "Infographics"
         ctx["search"] = {"kind": kind, "style": sid, "criteria": dict(criteria or {}),
                          "sort": sort or (sbody or {}).get("sort") or "relevance", "filters": dict(lock["filters"])}
-        lock["suffix"] = cut_words(" ".join([lock["medium"], *(sbody or {}).get("words", [])]).strip(), 40)
+        lock["suffix"] = cut_words(" ".join([lock["medium"], *(ref_words(sbody) or (sbody or {}).get("words", []))]).strip(), 40)
         lock["howTo"] = ("run `slots.py query \"<scene>\"" + (f" --slot {slot_id}" if own else f" --type {kind}")
                          + "` for the wordings; say in done how many results are by a locked author")
         ctx["slotStyle"] = dict(sbody, id=sid, how=how) if sbody else None
+        if ref_hint(sid, sbody):
+            ctx["reference"] = ref_hint(sid, sbody)
         if not sbody:
             lock["hint"] = NO_STYLE_HINT.format(kind=kind, preset=PRESET_FOR[kind])
         ctx["lock"] = lock
@@ -3363,6 +3466,10 @@ def parser():
         x.add_argument("--avoid", help="comma separated words to keep out of this style's results (empty removes them)")
         x.add_argument("--filter", action="append", metavar="KEY=VALUE", help="a search filter of the style's kind; repeatable")
         x.add_argument("--sort", choices=SORTS + ("",), help="relevance, popular or latest (empty removes it)")
+        x.add_argument("--ref", metavar="FILE", help="the person's own reference image under .envato-slots/ (empty removes it)")
+        x.add_argument("--ref-source", choices=REF_SOURCES, help="where the reference came from: upload or page")
+        x.add_argument("--ref-description", metavar="TEXT", help="a short note on the reference (empty removes it)")
+        x.add_argument("--ref-words", metavar="A,B", help="up to 6 style words read from the reference image (empty removes them)")
         if name == "add":
             x.add_argument("--kind", choices=KIND3, help="photo, illustration or infographic (locked once made)")
             x.add_argument("--preset", help="start from a preset (see `styles presets`)")
