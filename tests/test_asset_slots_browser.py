@@ -1037,6 +1037,9 @@ class TeardownInBrowser(unittest.TestCase):
             c["id"] = slots.item_id(c["link"])
         s["candidates"] = cs
         data["slots"]["one"] = s
+        bg = slots.new_slot("fixture two", "q", "photos", {})             # a background slot too (issue 138)
+        bg["candidates"] = [dict(c) for c in cs]
+        data["slots"]["two"] = bg
         slots.save(cls.file, data)
         cls.page_port = StripInBrowser._free()
         cls.helper_port = StripInBrowser._free()
@@ -1082,6 +1085,30 @@ class TeardownInBrowser(unittest.TestCase):
         self.assertEqual(self.js("JSON.stringify(__probe.runs())")["keydown"], esc_once)
         self.js("__probe.reset(); " + over("#asp-root .asp-pv, #asp-root [data-tip]"))
         self.assertEqual(self.js("JSON.stringify(__probe.runs())")["pointerover"], first["by"]["document:pointerover"])
+
+    PAGE_STATE = """JSON.stringify({nodes: document.querySelectorAll('.asp-mbox,.asp-hud,.asp-pvh').length,
+        els: ['a', 'bg'].map(function (i) { var el = document.getElementById(i);
+            return {cls: el.getAttribute('class'), style: el.hasAttribute('style') ? el.style.cssText : null, tab: el.getAttribute('tabindex'), role: el.getAttribute('role'), label: el.getAttribute('aria-label'), title: el.getAttribute('title')}; })})"""
+
+    def test_teardown_restores_every_slot_element_and_a_restart_attaches_once(self):
+        """Issue 138: teardown takes out the per-slot nodes and puts each slot element back as the page had it."""
+        self.assertEqual(self.js(self.PAGE_STATE)["nodes"], 6, "both slots should be attached: a frame, a HUD and a preview each")
+        # dirty both slots the way a session does: one open, compared and selected
+        self.js("document.getElementById('a').click(); '1'"); time.sleep(0.5)
+        self.js("T.q('#asp-root .asp-row > [data-act=compare]').click(); '1'"); time.sleep(0.3)
+        self.assertIn("asp-compare", self.js("JSON.stringify(document.getElementById('a').className)"))
+        self.js("window.dispatchEvent(new Event('asp-teardown')); '1'")
+        time.sleep(0.3)
+        st = self.js(self.PAGE_STATE)
+        self.assertEqual(st["nodes"], 0, "frame, HUD or preview nodes were left on the page")
+        none = {"cls": None, "tab": None, "label": None, "title": None}
+        self.assertEqual(st["els"][0], dict(none, style="width: 100%; height: 100%;", role=None), "the image slot was not put back as the page had it")
+        self.assertEqual(st["els"][1], dict(none, style=None, role="img"), "the background slot was not put back as the page had it")
+        # a restart attaches once, on a clean page
+        self.js("var s = document.createElement('script'); s.src = 'http://127.0.0.1:%d/overlay.js?again=2'; document.body.appendChild(s); '1'" % self.helper_port)
+        time.sleep(2.5)
+        self.assertEqual(self.js(self.PAGE_STATE)["nodes"], 6)
+        self.assertEqual(self.js("JSON.stringify(document.getElementById('a').previousElementSibling.className)"), "asp-mbox")
 
 
 class Claude(threading.Thread):

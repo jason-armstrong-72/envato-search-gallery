@@ -2515,6 +2515,7 @@
     releasePage();
     html.classList.remove('asp-dw', 'asp-dwo'); html.style.removeProperty('--asp-ml'); if (!html.getAttribute('style')) html.removeAttribute('style');
     unmarkFixed(); pushed = dOpen = false;
+    Object.keys(E).forEach(function (id) { detach(E[id]); delete E[id]; });
     root.remove(); root = null; chipEl = kbEl = null; fctx = null;
     document.body.classList.remove('asp-sheet-open');
   }
@@ -3472,6 +3473,9 @@
     e.pvh = pvh;
     e.mbox = mbox; e.hud = hud; e.img = img; e.puck = puck;
     e.warm = mbox.querySelector('.asp-warm'); e.tint = mbox.querySelector('.asp-tint'); e.scrim = mbox.querySelector('.asp-scrim'); e.vig = mbox.querySelector('.asp-vig');
+    // what the page had before the overlay touched it, so teardown can put it back (issue 138)
+    e.was = { opacity: el.style.opacity, position: el.style.position, bg: el.style.backgroundImage, style: el.hasAttribute('style'),
+      tabindex: el.hasAttribute('tabindex'), role: el.hasAttribute('role'), label: el.hasAttribute('aria-label') };
     el.classList.add('asp-slot');
     if (kind === 'img') {
       el.style.opacity = '0';     // the page's own image stays as the click target and keeps the layout
@@ -3514,10 +3518,25 @@
     ['pointerup', 'pointercancel'].forEach(function (n) { on(el, n, function () { dragging = false; puck.classList.remove('asp-drag'); }); });
     draw(id);
   }
+  var SLOT_CLS = ['asp-slot', 'asp-bgk', 'asp-sel', 'asp-compare', 'asp-locked', 'asp-pos', 'asp-pk', 'asp-pkoff'];
+  /* undo attach: take out the frame, HUD and preview nodes, and put the element's classes, styles and attributes back */
+  function detach(e) {
+    var el = e.el, w = e.was;
+    e.mbox.remove(); e.hud.remove(); e.pvh.remove();
+    SLOT_CLS.forEach(function (c) { el.classList.remove(c); });
+    if (!el.getAttribute('class')) el.removeAttribute('class');
+    if (el.dataset.aspT != null) { if (el.dataset.aspT) el.title = el.dataset.aspT; else el.removeAttribute('title'); delete el.dataset.aspT; }
+    el.style.opacity = w.opacity; el.style.position = w.position; el.style.backgroundImage = w.bg;
+    if (!w.style && !el.getAttribute('style')) el.removeAttribute('style');
+    if (!w.tabindex) el.removeAttribute('tabindex');
+    if (!w.role) el.removeAttribute('role');
+    if (!w.label) el.removeAttribute('aria-label');
+    seen.delete(el);
+  }
   function scan() {
     Object.keys(E).forEach(function (id) {   // a slot whose element left the page (client navigation)
       var e = E[id];
-      if (!e.el.isConnected) { if (active === id) close(false, true); e.mbox.remove(); e.hud.remove(); e.pvh.remove(); delete E[id]; seen.delete(e.el); }
+      if (!e.el.isConnected) { if (active === id) close(false, true); detach(e); delete E[id]; }
     });
     var fresh = 0;
     document.querySelectorAll('[data-envato-slot]').forEach(function (el) { if (!seen.has(el)) { attach(el); fresh++; } });
