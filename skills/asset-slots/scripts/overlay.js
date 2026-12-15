@@ -182,6 +182,7 @@
     '#asp-root .asp-c{min-width:0}',
     '#asp-root .asp-ch{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px;line-height:16px;color:var(--mute)}',
     '#asp-root .asp-ch output{color:var(--ink2);font-variant-numeric:tabular-nums;text-align:right}',
+    '@media (max-width:640px){#asp-root .asp-ch{flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:0}#asp-root .asp-ch output{text-align:left}}',
     '#asp-root .asp-line{display:flex;align-items:center;gap:8px;min-height:24px}',
     '#asp-root .asp-line + .asp-line,#asp-root .asp-g + .asp-line,#asp-root .asp-line + .asp-g,#asp-root .asp-line + .asp-c,#asp-root .asp-sec{margin-top:10px}',
     '#asp-root .asp-sec > .asp-line + .asp-line,#asp-root .asp-sec > .asp-line + .asp-c{margin-top:8px}',
