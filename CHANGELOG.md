@@ -34,6 +34,12 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 - Undo in the Images drawer after a page reload now brings back the whole last removal (every image a "Clear the rest" took out), not only the most recent single image.
 
+- The gallery skill no longer searches 3D, because Envato's 3D search returns model files, not images. Ask for
+  illustrations in a 3D look instead. An older gallery or board file with 3D items still builds.
+
+- Tests: one layout check now walks every strip pane (Images, Search, Position, Colour, Scrim, Effects), every drawer tab (Slots, Activity, License, Styles) and the Styles editor, at desktop and phone width. It reports a child that spills out of its row, rows that overlap, text cut off sideways and a label off its control's first line.
+- Fix: the Search pane's two-column form was 2px wider than the strip it sits in; it now fits.
+
 ### Added
 
 - A style's reference image (your own image, never an Envato preview) now feeds the search. Claude opens that one file once and saves up to six style words with `slots.py styles set ID --ref-words a,b,c`; the first wording then takes the first three in place of the style's words, with fallback wordings of one word, then none, for a search that comes back thin. `styles add` and `styles set` take `--ref`, `--ref-source`, `--ref-description` and `--ref-words` (#153).
@@ -47,14 +53,6 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - The side panel's push now moves absolutely placed page elements that are anchored to the page's root (no positioned parent), so they no longer stay under the drawer.
 
 - The Next.js dev badge no longer covers the foot of the side panel: with the badge on the page, the Slots, Activity and Styles tabs scroll their last row clear of it, as the License tab already did.
-
-### Changed
-
-- The gallery skill no longer searches 3D, because Envato's 3D search returns model files, not images. Ask for
-  illustrations in a 3D look instead. An older gallery or board file with 3D items still builds.
-
-- Tests: one layout check now walks every strip pane (Images, Search, Position, Colour, Scrim, Effects), every drawer tab (Slots, Activity, License, Styles) and the Styles editor, at desktop and phone width. It reports a child that spills out of its row, rows that overlap, text cut off sideways and a label off its control's first line.
-- Fix: the Search pane's two-column form was 2px wider than the strip it sits in; it now fits.
 
 ## 0.13.0 (2026-12-15)
 
@@ -160,6 +158,7 @@ Things to know before you update:
   happens before the 60 candidate limit. `fill` says how many are by a locked author; `--no-rank` turns it off.
 - Still no looking at the images: style comes from titles, authors, filters and your choices only. The search
   guide explains the method, its limits and what 280 real results showed.
+
 ### Changed: a cleaner asset slots interface (#101, #103)
 
 - Less small text. The slot count shows once (on the tabs and the tab on the left edge), not three times. Labels that
