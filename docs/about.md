@@ -30,6 +30,12 @@ choices you have already made. So the second version moved the choosing into the
 images in situ, crop, shift, mask and treat them to see how they really look, and keep one visual
 style across the images of a site.
 
+Then it went a step past what Envato offers. Claude may not look at Envato's previews, but it may look
+at your own images. So a style can hold one of your own images as its reference, an image you upload
+or one already on your site. Claude reads it once, writes the words a stock library would tag that
+look with, and puts up to three of them into every search for that style. Research on open-licence
+images showed this brings back more images in the same style, so 0.14.0 made it part of the tool.
+
 ## The two tools
 
 ### 1. The gallery (`skills/stock-asset-gallery`)
@@ -74,9 +80,17 @@ Envato candidates and you choose in the page, in the development server only.
 - **Named styles for a site:** any number of styles, each for one kind of image, with a medium,
   words, words to avoid, filters and a sort, and one default per kind. Presets: flat vector,
   isometric, line art, 3D look, candid photo, studio photo, flat infographic. The Styles tab lists,
-  creates, edits and assigns them; click page images to put them in a style.
+  creates, edits and assigns them; click page images to put them in a style. A style in use can be
+  removed: its images move to the default, and locked or licensed ones stop the removal.
+- **Match the images you already have:** a style can hold one of your own images as its reference
+  (uploaded, or taken from your own site, never an Envato preview). Claude opens that one file once,
+  saves up to six style words (medium, technique, era, finish), and the first wording of every search
+  for that style uses the best three. When a search with those words comes back thin, it is sent again
+  with one word, then none, and the fuller page is kept. Words that repeat the brief or do not fit
+  Envato's 60 characters are left out.
 - **A side panel** that pushes the page aside, with tabs for Slots, Activity, License and Styles. On
-  a phone it is a bottom sheet.
+  a phone it is a bottom sheet, the tool row moves Compare and Lock into a More menu, and each slider's
+  value sits under its label.
 - **License everything in one pass:** the License tab has one row per locked image, the project name
   to copy, Open next and Open all, and downloads that swap themselves in as they land (with
   `serve --watch`). Rows move only on real events: Opened, Downloaded, In place. Choose file is the
@@ -97,6 +111,7 @@ Envato candidates and you choose in the page, in the development server only.
 | Judging an image | In a grid of thumbnails | In the real layout, at the real size, next to the real copy |
 | Cropping and treatment | Not part of choosing | Focus point, zoom, colour, duotone, scrim, saved with the choice |
 | Keeping a set consistent | By eye, search by search | Named styles put the same style words and filters into every search |
+| Matching your existing images | "Similar items" from one of its own items | Claude reads one of your own images once and searches with up to three of its style words |
 | Narrowing down | Favourites and collections | A kept and removed shortlist per image; removed items never return |
 | After licensing | Download, then place by hand | Swap finds each file by item code and puts it in place with your settings |
 | Safety before launch | Nothing checks | The build fails while any watermarked preview remains |
@@ -127,7 +142,8 @@ and Envato has not reviewed the plugin. The rules that shaped it:
   train, develop or enhance AI. Envato's terms do not address a model merely viewing a preview, so
   the plugin takes the strict reading: Claude chooses searches from words, titles, authors and
   filters, and never opens a preview. The one image it opens is your own reference image, once, to
-  put its style into words. Your eye does the choosing.
+  put its style into words: the plugin refuses a reference that is a link, an Envato file or a file
+  outside the project's own folder. Your eye does the choosing.
 - **Small searches:** at most 60 results a request, no sweeps over pages, categories or keyword
   lists, and no lists of items or authors kept.
 - **Unofficial:** not affiliated with or endorsed by Envato, and it says so.
@@ -209,17 +225,21 @@ Envato's permission:
   the gallery, the slot strip, the side panel, and the curate, search and styles stages.
 - **Motion held to one rule:** every open and close eases all the way to its end with no jump,
   checked by measuring the animated size on every frame.
-- **Tested:** over 300 tests, including browser tests that drive the page and a layout check that
+- **Tested:** over 400 tests, including browser tests that drive the page and a layout check that
   walks every pane at desktop and phone width.
 - **Tested on a real site:** a private copy of a company website, where real Envato searches filled
   real slots from requests typed on the page.
 - **Changed by evidence:** the real-search measurement turned the style design from "same author"
-  to style words and filters.
+  to style words and filters, and three research rounds on open-licence images led to the reference
+  image and its three-word limit.
 
 ## Honest limits
 
-- Claude never sees the images, so "match this style" works from words, filters and your choices,
-  not from looking.
+- Claude never sees Envato's images, so "match this style" works from words, filters, your choices
+  and the words it read from your own reference image, not from looking at the results.
+- The reference image research used public domain museum images, judged against a known series and
+  by one person on 30 sets. It is evidence, not proof, and the feature is new: not yet tested on a
+  real client site.
 - Envato's photo search takes only keywords and three filters (orientation, colour, number of
   people), and a search is at most 60 characters. Author names in a search are ignored, and abstract
   words pull literal results ("secure" returns security guards), which is why the search guide
@@ -247,15 +267,19 @@ on a page under construction with real Envato options, and I choose, crop and ad
 actual layout, with named styles keeping a site's images consistent. When I've licensed the images on
 Envato, the files drop into place with the same settings, and the site won't build while a watermarked
 preview is still on it. It keeps to Envato's terms on the strict reading: no automated downloads, no
-stored previews, and the AI never looks at the pictures. It writes the searches; I make the choices.
+stored previews, and the AI never looks at Envato's pictures. It can look at mine: give a style one of
+my own images and Claude turns its look into search words, which research showed finds more images
+that fit. It writes the searches; I make the choices.
 
 ### CV bullets
 
 - Designed and directed a Claude Code plugin for Envato stock search, from search gallery to
-  in-page image choosing and style matching, built with Claude across 80 pull requests (Sep to Dec
+  in-page image choosing and style matching, built with Claude across 90 pull requests (Sep to Dec
   2026).
 - Reworked it against Envato's terms: new name, no copied previews, no automated licensing, and the
-  AI never views the images.
+  AI never views Envato's images.
+- Researched style matching on open-licence images, then let Claude read the site's own images for
+  style words, a step past what the stock library offers.
 - Changed the design on evidence: measured real searches, then built styles from words and filters.
 - Added a build check that stops any watermarked preview reaching a live site.
 
