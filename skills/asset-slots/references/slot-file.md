@@ -33,7 +33,7 @@
 - `kept` (per candidate, optional): `true` when the person kept it with the bookmark. Anything else is refused;
   absent means not kept.
 - `searches` (per slot, optional, written by `slots.py done`): the slot's search history, newest first, at most 20
-  entries of `{"query", "added", "when" (UTC), "kind", "style" (an id, `"none"` or null), "action" (find, more or like), "brief" (the request's brief, may be empty; older entries lack it)}`.
+  entries of `{"query", "added", "when" (UTC), "kind", "style" (an id, "none" or null), "action" (find, more or like), "brief" (the request's brief, may be empty; older entries lack it)}`.
   A cancelled request records nothing. Files without it load as before. For a slot with no `searches` yet, the page
   is shown the history its answered requests left in the request log (`/slots.json` adds it; the file is not rewritten),
   and the first new search keeps those entries under it.
@@ -97,7 +97,7 @@
   the file. A `video` or `3d` slot still loads and swaps as before, but is left out of styles, ranking and `query`;
   `context` says so. Nothing is ever searched with Envato's 3D search.
 - CLI: `slots.py styles list | show ID | add ID --name N (--kind K | --preset P) [--medium T] [--words a,b] [--avoid a,b]
-  [--filter K=V ...] [--sort S] [--default] | set ID (same flags, merging; `--unfilter K`, empty value removes) | remove ID
+  [--filter K=V ...] [--sort S] [--default] | set ID (same flags, merging; --unfilter K, empty value removes) | remove ID
   [--unlink] | default ID | default --clear [--kind K] | assign SLOT ID|none|default | presets | migrate`. `remove` is
   refused while slots link to the style unless `--unlink` (those slots then follow the default). The page's
   `POST /api/styles` takes `{action: "remove", id, unlink: true}` for the same; it answers 409 and changes nothing when a
