@@ -20,6 +20,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 - Tests only: the helper test classes no longer re-run inherited tests. Shared setup moved into
   `HelperBase` and `LiveLinkBase`, which hold no tests, so each test runs once (263 runs down to 181).
 
+- Tests only: the layout check that runs over every strip pane, panel tab and the Styles editor now runs at 360px as well as 1280px and 390px (#142).
+
 - `slots.py add` with an id that already exists is refused and changes nothing, so adding a slot can no longer overwrite another. `slots.py add <slot> --update` changes only the fields given and keeps the candidates, kept, removed, searches and style.
 
 - A page change could be lost when a command saved the slot file at the same moment. Every change to the slot file, from the page or from a command, now takes turns through a lock file beside it, so neither overwrites the other.

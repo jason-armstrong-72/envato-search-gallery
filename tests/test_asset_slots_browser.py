@@ -2992,6 +2992,10 @@ class LayoutInBrowser(unittest.TestCase):
     def test_02_phone_width(self):
         self.run_width(390)
 
+    def test_02a_small_phone_width(self):
+        """Issue 142: many phones are 360px wide, the narrowest width the overlay is built for."""
+        self.run_width(360)
+
     def slider_boxes(self):
         return (self.js("""JSON.stringify(T.qa('#asp-root .asp-strip .asp-ch').filter(function (h) { return h.offsetParent; }).map(function (h) {
             var l = h.querySelector('span').getBoundingClientRect(), o = h.querySelector('output').getBoundingClientRect(), c = h.parentNode.getBoundingClientRect();
