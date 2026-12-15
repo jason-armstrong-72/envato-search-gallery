@@ -36,6 +36,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ### Added
 
+- A style's reference image (your own image, never an Envato preview) now feeds the search. Claude opens that one file once and saves up to six style words with `slots.py styles set ID --ref-words a,b,c`; the first wording then takes the first three in place of the style's words, with fallback wordings of one word, then none, for a search that comes back thin. `styles add` and `styles set` take `--ref`, `--ref-source`, `--ref-description` and `--ref-words` (#153).
+
 - A style in use can be removed from the Styles tab: the first click says how many images go to the default, the second removes it. Images that are locked, accepted or licensed keep the style and stop the removal.
 
 - The image drawer always returns to its natural height after overlapping resizes: a resize started from inside another one, or while a tool switch is fading, no longer leaves it at a fixed height or drops the switch (#117).

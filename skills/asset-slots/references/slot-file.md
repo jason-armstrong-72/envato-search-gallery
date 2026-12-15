@@ -82,10 +82,16 @@
     Sketch, Canva, Microsoft Word). Its `colors` filter is for logos only and is not offered.
   - All three: `searchTerms` at most 60 characters, `perPage` at most 20, `sortBy` relevance, popular or latest.
 
-  `reference` is data only, room for a later feature: `file` (a path under `.envato-slots/`, no absolute path, no `..`,
+  `reference` is the style's reference image: `file` (a path under `.envato-slots/`, no absolute path, no `..`,
   an image extension, nothing from Envato), `source` (`upload` or `page`), optional `description` (200 characters)
-  and `words` (as above). The rule: a reference is the person's own image, never an Envato preview or a licensed Envato
-  file. Nothing in the helper opens or reads the image.
+  and `words` (as above: up to 6 style words read from the image). The rule: a reference is the person's own image,
+  never an Envato preview or a licensed Envato file. The helper never opens or reads it; Claude opens that one file,
+  once, only to write `words`. `query` puts the first three words in the first wording in place of the style's
+  words, and gives that wording a `fallback` list (one reference word, then none; one that another wording already
+  sends is listed under `fallbackSentAs`). Reference words that repeat the brief or medium, or do not fit in 60
+  characters, are left out, and when none is left the style's words are used. CLI on `styles add` and `styles
+  set`: `--ref FILE` (empty removes the reference; a new file starts as an upload, without the old description and words), `--ref-source`,
+  `--ref-description`, `--ref-words a,b` (empty removes them).
 - `default_style` (top level, optional): `{kind: style id}`, at most one default per kind, and a default applies only
   to slots of its kind (an illustration default never reaches a photo slot). A kind with no default means slots of that
   kind with no link search with the brief alone.
