@@ -9,50 +9,78 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ## Unreleased
 
-### Fixed
+## 0.14.0 (2026-12-16)
 
-- Changing Tone while a tool switch is fading no longer cancels the switch, so the new tool's pane always appears (#139).
+This release lets a style follow your own reference image, and makes the page overlay steadier on phones
+and on pages that load it more than once. A style can now hold an image of yours as its reference: Claude
+reads it once for a few style words and puts up to three of them into the search.
 
-- Teardown now takes the frame, HUD and preview nodes off every slot and puts each slot element's classes, styles and attributes back as the page had them, so a restart attaches once on a clean page (#138).
+Things to know before you update:
 
-- On a phone, Compare and Lock move into a More menu, so the tool row and the Envato button fit the screen (#136).
-- On a phone, each slider's value now sits under its label in the Position, Colour, Scrim and Effects panes, so the value no longer spills out of its narrow column (#137).
-- Two License tab tests no longer fail on a busy machine: one accepts a row reaching "In place" with or without a "Downloaded" step seen, and the other waits up to 30 seconds for the watch to stop (#110).
-
-### Changed
-
-- Tests only: the Images drawer browser tests wait for the overlay to be still (drawer settled, no animation running, page scroll and window size unchanged) in place of fixed sleeps, and once one fails the later ones are skipped by name rather than run on the state it left (#150).
-
-- Tests only: the helper test classes no longer re-run inherited tests. Shared setup moved into
-  `HelperBase` and `LiveLinkBase`, which hold no tests, so each test runs once (263 runs down to 181).
-
-- Tests only: the layout check that runs over every strip pane, panel tab and the Styles editor now runs at 360px as well as 1280px and 390px (#142).
-
-- `slots.py add` with an id that already exists is refused and changes nothing, so adding a slot can no longer overwrite another. `slots.py add <slot> --update` changes only the fields given and keeps the candidates, kept, removed, searches and style.
-
-- A page change could be lost when a command saved the slot file at the same moment. Every change to the slot file, from the page or from a command, now takes turns through a lock file beside it, so neither overwrites the other.
-
-- Undo in the Images drawer after a page reload now brings back the whole last removal (every image a "Clear the rest" took out), not only the most recent single image.
-
+- `slots.py add` with an id that already exists is now refused and changes nothing. To change a slot, use
+  `slots.py add <slot> --update`, which changes only the fields you give.
 - The gallery skill no longer searches 3D, because Envato's 3D search returns model files, not images. Ask for
   illustrations in a 3D look instead. An older gallery or board file with 3D items still builds.
 
-- Tests: one layout check now walks every strip pane (Images, Search, Position, Colour, Scrim, Effects), every drawer tab (Slots, Activity, License, Styles) and the Styles editor, at desktop and phone width. It reports a child that spills out of its row, rows that overlap, text cut off sideways and a label off its control's first line.
-- Fix: the Search pane's two-column form was 2px wider than the strip it sits in; it now fits.
+### Added: style words from your own reference image (#153, #154)
+
+- A style's reference image (your own image, never an Envato preview) now feeds the search. Claude opens that
+  one file once and saves up to six style words with `slots.py styles set ID --ref-words a,b,c`. The first
+  wording then takes the first three in place of the style's words.
+- A wording with reference words carries fallbacks of one word, then none, for a search that comes back with
+  fewer than 15 results. No search is sent twice.
+- `styles add` and `styles set` take `--ref`, `--ref-source`, `--ref-description` and `--ref-words`.
+- Why three words: in research on public domain museum images, style words in the search brought back more
+  images in the reference's style, and a blind judge rated the first result 3.67 of 5 against 2.80. On a search
+  that needs every word, the full word list returned nothing.
 
 ### Added
 
-- A style's reference image (your own image, never an Envato preview) now feeds the search. Claude opens that one file once and saves up to six style words with `slots.py styles set ID --ref-words a,b,c`; the first wording then takes the first three in place of the style's words, with fallback wordings of one word, then none, for a search that comes back thin. `styles add` and `styles set` take `--ref`, `--ref-source`, `--ref-description` and `--ref-words` (#153).
+- A style in use can be removed from the Styles tab: the first click says how many images go to the default,
+  the second removes it. Images that are locked, accepted or licensed keep the style and stop the removal (#134).
 
-- A style in use can be removed from the Styles tab: the first click says how many images go to the default, the second removes it. Images that are locked, accepted or licensed keep the style and stop the removal.
+### Changed
 
-- The image drawer always returns to its natural height after overlapping resizes: a resize started from inside another one, or while a tool switch is fading, no longer leaves it at a fixed height or drops the switch (#117).
+- `slots.py add` with an id that already exists is refused and changes nothing, so adding a slot can no longer
+  overwrite another. `slots.py add <slot> --update` changes only the fields given and keeps the candidates,
+  kept, removed, searches and style (#94, #125).
+- The gallery skill no longer searches 3D (#132).
 
-- Tearing the overlay down (the `asp-teardown` event) now removes every listener, timer, observer and pending request it added to the page, so loading the script again starts clean and does not handle each event twice (#104).
+### Fixed
 
-- The side panel's push now moves absolutely placed page elements that are anchored to the page's root (no positioned parent), so they no longer stay under the drawer.
+- A page change could be lost when a command saved the slot file at the same moment. Every change to the slot
+  file, from the page or from a command, now takes turns through a lock file beside it (#115, #126).
+- Undo in the Images drawer after a page reload now brings back the whole last removal (every image a "Clear
+  the rest" took out), not only the most recent single image (#129).
+- On a phone, Compare and Lock move into a More menu, so the tool row and the Envato button fit the screen
+  (#136, #140).
+- On a phone, each slider's value now sits under its label in the Position, Colour, Scrim and Effects panes, so
+  the value no longer spills out of its narrow column (#137, #141).
+- Changing Tone while a tool switch is fading no longer cancels the switch, so the new tool's pane always
+  appears (#139, #149).
+- The image drawer always returns to its natural height after overlapping resizes: a resize started from
+  inside another one, or while a tool switch is fading, no longer leaves it at a fixed height or drops the
+  switch (#117, #127).
+- Tearing the overlay down (the `asp-teardown` event) now removes every listener, timer, observer and pending
+  request it added to the page, so loading the script again does not handle each event twice (#104, #128).
+- Teardown also takes the frame, HUD and preview nodes off every slot and puts each slot element's classes,
+  styles and attributes back as the page had them, so a restart attaches once on a clean page (#138, #151).
+- The side panel's push now moves absolutely placed page elements anchored to the page's root, so they no
+  longer stay under the drawer (#91, #130).
+- The Next.js dev badge no longer covers the foot of the side panel: the Slots, Activity and Styles tabs scroll
+  their last row clear of it, as the License tab already did (#131).
+- The Search pane's two-column form was 2px wider than the strip it sits in; it now fits (#135).
 
-- The Next.js dev badge no longer covers the foot of the side panel: with the badge on the page, the Slots, Activity and Styles tabs scroll their last row clear of it, as the License tab already did.
+### Tests and docs
+
+- One layout check walks every strip pane, drawer tab and the Styles editor at 1280px, 390px and 360px, and
+  reports anything that spills, overlaps or is cut off (#122, #135, #142, #143).
+- The Images drawer browser tests wait for the overlay to be still in place of fixed sleeps, and once one fails
+  the later ones are skipped by name (#150, #152).
+- Two License tab tests no longer fail on a busy machine (#110, #124), and the helper test classes no longer
+  re-run inherited tests, so each test runs once (#119, #133).
+- The About page is up to date with this release and the reference image (#145, #156), and the docs and this
+  changelog pass markdownlint (#147, #148, #157, #158).
 
 ## 0.13.0 (2026-12-15)
 

@@ -4,7 +4,7 @@ The plugin's whole story in one place: what it is, why it exists, every feature,
 Envato's own site does not, how it keeps to Envato's terms, what was left out because of them, how it
 was built, and what it cannot do. The last section holds short copy ready to use elsewhere.
 
-Status as of 15 December 2026: version 0.13.0 released. Unofficial: not affiliated with or endorsed by
+Status as of 16 December 2026: version 0.14.0 released. Unofficial: not affiliated with or endorsed by
 Envato.
 
 ## In one line
@@ -198,8 +198,9 @@ Envato's permission:
 
 ## How it was built
 
-- **Timeline:** first commit 30 September 2026; version 0.13.0 on 15 December 2026; 143 commits and
-  80 merged pull requests on `main` by then, every change through a pull request.
+- **Timeline:** first commit 30 September 2026; version 0.13.0 on 15 December 2026 and 0.14.0 on
+  16 December 2026; 153 commits and 90 merged pull requests on `main` with 0.14.0, every change through
+  a pull request.
 - **Built with Claude Code,** directed by Jason: Claude wrote the code, tests and documents; Jason
   set the direction, chose between designs and tested.
 - **Reviewed like a product:** four parallel reviews of the gallery (desktop layout, phone, the
