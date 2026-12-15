@@ -139,11 +139,16 @@ and Envato has not reviewed the plugin. The rules that shaped it:
   only about 1 time in 3, and the authors that recur are big libraries with mixed styles. So styles
   are built from words and filters, and same author is only a tie-breaker. The measurement was kept
   small on purpose: larger runs would edge towards the data gathering the terms ban.
-- **A viewing test on open-licence images only** (no Envato images; 134 public domain and CC0
-  images, 15 pools): the top pick matched the reference's style 46% of the time ranking by text only,
-  92% with a model viewing the thumbnails, and 69% with a hybrid that looks once at the chosen image
-  and then searches by text. Viewing won mainly where the metadata was weak. A small sample, partly
-  model-judged.
+- **A viewing test on open-licence images only** (no Envato images), asking whether ranking by text
+  or letting a model view the thumbnails finds images in the same style as a chosen one. The larger
+  round (1,511 public domain and CC0 images, 80 pools, blind, museum collections and the open web):
+  - With the maker named in the records, text found a true match first in 92% to 96% of pools,
+    viewing in 72%, and a hybrid (one look at the chosen image, then text) in 32% to 40%.
+  - With the maker's name hidden, text fell to 36% and viewing stayed at 72%.
+  - A blind model rater scored viewing's first picks as the closest in style overall (3.80 of 5,
+    against 3.41 to 3.49 for text), most clearly on open web images with no catalogue labels.
+  - So text is enough when the library names a specific maker; viewing keeps working when it does
+    not. Museum archives are not a stock library, and the rater was a model, not a person.
 
 ## Left out because of the terms
 
@@ -151,10 +156,11 @@ Each of these was discussed and deliberately not built. They are what the plugin
 Envato's permission:
 
 - **Claude looking at the candidates,** to rank and weed them by how they look, not only by their
-  titles. The open-image test suggests it roughly doubles style matching.
+  titles. In the open-image test, viewing kept working where the maker's name was missing or too
+  broad, which is common with big contributors whose styles are mixed.
 - **A chosen Envato image as a style reference:** look once at the image you locked, turn its style
-  into words, then search. Today a style's reference can only be your own image, and it is stored as
-  data only.
+  into words, then search. The open-image test suggests this helps less than viewing the candidates.
+  Today a style's reference can only be your own image, and it is stored as data only.
 - **Colour sorting and near-duplicate hiding in the gallery.** Both read the previews' pixels, which
   counts as image extraction. Colour comes only from Envato's own photo colour filter.
 - **One-click license and place.** The tool opens each item's page and watches for the download, but
