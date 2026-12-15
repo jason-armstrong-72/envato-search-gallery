@@ -1,30 +1,34 @@
 # About stock-asset-gallery
 
 The plugin's whole story in one place: what it is, why it exists, every feature, what it does that
-Envato's own site does not, how it keeps to Envato's terms, how it was built, and what it cannot do.
-The last section holds short copy ready to use elsewhere.
+Envato's own site does not, how it keeps to Envato's terms, what was left out because of them, how it
+was built, and what it cannot do. The last section holds short copy ready to use elsewhere.
 
-Status as of 14 December 2026: version 0.11.0 released. Features marked **(in progress)** are being
-built and are not in a release yet.
+Status as of 15 December 2026: version 0.13.0 released. Unofficial: not affiliated with or endorsed by
+Envato.
 
 ## In one line
 
 A Claude Code plugin that brings Envato stock search into the work you are doing with Claude: a
 visual gallery for choosing assets, and "asset slots" that put Envato previews straight into a page
-you are building, so you choose images in place and swap in the licensed files later.
+you are building, so you choose, crop and treat images in place and swap in the licensed files later.
 
 ## Why it exists
 
+It started as an experiment during a web design project. The aim was to stay in the website being
+built rather than leave it: see candidate images in place, and once happy, click straight through to
+the item on Envato to license it.
+
 Envato's MCP server lets an AI assistant search the Elements catalogue, but it returns a list of
-links, and in a terminal you cannot see the pictures. The first version of this plugin fixed that: it
-turned a search into a page of previews.
+links, and in a terminal you cannot see the pictures. The first version fixed that: a quick catalogue
+of previews, each linking to Envato.
 
 Using it showed the harder truth. For a single search where you already know what you want,
 Envato's own website is as fast or faster. The plugin earns its place only where Claude knows
 something the website does not: the brief, the page being built, the words around an image, the
-choices you have already made. So the plugin grew in that direction. The gallery became a way to
-handle a brief that needs several kinds of asset at once, and asset slots moved the choosing into
-the page itself.
+choices you have already made. So the second version moved the choosing into the page itself: place
+images in situ, crop, shift, mask and treat them to see how they really look, and keep one visual
+style across the images of a site.
 
 ## The two tools
 
@@ -32,9 +36,9 @@ the page itself.
 
 Claude runs Envato searches and builds one HTML page of previews, served on a local address.
 
-- **Every asset type Envato's search tool covers:** photos, graphics, templates, fonts, 3D, add-ons
-  as image cards; stock video and video templates with their 16:9 cover; music and sound effects as
-  a list (Envato gives no audio preview to the tool).
+- **Asset types:** photos, graphics, templates, fonts and add-ons as image cards; stock video and
+  video templates with their 16:9 cover; music and sound effects as a list (Envato gives no audio
+  preview to the tool). 3D is not searched: Envato's 3D search returns model files, not images.
 - **Boards from a brief:** "a hero photo, some b-roll and a calm track for a pharmacy launch"
   becomes one page with a section per need, each its own search.
 - **Pick and send:** pick what you like, and Send picks hands the shortlist back to Claude with the
@@ -50,39 +54,39 @@ Claude runs Envato searches and builds one HTML page of previews, served on a lo
 A slot is a place on a page under construction that wants a stock image. Claude fills it with real
 Envato candidates and you choose in the page, in the development server only.
 
-- **A strip of tools under the image:** step through candidates (with More), Position (drag a
-  focus point, zoom, fill or fit, flip, corner radius), Colour (black and white, saturation,
-  brightness, contrast, warmth, a tint or a true two-colour duotone in the site's own colours), Scrim
-  (a gradient for text at any angle, with strength and reach), Effects (opacity, blur, vignette),
-  Compare (see the original), Lock, and a small Envato button. All of it is CSS: the image file is
-  never edited.
-- **What you set is what ships:** each slot saves its crop and "look". When the licensed file goes
-  in, the live site renders it with the same settings.
-- **Accept, license, swap:** the Envato button opens the exact item to license and download.
-  `slots.py swap` finds the download by its Envato item code (inside a zip too), copies it into the
-  project and marks the slot licensed, asking rather than guessing when unsure.
+- **Find options on any image:** hover any image on the page, say what it should show, and it becomes
+  a slot. The request reaches your open Claude session directly; Claude reads your brief and the
+  text around the image, runs the searches, fills the slot and reports what it searched. The strip
+  shows Sent, Searching, then how many were added.
+- **A strip of tools under the image:** step through candidates, Position (drag a focus point, zoom,
+  fill or fit, flip, corner radius), Colour (black and white, saturation, brightness, contrast,
+  warmth, a tint or a true two-colour duotone in the site's own colours), Scrim (a gradient for text
+  at any angle, with strength and reach), Effects (opacity, blur, vignette), Compare (see the
+  original), Lock, and a small Envato button. All of it is CSS: the image file is never edited.
+- **A shortlist you curate:** the Images drawer shows every fetched candidate. Keep the ones that
+  fit, "Clear the rest", Undo and Restore all, even after a reload. A removed image never returns in
+  a later search for that image. Each thumbnail says why it ranked ("Same author", "Matches style").
+  Claude reads what you kept and removed when it searches again.
+- **A Search tool for each image:** choose Photo, Illustration or Infographic, write the brief (up
+  to 600 characters, never cut short), choose a style, and see the exact words Claude will search
+  with, the style's words marked, against Envato's 60-character limit. Criteria pills, a sort, Search
+  again, "Find more like the N kept", and a history of past searches.
+- **Named styles for a site:** any number of styles, each for one kind of image, with a medium,
+  words, words to avoid, filters and a sort, and one default per kind. Presets: flat vector,
+  isometric, line art, 3D look, candid photo, studio photo, flat infographic. The Styles tab lists,
+  creates, edits and assigns them; click page images to put them in a style.
+- **A side panel** that pushes the page aside, with tabs for Slots, Activity, License and Styles. On
+  a phone it is a bottom sheet.
+- **License everything in one pass:** the License tab has one row per locked image, the project name
+  to copy, Open next and Open all, and downloads that swap themselves in as they land (with
+  `serve --watch`). Rows move only on real events: Opened, Downloaded, In place. Choose file is the
+  manual fallback.
+- **What you set is what ships:** each slot saves its crop and look. When the licensed file goes in,
+  `slots.py swap` finds it by its Envato item code (inside a zip too), copies it into the project
+  and marks the slot licensed, and the live site renders it with the same settings.
 - **A build that cannot ship a watermark:** `slots.py check` fails the production build while any
   slot still shows a preview, and the controls only exist in development.
-- **Lock means lock:** a locked slot freezes the image, crop and look, on the page and in the local
-  helper, until you unlock it.
-- **Find options for any image** (in progress, PR #82): click any image on the page, say what it
-  should show, and it becomes a slot.
-- **A live link to Claude** (in progress, PR #82): requests from the page reach your open Claude
-  session directly. Claude reads your brief and the text around the image, runs the searches, fills
-  the slot and reports what it searched, with no copying and pasting.
-- **A side panel** (issue #85): a drawer on the left edge that pushes the page aside, with tabs
-  for every slot, the activity log and licensing. On a phone
-  it is a bottom sheet.
-- **License everything in one pass** (issue #83): a License tab with one row per locked image, the
-  project name to copy, Open next or Open all, and downloads that swap themselves in as they land
-  (with `serve --watch`, while the tab is open). Rows only move on real events: Opened when you press
-  Open, Downloaded when a file with the item code appears, In place once it is swapped in. Choose file
-  is the manual fallback. Assumption not yet verified with a paid account: Envato's downloaded file
-  names contain the item code (otherwise the name slug, then Choose file) and Envato asks for a
-  project name at download.
-- **Smarter searches** (in progress): a style note per project (what to aim for and avoid), the
-  site's colours as a filter, learning from the images you lock, matching a row of images, and
-  illustrations for concept images.
+- **Lock means lock:** a locked image freezes its image, crop, look and search until you unlock it.
 
 ## What it does beyond Envato's own site
 
@@ -92,7 +96,8 @@ Envato candidates and you choose in the page, in the development server only.
 | Several kinds of asset | One search per tab | One brief, one board, every asset type |
 | Judging an image | In a grid of thumbnails | In the real layout, at the real size, next to the real copy |
 | Cropping and treatment | Not part of choosing | Focus point, zoom, colour, duotone, scrim, saved with the choice |
-| Matching a set | By eye, search by search | Uses what you locked nearby to steer the next searches (in progress) |
+| Keeping a set consistent | By eye, search by search | Named styles put the same style words and filters into every search |
+| Narrowing down | Favourites and collections | A kept and removed shortlist per image; removed items never return |
 | After licensing | Download, then place by hand | Swap finds each file by item code and puts it in place with your settings |
 | Safety before launch | Nothing checks | The build fails while any watermarked preview remains |
 | Record of what was used | Your licence history | Each slot records the item, its link and when it was licensed |
@@ -107,29 +112,79 @@ Where Envato's site is better, and stays better:
 ## Keeping to Envato's terms
 
 The plugin was reworked in version 0.10.0 after reading Envato's User Terms, Fair Use Policy,
-Acceptable Use Policy and Elements licence. The rules that shaped it:
+Acceptable Use Policy, Elements licence and licence FAQ. This is a reading of them, not legal advice,
+and Envato has not reviewed the plugin. The rules that shaped it:
 
 - **Name:** it was `envato-search-gallery`. The terms do not allow Envato's name as a trade name, so
   it became `stock-asset-gallery`, with Envato named only to say what is searched.
 - **Previews:** watermarked previews are for choosing only. They are loaded straight from Envato,
   never downloaded, copied, uploaded or optimised, and never reach a live site.
+- **No scripts reaching Envato:** searches go only through Envato's own MCP server, called by Claude
+  in the conversation. No script in the plugin contacts Envato, and the page never searches by itself.
 - **No automation of licensing:** the tool never downloads or licenses. It opens the right page, and
   the person does the rest.
-- **No AI analysis of the images:** the Acceptable Use Policy bans using Envato's assets to develop
-  or enhance AI, so Claude chooses searches from words and titles and never looks at the pictures.
-  Your eye does the choosing.
+- **Claude never looks at the images:** the Acceptable Use Policy bans using Envato's assets to
+  train, develop or enhance AI. Envato's terms do not address a model merely viewing a preview, so
+  the plugin takes the strict reading: Claude chooses searches from words, titles, authors and
+  filters, and never opens a preview. Your eye does the choosing.
+- **Small searches:** at most 60 results a request, no sweeps over pages, categories or keyword
+  lists, and no lists of items or authors kept.
 - **Unofficial:** not affiliated with or endorsed by Envato, and it says so.
+
+## What real searches and a viewing test showed
+
+- **Real Envato searches** (14 searches, 280 results, titles and authors only, 13 December 2026):
+  adding a style's words and matching filter ("flat vector" with the vector filter) raised the share
+  of titles carrying a style word from about 20% to 83%. A locked author came back in another subject
+  only about 1 time in 3, and the authors that recur are big libraries with mixed styles. So styles
+  are built from words and filters, and same author is only a tie-breaker. The measurement was kept
+  small on purpose: larger runs would edge towards the data gathering the terms ban.
+- **A viewing test on open-licence images only** (no Envato images), asking whether ranking by text
+  or letting a model view the thumbnails finds images in the same style as a chosen one. The larger
+  round (1,511 public domain and CC0 images, 80 pools, blind, museum collections and the open web):
+  - With the maker named in the records, text found a true match first in 92% to 96% of pools,
+    viewing in 72%, and a hybrid (one look at the chosen image, then text) in 32% to 40%.
+  - With the maker's name hidden, text fell to 36% and viewing stayed at 72%.
+  - A blind model rater scored viewing's first picks as the closest in style overall (3.80 of 5,
+    against 3.41 to 3.49 for text), most clearly on open web images with no catalogue labels.
+  - A person judging 40 of the sets blind put the methods in the same order, with a smaller margin.
+  - So text is enough when the library names a specific maker; viewing keeps working when it does
+    not. Museum archives are not a stock library, and one person's judgement is an indication, not
+    proof.
+
+## Left out because of the terms
+
+Each of these was discussed and deliberately not built. They are what the plugin could do with
+Envato's permission:
+
+- **Claude looking at the candidates,** to rank and weed them by how they look, not only by their
+  titles. In the open-image test, viewing kept working where the maker's name was missing or too
+  broad, which is common with big contributors whose styles are mixed.
+- **A chosen Envato image as a style reference:** look once at the image you locked, turn its style
+  into words, then search. The open-image test suggests this helps less than viewing the candidates.
+  Today a style's reference can only be your own image, and it is stored as data only.
+- **Colour sorting and near-duplicate hiding in the gallery.** Both read the previews' pixels, which
+  counts as image extraction. Colour comes only from Envato's own photo colour filter.
+- **One-click license and place.** The tool opens each item's page and watches for the download, but
+  never licenses or downloads.
+- **Searching from the page itself.** Next page, More like this and filters copy a request for Claude
+  instead.
+- **Working offline.** Early versions kept a copy of each preview; storing previews is copying.
+- **Tuning the search at scale** on the real catalogue.
+- **The name, and sharing it more widely:** an official name and a clear yes to offering it to other
+  subscribers.
 
 ## How it works
 
 - **Python standard library only:** scripts build the gallery page and run a small helper on
   `127.0.0.1` that serves pages and saves choices. No accounts, no services, nothing to install
   beyond the plugin.
-- **The slot file:** `envato-slots.json` in the project holds every slot: candidates, choice, crop,
-  look, state (draft, locked, accepted, licensed) and the licensed file.
+- **The slot file:** `envato-slots.json` in the project holds every slot (candidates, kept and
+  removed, searches, choice, crop, look, state, the licensed file) and the site's styles. Every
+  change, from the page or a command, takes turns through a lock file.
 - **The page controls:** one script, loaded only in development, adds the strip and panel to any
   site, whatever it is built with.
-- **Claude's side** (in progress): Claude keeps a listener running; a request from the page wakes
+- **Claude's side:** Claude keeps a listener running (`slots.py wait`); a request from the page wakes
   it, it searches Envato through its connector, updates the slot file and reports back.
 - **Security:** the helper answers only the development site, checks every request's origin and
   size, keeps its files private to the user, and treats anything typed on the page as a description,
@@ -137,32 +192,34 @@ Acceptable Use Policy and Elements licence. The rules that shaped it:
 
 ## How it was built
 
-- **Timeline:** first commit 30 September 2026; version 0.11.0 on 13 December 2026; 110 commits and
-  51 merged pull requests on `main` by then, every change through a pull request.
+- **Timeline:** first commit 30 September 2026; version 0.13.0 on 15 December 2026; 143 commits and
+  80 merged pull requests on `main` by then, every change through a pull request.
 - **Built with Claude Code,** directed by Jason: Claude wrote the code, tests and documents; Jason
   set the direction, chose between designs and tested.
 - **Reviewed like a product:** four parallel reviews of the gallery (desktop layout, phone, the
-  task step by step, look and accessibility) found 19 problems, including an empty box that showed
-  on every page and Pick being the weakest control.
-- **Designed by mockup:** three designs for the gallery; three, then two refinements, for the slot
-  panel; four for the side panel. Each was a working HTML mockup, checked at desktop and phone sizes.
+  task step by step, look and accessibility) found 19 problems.
+- **Designed by mockup:** working HTML mockups, checked at desktop and phone sizes, before each stage:
+  the gallery, the slot strip, the side panel, and the curate, search and styles stages.
 - **Motion held to one rule:** every open and close eases all the way to its end with no jump,
   checked by measuring the animated size on every frame.
-- **Tested:** 139 tests on the release, 177 with the live link, including browser tests that drive
-  the page.
+- **Tested:** over 300 tests, including browser tests that drive the page and a layout check that
+  walks every pane at desktop and phone width.
 - **Tested on a real site:** a private copy of a company website, where real Envato searches filled
   real slots from requests typed on the page.
+- **Changed by evidence:** the real-search measurement turned the style design from "same author"
+  to style words and filters.
 
 ## Honest limits
 
-- Claude never sees the images, so "match this style" works from titles and your choices, not from
-  looking.
+- Claude never sees the images, so "match this style" works from words, filters and your choices,
+  not from looking.
 - Envato's photo search takes only keywords and three filters (orientation, colour, number of
-  people). Photographer names in a search are ignored, and abstract words pull literal results
-  ("secure" returns security guards), which is why the concept guide exists.
+  people), and a search is at most 60 characters. Author names in a search are ignored, and abstract
+  words pull literal results ("secure" returns security guards), which is why the search guide
+  exists.
 - No audio or video playback in the plugin.
 - Licensing and downloading stay manual, by design.
-- The page controls work in development on your own machine, not on a phone or a live site.
+- The page controls work in development on your own machine, not on a live site.
 - Not yet tested against a real paid download: the swap assumes Envato's file names carry the item
   code, and falls back to asking.
 
@@ -178,31 +235,30 @@ them in place and swap in the licensed files later.
 ### Website project entry
 
 I built a plugin for Claude Code that brings Envato stock search into the work itself. It started
-as a gallery of search results and became something more useful: Claude fills each image spot on a
-page under construction with real Envato options, and I choose, crop and adjust them in the actual
-layout. When I've licensed the images on Envato, the files drop into place with the same settings,
-and the site won't build while a watermarked preview is still on it. It keeps to Envato's terms (no
-automated downloads, and the AI never looks at the images). So far it's the most practical use I've
-found for an AI assistant in choosing images: it writes the searches, I make the choices.
+as a quick gallery of search results and became something more useful: Claude fills each image spot
+on a page under construction with real Envato options, and I choose, crop and adjust them in the
+actual layout, with named styles keeping a site's images consistent. When I've licensed the images on
+Envato, the files drop into place with the same settings, and the site won't build while a watermarked
+preview is still on it. It keeps to Envato's terms on the strict reading: no automated downloads, no
+stored previews, and the AI never looks at the pictures. It writes the searches; I make the choices.
 
 ### CV bullets
 
 - Designed and directed a Claude Code plugin for Envato stock search, from search gallery to
-  in-page image choosing, built with Claude across 50+ pull requests (Sep to Dec 2026).
-- Reworked it against Envato's terms: new name, no copied previews, no automated licensing, no AI
-  analysis of images.
-- Ran structured UX reviews and design rounds with working HTML mockups, desktop first.
+  in-page image choosing and style matching, built with Claude across 80 pull requests (Sep to Dec
+  2026).
+- Reworked it against Envato's terms: new name, no copied previews, no automated licensing, and the
+  AI never views the images.
+- Changed the design on evidence: measured real searches, then built styles from words and filters.
 - Added a build check that stops any watermarked preview reaching a live site.
 
 ### Article angle and outline
 
-Angle: where an AI assistant helps with stock imagery and where it doesn't. My experience so far is
-that it doesn't beat Envato at searching, but it does know the page, the brief and what you've
-already chosen.
+Angle: where an AI assistant helps with stock imagery and where it doesn't. It doesn't beat Envato
+at searching, but it does know the page, the brief and what you've already chosen.
 
 1. The first version: a gallery, and the honest finding that Envato's own site was faster.
 2. The turn: what Claude knows that a search box doesn't.
 3. Choosing images in the real layout, and what changed in how I pick.
-4. Keeping to Envato's terms, and why the AI never looks at the pictures.
-5. What I don't know yet: whether this scales to a whole site, and how far "match this style" can go
-   on words alone.
+4. Keeping one style across a site on words alone, and what real searches showed.
+5. Keeping to Envato's terms, and what I would build with permission.
