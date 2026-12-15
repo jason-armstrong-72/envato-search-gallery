@@ -21,6 +21,8 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ### Changed
 
+- Tests only: the Images drawer browser tests wait for the overlay to be still (drawer settled, no animation running, page scroll and window size unchanged) in place of fixed sleeps, and once one fails the later ones are skipped by name rather than run on the state it left (#150).
+
 - Tests only: the helper test classes no longer re-run inherited tests. Shared setup moved into
   `HelperBase` and `LiveLinkBase`, which hold no tests, so each test runs once (263 runs down to 181).
 
