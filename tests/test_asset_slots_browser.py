@@ -2887,7 +2887,6 @@ class LayoutInBrowser(unittest.TestCase):
     SKIPS = {}
     # a fault that needs a design decision: (width, the start of the fault text, why). It is left out of the check, named here, never hidden.
     KNOWN = [
-        (390, 'spill: output "', "issue 122: on a 390px phone the Effects sliders are 81px wide columns, too narrow for a label and its value side by side; stacking them or dropping the Reset label is a design call"),
     ]
 
     @classmethod
@@ -2992,6 +2991,34 @@ class LayoutInBrowser(unittest.TestCase):
 
     def test_02_phone_width(self):
         self.run_width(390)
+
+    def slider_boxes(self):
+        return (self.js("""JSON.stringify(T.qa('#asp-root .asp-strip .asp-ch').filter(function (h) { return h.offsetParent; }).map(function (h) {
+            var l = h.querySelector('span').getBoundingClientRect(), o = h.querySelector('output').getBoundingClientRect(), c = h.parentNode.getBoundingClientRect();
+            return {label: h.querySelector('span').textContent, lb: l.bottom, ob: o.bottom, ot: o.top, lt: l.top, ol: o.left, or: o.right, ll: l.left, cl: c.left, cr: c.right}; }))"""))
+
+    def sliders_at(self, width):
+        self.run_browser("set", "viewport", str(width), "800")
+        self.wait(0.8)
+        self.closed()
+        seen = 0
+        for tool in ("position", "colour", "scrim", "effects"):
+            self.js(f"if (!T.q('#asp-root .asp-strip') || T.q('#asp-root .asp-strip').hidden) {{ document.getElementById('a').click(); }} T.tool({json.dumps(tool)}); '1'")
+            self.wait(1.0)
+            for b in self.slider_boxes():
+                seen += 1
+                if width <= 640:
+                    self.assertGreaterEqual(b["ot"], b["lb"] - 0.5, f"{tool} {b['label']} at {width}: value not under label")
+                    self.assertLessEqual(abs(b["ol"] - b["ll"]), 1, f"{tool} {b['label']} at {width}: value not left-aligned")
+                    self.assertGreaterEqual(b["ol"], b["cl"] - 0.5)
+                    self.assertLessEqual(b["or"], b["cr"] + 0.5, f"{tool} {b['label']} at {width}: value spills")
+                else:
+                    self.assertLess(b["ot"], b["lb"], f"{tool} {b['label']} at {width}: label and value not on one line")
+        self.assertGreater(seen, 4, "no sliders were measured")
+
+    def test_03_slider_values_under_labels(self):
+        for w in (390, 360, 1280):
+            self.sliders_at(w)
 
 
 @unittest.skipUnless(BROWSER, "agent-browser is not installed: the overlay browser test is skipped")
