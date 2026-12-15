@@ -126,7 +126,8 @@ and Envato has not reviewed the plugin. The rules that shaped it:
 - **Claude never looks at the images:** the Acceptable Use Policy bans using Envato's assets to
   train, develop or enhance AI. Envato's terms do not address a model merely viewing a preview, so
   the plugin takes the strict reading: Claude chooses searches from words, titles, authors and
-  filters, and never opens a preview. Your eye does the choosing.
+  filters, and never opens a preview. The one image it opens is your own reference image, once, to
+  put its style into words. Your eye does the choosing.
 - **Small searches:** at most 60 results a request, no sweeps over pages, categories or keyword
   lists, and no lists of items or authors kept.
 - **Unofficial:** not affiliated with or endorsed by Envato, and it says so.
@@ -151,6 +152,10 @@ and Envato has not reviewed the plugin. The rules that shaped it:
   - So text is enough when the library names a specific maker; viewing keeps working when it does
     not. Museum archives are not a stock library, and one person's judgement is an indication, not
     proof.
+- **A third round on the same museum images** put the chosen image's style words into the search
+  itself. Pages held more same-series images (1.11 a page against 0.73), and a person judging 30 sets
+  blind rated the first result 3.67 of 5 against 2.80. On the open web the full word list returned
+  nothing and three words cut a page to a handful, so the plugin sends at most three.
 
 ## Left out because of the terms
 
@@ -162,7 +167,8 @@ Envato's permission:
   broad, which is common with big contributors whose styles are mixed.
 - **A chosen Envato image as a style reference:** look once at the image you locked, turn its style
   into words, then search. The open-image test suggests this helps less than viewing the candidates.
-  Today a style's reference can only be your own image, and it is stored as data only.
+  Today a style's reference can only be your own image: Claude reads it once for up to six style
+  words, and each search sends at most three of them.
 - **Colour sorting and near-duplicate hiding in the gallery.** Both read the previews' pixels, which
   counts as image extraction. Colour comes only from Envato's own photo colour filter.
 - **One-click license and place.** The tool opens each item's page and watches for the download, but
