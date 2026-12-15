@@ -146,6 +146,19 @@
     '#asp-root .asp-b:active{transform:scale(.94)}',
     '#asp-root .asp-b[aria-pressed="true"],#asp-root .asp-b[aria-expanded="true"]{background:var(--on);color:#fff}',
     '#asp-root .asp-sep{flex:none;width:1px;height:16px;margin:0 4px;background:var(--line)}',
+    '#asp-root .asp-mw{display:none;position:relative;flex:none}',
+    '#asp-root .asp-menu{position:absolute;right:0;bottom:calc(100% + 8px);z-index:3;min-width:176px;padding:4px;border-radius:10px;background:#262A31;border:1px solid var(--line);box-shadow:0 8px 24px rgba(0,0,0,.4);opacity:0;visibility:hidden;transform:translateY(4px) scale(.97);transform-origin:100% 100%;transition:opacity 120ms ease,transform 160ms var(--ease-out),visibility 0s linear 160ms}',
+    '#asp-root .asp-menu[data-open="1"]{opacity:1;visibility:visible;transform:none;transition-delay:0s}',
+    '#asp-root .asp-mi{display:flex;align-items:center;gap:10px;width:100%;height:40px;padding:0 10px;border-radius:7px;color:var(--ink2);font-size:13px;text-align:left;transition:background-color 120ms ease,color 120ms ease}',
+    '#asp-root .asp-mi svg{flex:none;width:20px;height:20px}',
+    '#asp-root .asp-mi:hover,#asp-root .asp-mi:focus-visible{background:var(--hov);color:var(--ink)}',
+    '#asp-root .asp-mi[aria-checked="true"]{color:#fff}',
+    '#asp-root .asp-mt{flex:1}',
+    '#asp-root .asp-ms{color:var(--mute);font-size:11px}',
+    '#asp-root .asp-mi[aria-checked="true"] .asp-cmpfill{opacity:.6}',
+    '#asp-root .asp-mi[data-act="lock"][aria-checked="true"] .asp-lkb{fill-opacity:1}',
+    '#asp-root .asp-mi[data-act="lock"][aria-checked="false"] .asp-shk{transform:translate(2.5px,-1.5px) rotate(14deg);transform-origin:15.75px 10.75px}',
+    '@media (prefers-reduced-motion:reduce){#asp-root .asp-menu{transition:opacity 120ms linear,visibility 0s linear 120ms;transform:none}}',
     '#asp-root .asp-cmpfill{fill:currentColor;stroke:none;opacity:0;transition:opacity 140ms ease}',
     '#asp-root [data-act="compare"][aria-pressed="true"] .asp-cmpfill{opacity:.6}',
     '#asp-root .asp-lkb{fill:currentColor;fill-opacity:0;transition:fill-opacity 140ms ease}',
@@ -306,6 +319,8 @@
     '#asp-root .asp-exp{order:0}',
     '#asp-root .asp-row{order:1;padding:6px 10px 8px 6px}',
     '#asp-root .asp-b{width:34px;height:34px}',
+    '#asp-root .asp-row > [data-act="compare"],#asp-root .asp-row > [data-act="lock"],#asp-root .asp-row > .asp-ds{display:none}',
+    '#asp-root .asp-mw{display:block}',
     '#asp-root .asp-env{height:28px;padding:0 8px 0 11px}',
     // Next.js shows a small development button at the bottom left; the sheet floats above it.
     '#asp-root.asp-devgap .asp-strip{bottom:64px;left:8px!important;right:8px;border:1px solid rgba(238,241,245,.1);border-radius:14px;padding-bottom:0}',
@@ -675,6 +690,7 @@
   }
   var INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.25"/><path d="M12 11v5.25"/><circle cx="12" cy="7.9" r=".6" fill="currentColor"/></svg>';
   var PV_TEXT = 'Watermarked Envato preview, for choosing only. License it on Envato to get the clean file.';
+  var ICON_CMP = '<svg viewBox="0 0 24 24"><path class="asp-cmpfill" d="M12 4.25h5a2.75 2.75 0 0 1 2.75 2.75v10a2.75 2.75 0 0 1-2.75 2.75h-5z"/><rect x="4.25" y="4.25" width="15.5" height="15.5" rx="2.75"/><path d="M12 2.5v19"/></svg>', ICON_LK = '<svg viewBox="0 0 24 24"><rect class="asp-lkb" x="5.25" y="10.75" width="13.5" height="9.5" rx="2.25"/><path class="asp-shk" d="M8.25 10.75V8a3.75 3.75 0 0 1 7.5 0v2.75"/></svg>';
   var ROOT_HTML = '<div id="asp-root">' +
     '<svg class="asp-defs" aria-hidden="true" focusable="false"><defs><linearGradient id="asp-gs" x1="0" y1="0" x2="0" y2="1"><stop offset=".2" stop-color="currentColor" stop-opacity="0"/><stop offset="1" stop-color="currentColor" stop-opacity=".85"/></linearGradient></defs></svg>' +
     '<div class="asp-strip" hidden><div class="asp-panel">' +
@@ -688,10 +704,15 @@
     '<button type="button" class="asp-b" data-tool="colour" data-tip="Colour" aria-label="Colour" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><path d="M12 3.5c3.25 3.6 6 6.9 6 10.25a6 6 0 0 1-12 0C6 10.4 8.75 7.1 12 3.5z"/><path d="M9.25 14.25a2.9 2.9 0 0 0 2.5 2.75"/></svg></button>' +
     '<button type="button" class="asp-b" data-tool="scrim" data-tip="Scrim" aria-label="Scrim" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3" fill="url(#asp-gs)" stroke="none"/><rect x="4" y="4" width="16" height="16" rx="3"/></svg></button>' +
     '<button type="button" class="asp-b" data-tool="effects" data-tip="Effects" aria-label="Effects" aria-expanded="false" aria-controls="asp-exp"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4" stroke-dasharray="2 2.2"/></svg></button>' +
-    '<span class="asp-sep" aria-hidden="true"></span>' +
-    '<button type="button" class="asp-b" data-act="compare" data-tip="Compare with original" aria-label="Compare with original" aria-pressed="false"><svg viewBox="0 0 24 24"><path class="asp-cmpfill" d="M12 4.25h5a2.75 2.75 0 0 1 2.75 2.75v10a2.75 2.75 0 0 1-2.75 2.75h-5z"/><rect x="4.25" y="4.25" width="15.5" height="15.5" rx="2.75"/><path d="M12 2.5v19"/></svg></button>' +
-    '<span class="asp-sep" aria-hidden="true"></span>' +
-    '<button type="button" class="asp-b" data-act="lock" data-tip="Lock" aria-label="Lock this image" aria-pressed="false"><svg viewBox="0 0 24 24"><rect class="asp-lkb" x="5.25" y="10.75" width="13.5" height="9.5" rx="2.25"/><path class="asp-shk" d="M8.25 10.75V8a3.75 3.75 0 0 1 7.5 0v2.75"/></svg></button>' +
+    '<span class="asp-sep asp-ds" aria-hidden="true"></span>' +
+    '<button type="button" class="asp-b" data-act="compare" data-tip="Compare with original" aria-label="Compare with original" aria-pressed="false">' + ICON_CMP + '</button>' +
+    '<span class="asp-sep asp-ds" aria-hidden="true"></span>' +
+    '<button type="button" class="asp-b" data-act="lock" data-tip="Lock" aria-label="Lock this image" aria-pressed="false">' + ICON_LK + '</button>' +
+    '<span class="asp-mw"><button type="button" class="asp-b asp-mbtn" data-more data-tip="More" aria-label="More" aria-haspopup="menu" aria-expanded="false" aria-controls="asp-menu"><svg viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg></button>' +
+    '<div class="asp-menu" id="asp-menu" role="menu" aria-label="More tools">' +
+    '<button type="button" class="asp-mi" role="menuitemcheckbox" aria-checked="false" data-act="compare" tabindex="-1">' + ICON_CMP + '<span class="asp-mt">Compare</span><span class="asp-ms"></span></button>' +
+    '<button type="button" class="asp-mi" role="menuitemcheckbox" aria-checked="false" data-act="lock" tabindex="-1">' + ICON_LK + '<span class="asp-mt">Lock</span><span class="asp-ms"></span></button>' +
+    '</div></span>' +
     '<span class="asp-sep" aria-hidden="true"></span>' +
     '<a class="asp-env" data-act="download" href="#" target="_blank" rel="noopener noreferrer" data-tip="Open on Envato to license and download. Watermarked preview, for choosing only." aria-label="Envato: open on Envato to license and download (new tab). Watermarked preview, for choosing only."><span class="asp-dot" aria-hidden="true"></span>Envato<svg viewBox="0 0 24 24"><path d="M7.5 16.5l9-9M9 7.5h7.5V15"/></svg></a>' +
     '</div>' +
@@ -809,6 +830,10 @@
     lk.setAttribute('aria-pressed', String(locked));
     lk.dataset.tip = locked ? 'Unlock' : 'Lock';
     lk.setAttribute('aria-label', locked ? 'Unlock this image' : 'Lock this image');
+    var mc = q('.asp-mi[data-act="compare"]'), ml = q('.asp-mi[data-act="lock"]');
+    mc.setAttribute('aria-checked', String(compare)); mc.querySelector('.asp-ms').textContent = compare ? 'Original shown' : '';
+    ml.setAttribute('aria-checked', String(locked)); ml.querySelector('.asp-ms').textContent = locked ? 'Locked' : '';
+    ml.querySelector('.asp-mt').textContent = locked ? 'Unlock' : 'Lock';
     if (c && /^https:\/\/elements\.envato\.com\//.test(c.link)) env.href = c.link;
     var dl = s.state === 'accepted';
     env.dataset.dl = dl ? '1' : '0';
@@ -1382,6 +1407,7 @@
     renderList();
   }
   function close(returnFocus, instant) {
+    closeMenu(false);
     if (!active) return;
     var id = active, e = E[id];
     hideTip();
@@ -1548,7 +1574,44 @@
   var dialDrag = false;
   var dialAt = function (dial, ev) { var r = dial.getBoundingClientRect(); return snapA(Math.atan2(ev.clientX - (r.left + r.width / 2), -(ev.clientY - (r.top + r.height / 2))) * 180 / Math.PI); };
 
+  /* the More menu (phone only): Compare and Lock live here when the row has no room for them. */
+  function menuEl() { return q('.asp-menu'); }
+  function menuBtn() { return q('.asp-mbtn'); }
+  function closeMenu(refocus) {
+    var m = menuEl(), b = menuBtn(); if (!m || m.dataset.open !== '1') return;
+    m.dataset.open = '0'; b.setAttribute('aria-expanded', 'false');
+    if (refocus) b.focus({ preventScroll: true });
+  }
+  function openMenu(first) {
+    var m = menuEl(), b = menuBtn(); hideTip();
+    m.dataset.open = '1'; b.setAttribute('aria-expanded', 'true');
+    var items = m.querySelectorAll('.asp-mi'); items.forEach(function (i) { i.tabIndex = -1; });
+    if (first !== null) { var it = items[first || 0]; it.tabIndex = 0; it.focus({ preventScroll: true }); }
+  }
+  function wireMenu() {
+    strip.addEventListener('click', function (ev) {
+      var mb = ev.target.closest('[data-more]');
+      if (mb) { ev.preventDefault(); if (menuEl().dataset.open === '1') closeMenu(false); else openMenu(ev.detail === 0 ? 0 : null); return; }
+      if (ev.target.closest('.asp-mi')) closeMenu(ev.detail === 0);
+    }, true);
+    strip.addEventListener('keydown', function (ev) {
+      var m = menuEl(); if (!m || m.dataset.open !== '1') return;
+      var items = Array.prototype.slice.call(m.querySelectorAll('.asp-mi')), i = items.indexOf(document.activeElement);
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); hideTip(); closeMenu(true); return; }
+      if (ev.key === 'Tab') { closeMenu(false); return; }
+      var to = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[ev.key];
+      if (to === undefined || !items.length) return;
+      ev.preventDefault();
+      if (ev.key === 'ArrowDown' && i === items.length - 1) to = 0;
+      if (ev.key === 'ArrowUp' && i <= 0) to = items.length - 1;
+      items.forEach(function (n) { n.tabIndex = -1; }); items[to].tabIndex = 0; items[to].focus({ preventScroll: true });
+    });
+    on(document, 'pointerdown', function (ev) { if (root && !(ev.target.closest && ev.target.closest('.asp-mw'))) closeMenu(false); }, true);
+    on(mq, 'change', function () { closeMenu(false); });
+  }
+
   function wire() {
+    wireMenu();
     strip.addEventListener('click', function (ev) {
       var ty = ev.target.closest('[data-type]');
       if (ty && fctx) { fctx.c.type = ty.dataset.type; ty.parentNode.querySelectorAll('[data-type]').forEach(function (b) { b.setAttribute('aria-pressed', String(b === ty)); }); return; }

@@ -445,6 +445,102 @@ class StripInBrowser(unittest.TestCase):
         self.assertLessEqual(self.js("JSON.stringify(T.q('#asp-root .asp-strip').getBoundingClientRect().bottom)"), 720 - 15)
         self.close_strip()
 
+    def test_09a_phone_tool_row_fits_and_compare_lock_live_in_a_menu(self):
+        """Issue 136: on a phone the row holds the tools, a More menu and Envato inside the screen; Compare and Lock sit in the menu."""
+        row_fit = """JSON.stringify({w: innerWidth, kids: T.qa('#asp-root .asp-row > *, #asp-root .asp-row > .asp-mw > *').filter(function (n) { return n.offsetParent !== null && !n.classList.contains('asp-menu'); }).map(function (n) { var r = n.getBoundingClientRect(); return [n.className, Math.round(r.left * 10) / 10, Math.round(r.right * 10) / 10]; }),
+            more: getComputedStyle(T.q('#asp-root .asp-mw')).display, cmp: getComputedStyle(T.q('#asp-root .asp-row > [data-act=compare]')).display})"""
+        for width in (390, 360):
+            self.run_browser("set", "viewport", str(width), "800")
+            self.wait(0.8)
+            self.open_slot("a")
+            r = self.js(row_fit)
+            self.assertEqual(r["more"], "block")
+            self.assertEqual(r["cmp"], "none")
+            names = [k[0] for k in r["kids"]]
+            self.assertIn("asp-env", " ".join(names))
+            self.assertIn("asp-mbtn", " ".join(names))
+            for cls, left, right in r["kids"]:
+                self.assertGreaterEqual(left, 0, f"{width}px {cls}")
+                self.assertLessEqual(right, width - 4, f"{width}px: {cls} reaches {right}")
+            self.close_strip()
+        self.run_browser("set", "viewport", "390", "800")
+        self.wait(0.8)
+        self.open_slot("a")
+        more = "T.q('#asp-root .asp-mbtn')"
+        menu = "T.q('#asp-root .asp-menu')"
+        state = f"JSON.stringify({{open: {menu}.dataset.open, exp: {more}.getAttribute('aria-expanded'), vis: getComputedStyle({menu}).visibility}})"
+        self.assertEqual(self.js(state), {"exp": "false", "vis": "hidden"})
+        self.assertEqual(self.js(f"JSON.stringify([{more}.getAttribute('aria-haspopup'), T.qa('#asp-root .asp-mi').map(function (n) {{ return n.getAttribute('role'); }})])"), ["menu", ["menuitemcheckbox", "menuitemcheckbox"]])
+        # Compare from the menu does what the row button does
+        self.js(f"{more}.click(); '1'"); self.wait(0.4)
+        self.assertEqual(self.js(state), {"open": "1", "exp": "true", "vis": "visible"})
+        self.js("T.q('#asp-root .asp-mi[data-act=compare]').click(); '1'"); self.wait(0.4)
+        r = self.js("""JSON.stringify({row: T.q('#asp-root .asp-row > [data-act=compare]').getAttribute('aria-pressed'), mi: T.q('#asp-root .asp-mi[data-act=compare]').getAttribute('aria-checked'),
+            txt: T.q('#asp-root .asp-mi[data-act=compare] .asp-ms').textContent, badge: getComputedStyle(T.q('#a').nextElementSibling.querySelector('.asp-orig')).opacity,
+            open: T.q('#asp-root .asp-menu').dataset.open})""")
+        self.assertEqual(r, {"row": "true", "mi": "true", "txt": "Original shown", "badge": "1", "open": "0"})
+        self.js(f"{more}.click(); T.q('#asp-root .asp-mi[data-act=compare]').click(); '1'"); self.wait(0.4)
+        self.assertEqual(self.js("JSON.stringify(T.q('#asp-root .asp-row > [data-act=compare]').getAttribute('aria-pressed'))"), "false")
+        # Lock from the menu freezes the slot, the menu shows it, and the row button agrees
+        self.js(f"{more}.click(); T.q('#asp-root .asp-mi[data-act=lock]').click(); '1'")
+        self.assertEqual(self.saved("one")["state"], "locked")
+        self.js(f"{more}.click(); '1'"); self.wait(0.4)
+        r = self.js("""JSON.stringify({mi: T.q('#asp-root .asp-mi[data-act=lock]').getAttribute('aria-checked'), t: T.q('#asp-root .asp-mi[data-act=lock] .asp-mt').textContent,
+            s: T.q('#asp-root .asp-mi[data-act=lock] .asp-ms').textContent, row: T.q('#asp-root .asp-row > [data-act=lock]').getAttribute('aria-pressed')})""")
+        self.assertEqual(r, {"mi": "true", "t": "Unlock", "s": "Locked", "row": "true"})
+        # by keyboard: arrows move, Escape closes and returns the focus to the button, a second Escape leaves the strip alone
+        self.js(f"{more}.focus(); document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {{key: 'Escape', bubbles: true}})); '1'"); self.wait(0.4)
+        self.assertEqual(self.js(state)["open"], "0")
+        self.assertEqual(self.js("JSON.stringify(T.strip().hidden)"), False)
+        key = "document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: '%s', bubbles: true}));"
+        self.js(f"{more}.dispatchEvent(new MouseEvent('click', {{bubbles: true, detail: 0}})); '1'"); self.wait(0.4)
+        act = "JSON.stringify(document.activeElement.dataset.act)"
+        self.assertEqual(self.js(act), "compare")
+        self.js(key % "ArrowDown" + " '1'"); self.assertEqual(self.js(act), "lock")
+        self.js(key % "ArrowDown" + " '1'"); self.assertEqual(self.js(act), "compare")
+        self.js(key % "ArrowUp" + " '1'"); self.assertEqual(self.js(act), "lock")
+        self.js(key % "Escape" + " '1'"); self.wait(0.4)
+        self.assertEqual(self.js(state), {"open": "0", "exp": "false", "vis": "hidden"})
+        self.assertEqual(self.js("JSON.stringify(document.activeElement.className.indexOf('asp-mbtn') >= 0)"), True)
+        self.assertEqual(self.js("JSON.stringify(T.strip().hidden)"), False)
+        # outside tap closes it
+        self.js(f"{more}.click(); '1'"); self.wait(0.4)
+        self.js("T.q('#asp-root .asp-row').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); '1'"); self.wait(0.4)
+        self.assertEqual(self.js(state)["open"], "0")
+        self.assertEqual(self.js("JSON.stringify(T.strip().hidden)"), False)
+        self.js(f"{more}.click(); '1'"); self.wait(0.4)
+        self.js("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true})); '1'"); self.wait(0.6)
+        self.assertEqual(self.js(state)["open"], "0")
+        self.open_slot("a")
+        # open and close ease out with no step at the end, and the menu never changes size
+        for what, start in (("close", True), ("open", False)):
+            if start:
+                self.js(f"{more}.click(); '1'"); self.wait(0.5)
+            self.js(f"""window.__m = []; var m = {menu}, t0 = performance.now(); {more}.click();
+                (function f() {{ var cs = getComputedStyle(m); window.__m.push([+cs.opacity, cs.visibility, m.offsetHeight]); if (performance.now() - t0 < 500) requestAnimationFrame(f); }})(); '1'""")
+            self.wait(0.9)
+            m = self.js("JSON.stringify(window.__m)")
+            ops = [x[0] for x in m]
+            self.assertEqual({x[2] for x in m}, {m[0][2]}, f"{what}: the menu changed size")
+            self.assertTrue(all(abs(ops[i] - ops[i - 1]) < 0.5 for i in range(1, len(ops))), f"{what}: {ops}")
+            if what == "close":
+                n = next(i for i, x in enumerate(m) if x[1] == "hidden")
+                self.assertLess(ops[n], 0.03, f"close: hidden while still showing at {ops[n]}")
+                self.assertEqual(ops[-1], 0)
+            else:
+                self.assertEqual(ops[-1], 1)
+        self.js(f"{more}.click(); '1'"); self.wait(0.5)
+        self.js("T.act('lock'); '1'"); self.assertEqual(self.saved("one")["state"], "draft")
+        self.close_strip()
+        # desktop: no menu button, Compare and Lock stay in the row
+        self.run_browser("set", "viewport", "1280", "720")
+        self.wait(0.8)
+        self.open_slot("a")
+        r = self.js("""JSON.stringify({more: getComputedStyle(T.q('#asp-root .asp-mw')).display, cmp: getComputedStyle(T.q('#asp-root .asp-row > [data-act=compare]')).display,
+            lock: getComputedStyle(T.q('#asp-root .asp-row > [data-act=lock]')).display, seps: T.qa('#asp-root .asp-row > .asp-sep').filter(function (n) { return n.offsetParent !== null; }).length})""")
+        self.assertEqual(r, {"more": "none", "cmp": "flex", "lock": "flex", "seps": 3})
+        self.close_strip()
+
     def test_09b_preview_mark_tooltips_and_the_cleaner_panes(self):
         """Issue 101: a Preview mark on every preview (never on a licensed slot), one tooltip system, less small text."""
         self.close_strip()
@@ -2791,7 +2887,6 @@ class LayoutInBrowser(unittest.TestCase):
     SKIPS = {}
     # a fault that needs a design decision: (width, the start of the fault text, why). It is left out of the check, named here, never hidden.
     KNOWN = [
-        (390, 'spill: a.asp-env "Envato"', "issue 122: on a 390px phone the tool row (nine buttons, three dividers, the Envato button) is 413px wide, so the Envato button sits 13px off the screen; which tool to move or drop is a design call"),
         (390, 'spill: output "', "issue 122: on a 390px phone the Effects sliders are 81px wide columns, too narrow for a label and its value side by side; stacking them or dropping the Reset label is a design call"),
     ]
 

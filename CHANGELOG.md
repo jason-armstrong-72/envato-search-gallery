@@ -11,6 +11,7 @@ request. After it merges, tag the merge commit and publish a GitHub Release with
 
 ### Fixed
 
+- On a phone, Compare and Lock move into a More menu, so the tool row and the Envato button fit the screen (#136).
 - Two License tab tests no longer fail on a busy machine: one accepts a row reaching "In place" with or without a "Downloaded" step seen, and the other waits up to 30 seconds for the watch to stop (#110).
 
 ### Changed
